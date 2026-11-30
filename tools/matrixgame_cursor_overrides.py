@@ -65,11 +65,24 @@ class CTextureManaged;''')
     c=c.replace(allocation,allocation+'\n        for(int slot=0;slot<m_FramesCnt;++slot)m_CursorIcons[slot]={};')
     c=c.replace('D3DRS_ZENABLE','static_cast<srhd_awa::matrixgame::RasterRegister>(7)')
     c=c.replace('D3DZB_FALSE','0u').replace('D3DZB_TRUE','1u')
+    position='''        int x0 = m_Pos.x - m_HotSpot.x;
+        int y0 = m_Pos.y - m_HotSpot.y;'''
+    if c.count(position)!=1:raise ValueError('Original software cursor placement changed')
+    c=c.replace(position,'''        auto position=m_Pos;
+#ifdef __SWITCH__
+        if(auto* provider=dynamic_cast<srhd_awa::matrixgame::native_cursor::Provider*>(m_CursorWindow))
+            provider->SampleRobotAimForDisplay(position.x,position.y);
+#endif
+        int x0=position.x - m_HotSpot.x;
+        int y0=position.y - m_HotSpot.y;''',1)
     c='''#include "native_diagnostic_journal.hpp"
 #include "MatrixCursor.hpp"
 #include "Texture.hpp"
 #include "renderer_ops.hpp"
 #include "cursor_backend.hpp"
+#ifdef __SWITCH__
+#include "native_cursor.hpp"
+#endif
 namespace rp3g=srhd_awa::matrixgame::platform3g;
 namespace cursor_native=srhd_awa::matrixgame::cursor;
 #undef ASSERT_DX

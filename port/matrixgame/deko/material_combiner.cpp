@@ -39,23 +39,31 @@ float Equation(std::uint32_t op,float a,float b,float da,float ta,float fa,float
 Combiner::Combiner(){state_.stages[0].color[0]=4;state_.stages[0].alpha[0]=2;}
 void Combiner::Set(std::uint32_t stage,std::uint32_t reg,std::uint32_t value){
     auto& s=state_.stages.at(stage);
+    auto publish=[&](auto& word){if(word!=value){word=value;prepared_.reset();}};
     switch(reg){
-    case 1:Operation(value);s.color[0]=value;break;
-    case 2:Argument(value);s.color[1]=value;break;
-    case 3:Argument(value);s.color[2]=value;break;
-    case 4:Operation(value);s.alpha[0]=value;break;
-    case 5:Argument(value);s.alpha[1]=value;break;
-    case 6:Argument(value);s.alpha[2]=value;break;
-    case 28:if(value!=1 && value!=5)throw Incomplete("unsupported stage result register");s.color[3]=value;break;
+    case 1:Operation(value);publish(s.color[0]);break;
+    case 2:Argument(value);publish(s.color[1]);break;
+    case 3:Argument(value);publish(s.color[2]);break;
+    case 4:Operation(value);publish(s.alpha[0]);break;
+    case 5:Argument(value);publish(s.alpha[1]);break;
+    case 6:Argument(value);publish(s.alpha[2]);break;
+    case 28:if(value!=1 && value!=5)throw Incomplete("unsupported stage result register");publish(s.color[3]);break;
     default:throw Incomplete("register is not a texture combiner register");}
 }
 std::uint32_t Combiner::Get(std::uint32_t stage,std::uint32_t reg)const{
     const auto& s=state_.stages.at(stage);
     switch(reg){case 1:return s.color[0];case 2:return s.color[1];case 3:return s.color[2];case 4:return s.alpha[0];case 5:return s.alpha[1];case 6:return s.alpha[2];case 28:return s.color[3];default:throw Incomplete("register is not a texture combiner register");}
 }
-void Combiner::Bind(std::uint32_t stage,bool present){bound_.at(stage)=present;}
-void Combiner::Factor(std::uint32_t value)noexcept{state_.factor={float((value>>16)&255)/255,float((value>>8)&255)/255,float(value&255)/255,float(value>>24)/255};}
-Uniforms Combiner::Prepare()const{
+void Combiner::Bind(std::uint32_t stage,bool present){
+    auto& bound=bound_.at(stage);
+    if(bound!=present){bound=present;prepared_.reset();}
+}
+void Combiner::Factor(std::uint32_t value)noexcept{
+    const Color factor{float((value>>16)&255)/255,float((value>>8)&255)/255,float(value&255)/255,float(value>>24)/255};
+    if(state_.factor!=factor){state_.factor=factor;prepared_.reset();}
+}
+Uniforms Combiner::Prepare(bool reuse)const{
+    if(reuse && prepared_)return *prepared_;
     auto prepared=state_;
     std::size_t count=0;
     bool diffuse_color=false;
@@ -75,6 +83,7 @@ Uniforms Combiner::Prepare()const{
     const auto& first=state_.stages[0];
     if(count && first.alpha[0]==1 && !diffuse_color)
         prepared.stages[0].alpha[3]|=4;
+    if(reuse)prepared_=prepared;
     return prepared;
 }
 Color Evaluate(const Uniforms& u,Color diffuse,const std::array<Color,8>& textures){

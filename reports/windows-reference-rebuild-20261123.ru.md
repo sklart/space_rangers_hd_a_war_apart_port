@@ -806,3 +806,52 @@ Indexed draw использует device-local временный буфер с 
 Host ASan/UBSan и ARM64/QEMU PASS: touch tap/swipe/zoom repeat и объединение источников; scratch reuse/reset/nesting/oversized/failure; предпочтение и fallback арены; 864 формата и 6144 indexed draw bit-exact с 12276 исключёнными выделениями против эталона; регрессии буферов, marks и кэшей. Это CPU/mock, не реальное HID/GPU. SDK compile/link и NRO PASS; Switch GPU, новые жесты, производительность и длительная игра HARDWARE PENDING.
 
 NRO SHA-256 `672018893e8c255f5a0075d638d7dd6dd1f2b63885b0afd310a18e264d17f6c8`, Build ID `b6f6789878c52be85285db19247759581206b034`, профиль `integrated-e2e516-test-v23`.
+
+
+### v24: камера и GPU flush
+
+Аппаратный архив v23 SHA-256 `879831cd1f03834694041f98573385b0efe07c1b6032296f9a13854dc20e4742`: штатное завершение боя и игры, 20 окон 6,81–10,63 FPS, медиана 8,60 FPS, 916416 draw/1778 drain. Пользователь сообщил о резкости и свайпа, и правого стика. Сцена не контролировалась для количественного сравнения с v14.
+
+В подготовленном MatrixCamera.cpp для Switch масштабируются только направления, управляемые правым стиком или свайпом: сила зависит от отклонения/движения, а вклад одного длинного кадра ограничен 40 мс. При физической клавиатуре, крестовине или указателе на краю соответствующее направление использует исходную скорость. Сброс при отключении/потере фокуса; действия зума и стиков v23 не изменены. Не-Switch путь сохраняет исходные выражения. Для видимого кадра экспериментальная оптимизация пропускает явный flush у ограничений draw и upload: waitIdle сохраняет отправку, ожидание, проверку и retirement; readback/command space не изменены.
+
+Host ASan/UBSan и ARM64/QEMU PASS для camera scale, приоритета источников, swipe/zoom и политики flush; SDK compile/link PASS, MatrixCamera object содержит обращения к camera_motion; NRO structure PASS. Реальная камера, FPS, корректность GPU и удобство HARDWARE PENDING.
+
+NRO SHA-256 `bac0806f8b189c6314e4eacda0cff378ff217871203c51af490799b74efcaeb8`, Build ID `a34f4d447044222c5984ecd8c792ce57f0123706`, профиль `integrated-e2e516-test-v24`.
+
+
+### v25: повторное использование sampler binding и очистка
+
+Неизменный sampler descriptor set не привязывается повторно в той же записи GPU-команд. Кэш сбрасывается на границах записи, при clear и перед gamma. Адрес набора удерживается только в течение жизни текущей арены; старые правила владения и ожидания сохранены. MATRIX_GPU содержит sampler_bind_reuses.
+
+Host ASan/UBSan и ARM64/QEMU PASS: модель 4096 переходов GPU-state, ключ sampler и retirement, 80 размеров арены и ошибки ожидания, камера. devkitA64 compile/link и NRO structure PASS. Реальная работа GPU и FPS HARDWARE PENDING.
+
+Пользователь разрешил удаление старых ненужных сборок. Удалены только 13 NRO неподтверждённых промежуточных v8–v12 и v15–v22; ELF, manifest, контрольные суммы, отчёты и аппаратно проверенные/текущие NRO сохранены. Исторические manifest и SHA256SUMS в удалённых комплектах сохраняются как записи и больше не означают наличие NRO. Учёт: reports/e2e516-intermediate-cleanup-20261124.ru.md.
+
+NRO SHA-256 `26639b52a803b492f5a134c776ba1355a8d0f32ea8c7aebc58d474ed7e1c0d68`, Build ID `bbf9de527b41f71389bc82bbe4e7d394a008d9af`, профиль `integrated-e2e516-test-v25`.
+
+
+### v26: повторное использование image descriptor set
+
+В каждом draw сохранены проверка feedback, получение актуальных resident images и проверка типа по прежнему порядку. Если все восемь образов совпадают по subobject pointer и weak owner, повторно используется ранее записанный в текущую арену набор image descriptors. Каждый packet по-прежнему удерживает свои image owners. Адрес и слабые ключи забываются до retirement арены; при сбое submit/wait арена и packet owners не освобождаются. Если адрес descriptor set неизменен, пропускается повторная команда bindImageDescriptorSet; cache сбрасывается при новой записи, clear и gamma. Барьеры и порядок draw сохранены. MATRIX_GPU содержит image_set_reuses и image_bind_reuses.
+
+Host ASan/UBSan и ARM64/QEMU PASS: 256 масок image, замена и срок жизни, alias с общим owner, отмена при retirement, модель состояний, 2048 загрузок с удержанием sampler/image set при ошибке очереди. devkitA64 compile/link и структура NRO PASS; реальное GPU, изображение и производительность HARDWARE PENDING.
+
+NRO SHA-256 `c176e5eac27de344c9ffd40dea427d1f40b11e60fa1ca7a8acd40fd9c8acb8e0`, Build ID `703fe7db36b3af3faa82eb86de72d2d3d76c90c1`, профиль `integrated-e2e516-test-v26`.
+
+
+### v27: выравнивание срезов внутри GPU-арены
+
+GPU memblock остаётся выровнен на DK_MEMBLOCK_ALIGNMENT (4096); отдельные срезы размещаются кратно DK_UNIFORM_BUF_ALIGNMENT (256), что кратно выравниванию дескрипторов (32) и индексов. Проверена публичная реализация привязки [vertex buffers](https://github.com/devkitPro/deko3d/blob/master/source/maxwell/gpu_3d_vbo.cpp) и [index buffers](https://github.com/devkitPro/deko3d/blob/master/source/maxwell/gpu_3d_ibo.cpp): эти функции передают адреса буферов без проверки на границу страницы. Это наблюдение по открытому исходному коду, а не доказательство поведения конкретной Switch/версии драйвера.
+
+На примере 192 байта вершин и 12 байт индексов срез v26 4096, v27 3584 байта. Теоретическая вместимость 8 МиБ составляет 2340 таких срезов; действующий лимит пакета — 2048 draw, а реальная нагрузка содержит разные размеры. Host ASan/UBSan и ARM64/QEMU PASS: 80 размеров, неперекрытие и адреса вне границ страницы, дескрипторы/индексы/uniform, 2048 draw, большие данные и ошибки/fallback; cache и source lifetime PASS. SDK compile/link и NRO structure PASS. Реальное выравнивание GPU, изображение, число ожиданий и FPS HARDWARE PENDING.
+
+NRO SHA-256 `3bec288df457f772852fac998d5d31022e5504ed2c92d2ebb24738c08b6c2242`, Build ID `94050fa21c8ebc7793026551398317d440b99f20`, профиль `integrated-e2e516-test-v27`.
+
+
+### v28: отсутствие лишнего sampler-среза
+
+При совпадении sampler-набора в текущей арене новый draw не резервирует для него 256 байт и ссылается на ранее заполненный набор; при его смене или retirement арены выделяется и заполняется новый срез. После drain layout пересчитывается с местом под первый sampler. API неразмещённого sampler не позволяет читать или записывать соответствующую область; перенаправление при перемещении владельца проверено. При неожиданном retirement во время подготовки выполняется защитный отказ. MATRIX_GPU содержит sampler_slices_omitted.
+
+Host ASan/UBSan и ARM64/QEMU PASS: 80 сочетаний sizes, 6000 синтетических draw, 5950 reuse, 2 границы пакета, 1523200 байт менее выделено при данных теста; совпадение записанных sampler/index/vertex/image данных, смена набора, отсутствие обращений к незарезервированному диапазону и move. Также прошли тесты GPU-арены и ключа sampler. devkitA64 compile/link и структура NRO PASS; реальное число заполнений арены, изображение, GPU и FPS HARDWARE PENDING.
+
+NRO SHA-256 `dd6eedd2a2f8b9e561bae6ec005cd063c73578256cf9509282677cd49ccd3aca`, Build ID `0041cad9fe11943ddc053a6ae9b316a6f084ade1`, профиль `integrated-e2e516-test-v28`.

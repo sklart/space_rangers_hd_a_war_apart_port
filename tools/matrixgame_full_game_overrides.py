@@ -10,6 +10,19 @@ def prepare_full_game(output):
         path = output / name
         path.write_bytes(text.encode())
         changes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    # Scale only controller/touch camera directions on Switch. Other input and
+    # non-Switch builds retain the exact original camera movement.
+    name='MatrixGame/src/MatrixCamera.cpp'
+    text=(output/name).read_text(encoding='utf-8')
+    for vector,direction in [('lDir','Left'),('rDir','Right'),('tDir','Up'),('bDir','Down')]:
+        original='m_XY_Strategy += '+vector+';'
+        if text.count(original)!=1:raise ValueError('Original camera movement changed: '+vector)
+        replacement=('#ifdef __SWITCH__\n'
+            '                m_XY_Strategy += '+vector+' * srhd_awa::matrixgame::native_input::camera_motion::Scale('
+            'srhd_awa::matrixgame::native_input::camera_motion::'+direction+', ms);\n'
+            '#else\n                '+original+'\n#endif')
+        text=text.replace(original,replacement,1)
+    write(name,'#ifdef __SWITCH__\n#include "native_camera_motion.hpp"\n#endif\n'+text)
     # Portable CacheTexture is deliberately not a CTextureManaged. Every
     # original consumer in these complete map modules needs the typed registry.
     lookup='(CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, '

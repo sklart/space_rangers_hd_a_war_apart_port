@@ -6,7 +6,12 @@ namespace m=srhd_awa::matrixgame::materials;
 struct DrawData {std::array<std::byte,m::uniform_packet::Bytes> packet;srhd_awa::matrixgame::MeshStencilState stencil;};
 DrawData Prepare(const p::NativeRenderState& s,bool points=false,bool lines=false,unsigned samples=0,unsigned quality=0,bool alpha_target=false){
 #ifdef PREPARED_DRAW
- const auto draw=s.PrepareDraw(points,lines,samples,quality);const auto stencil=draw.stencil;
+#ifdef OPTIMIZED_PREPARATION
+ constexpr bool optimize=true;
+#else
+ constexpr bool optimize=false;
+#endif
+ const auto draw=s.PrepareDraw(points,lines,samples,quality,optimize);const auto stencil=draw.stencil;
 #else
  s.ValidateDraw(points,lines,samples,quality);const auto stencil=s.Stencil();
 #endif

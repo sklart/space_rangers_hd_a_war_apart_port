@@ -44,12 +44,19 @@ inline Presentation Plan(Presentation value,void* identity,std::uint32_t refresh
     return value;
 }
 struct Targets {Presentation value;explicit Targets(const Presentation& p):value(p){}virtual ~Targets()=default;};
+inline bool SamePresentationStorage(const Presentation& a,const Presentation& b)noexcept{
+    return a.BackBufferWidth==b.BackBufferWidth && a.BackBufferHeight==b.BackBufferHeight &&
+        a.BackBufferCount==b.BackBufferCount && a.BackBufferFormat==b.BackBufferFormat &&
+        a.AutoDepthStencilFormat==b.AutoDepthStencilFormat && a.PresentationInterval==b.PresentationInterval &&
+        a.hDeviceWindow==b.hDeviceWindow;
+}
 class Driver {
 public:
     virtual ~Driver()=default;
     virtual bool Healthy()const noexcept=0;
     virtual bool Busy()const noexcept=0;
     virtual bool DefaultResourcesLive()const noexcept=0;
+    virtual bool ResetInPlace(Targets&,const Presentation&){return false;}
     virtual std::unique_ptr<Targets> Allocate(const Presentation&)=0;
     virtual void Quiesce()=0;
     virtual void Attach(Targets&)=0;
@@ -70,7 +77,11 @@ public:
         if(!driver_.Healthy())return DeviceLost;
         if(driver_.Busy() || driver_.DefaultResourcesLive())return InvalidCall;
         std::unique_ptr<Targets> next;
-        try{next=driver_.Allocate(planned);if(!next)throw std::bad_alloc();driver_.Quiesce();}
+        try{
+            if(active_ && !lost_ && SamePresentationStorage(active_->value,planned) &&
+                driver_.ResetInPlace(*active_,planned))return DeviceSuccess;
+            next=driver_.Allocate(planned);if(!next)throw std::bad_alloc();driver_.Quiesce();
+        }
         catch(const std::bad_alloc&){return OutOfMemory;}catch(...){return DeviceLost;}
         bool touched=false;DeviceResult failure=DeviceSuccess;
         try{

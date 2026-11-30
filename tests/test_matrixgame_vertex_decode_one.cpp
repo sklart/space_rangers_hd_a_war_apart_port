@@ -27,6 +27,8 @@ struct IndexedHarness {
     struct Impl {
         static constexpr unsigned frame_budget=NativeDrawBatch::ByteLimit;
         NativeVertexScratch<mat::Vertex> vertex_scratch;
+        NativeVertexScratch<std::uint64_t> vertex_marks_scratch;
+        unsigned optimization_mask{7};
         Store state;std::vector<mat::Vertex> vertices;std::vector<std::byte> indices;DkIdxFormat format{};unsigned count{};int base{};DkPrimitive primitive{};
         void Record(std::span<const mat::Vertex> v,std::span<const std::byte> i,DkIdxFormat f,unsigned c,int b,DkPrimitive p){vertices.assign(v.begin(),v.end());indices.assign(i.begin(),i.end());format=f;count=c;base=b;primitive=p;}
     } data;
@@ -48,12 +50,20 @@ std::vector<std::byte> Payload(std::uint32_t fvf,unsigned stride,unsigned count)
 bool Equal(const mat::Vertex& a,const mat::Vertex& b){return std::memcmp(&a,&b,sizeof(a))==0;}
 template<class F>bool Invalid(F f){try{f();}catch(const std::invalid_argument&){return true;}return false;}
 int main(){
-    unsigned layouts{},vertices{},invalid{};std::size_t avoided{};unsigned indexed{};
+    unsigned layouts{},vertices{},invalid{};std::size_t avoided{};unsigned indexed{};NativeVertexScratch<mat::Vertex> direct_scratch;
     for(unsigned position:{2u,4u})for(unsigned normal:{0u,0x10u})for(unsigned colors:{0u,0x40u,0x80u,0xc0u})for(unsigned count=0;count<=8;++count)for(unsigned pattern=0;pattern<4;++pattern){
         if(position==4 && normal)continue;std::uint32_t fvf=position|normal|colors|(count<<8);
         for(unsigned j=0;j<count;++j)fvf|=std::uint32_t((j+pattern)&3)<<(16+2*j);
         mat::FixedVertexState state;state.Layout(fvf);
         for(unsigned padding:{0u,12u}){const auto stride=state.Stride()+padding;auto bytes=Payload(fvf,stride,4);auto expected=state.Decode(bytes,stride);
+            std::vector<mat::Vertex> reused(4);std::memset(reused.data(),0x5a,reused.size()*sizeof(mat::Vertex));
+            const auto allocations_before=heap_calls;state.DecodeInto(reused,bytes,stride);assert(heap_calls==allocations_before);
+            for(unsigned n=0;n<4;++n)assert(Equal(reused[n],expected[n]));
+            {auto warm=direct_scratch.AcquireForOverwrite(4);state.DecodeInto(warm.Values(),bytes,stride);}
+            {const auto before=heap_calls;auto warm=direct_scratch.AcquireForOverwrite(4);state.DecodeInto(warm.Values(),bytes,stride);
+             assert(heap_calls==before);for(unsigned n=0;n<4;++n)assert(Equal(warm.Values()[n],expected[n]));}
+            assert(Invalid([&]{state.DecodeInto(std::span{reused}.first(3),bytes,stride);}));
+            assert(Invalid([&]{state.DecodeInto(reused,std::span{bytes}.first(bytes.size()-1),stride);}));
             for(unsigned n=0;n<4;++n){auto input=std::span{bytes}.subspan(n*stride,stride);const auto before=heap_calls;auto single=state.DecodeOne(input,stride);assert(heap_calls==before && Equal(single,expected[n]));
                 deny_heap=true;bool failed=false;try{single=state.DecodeOne(input,stride);}catch(...){failed=true;}deny_heap=false;assert(!failed && Equal(single,expected[n]));++vertices;
             }++layouts;

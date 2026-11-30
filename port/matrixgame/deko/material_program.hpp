@@ -19,6 +19,11 @@ public:
         DkGpuAddr address{DK_GPU_ADDR_INVALID};
         bool has_vertex{};
         std::array<DkResHandle,8> textures{};
+        DkGpuAddr previous_fragment{DK_GPU_ADDR_INVALID};
+        DkGpuAddr FragmentAddress()const noexcept{return previous_fragment==DK_GPU_ADDR_INVALID?address:previous_fragment;}
+        DkGpuAddr VertexAddress()const noexcept{
+            return previous_fragment==DK_GPU_ADDR_INVALID?address+uniform_packet::VertexOffset:address;
+        }
     };
     struct Packet {
         dk::UniqueMemBlock uniforms;
@@ -36,7 +41,10 @@ public:
     void Bind(dk::CmdBuf,const Packet&)const;
     Binding PrepareUniformSlice(Uniforms,const std::array<DkResHandle,8>&,const VertexUniforms*,bool,
         const PixelFogUniforms*,std::uint32_t,std::span<std::byte>,DkGpuAddr)const;
-    void Bind(dk::CmdBuf,const Binding&,bool bind_fixed_state=true)const;
+    Binding PrepareVertexSlice(const std::array<DkResHandle,8>&,const VertexUniforms&,
+        std::span<std::byte>,DkGpuAddr vertex_address,DkGpuAddr fragment_address)const;
+    void Bind(dk::CmdBuf,const Binding&,bool bind_fixed_state=true,bool bind_fragment_uniforms=true,
+        bool bind_vertex_uniforms=true)const;
 private:
     dk::Device device_;
     dk::UniqueMemBlock code_;

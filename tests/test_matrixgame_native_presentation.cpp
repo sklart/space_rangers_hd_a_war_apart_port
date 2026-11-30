@@ -14,12 +14,22 @@ struct Driver final:n::Driver {
         Resource(Driver& d,const p::Presentation& v):Targets(v),driver(d),id(++d.serial),state(std::make_shared<p::NativeRenderState>()){
             state->vertex.Viewport({0,0,v.BackBufferWidth,v.BackBufferHeight,0,1});++driver.live;}
         ~Resource(){assert(driver.attached!=this);--driver.live;}};
-    bool healthy=true,busy=false,defaults=false,fail_allocation=false,fail_quiesce=false,fail_detach=false;
+    bool healthy=true,busy=false,defaults=false,fail_allocation=false,fail_quiesce=false,fail_detach=false,reuse=false;
     unsigned attach_failures{},serial{},live{},commits{},idle{};Resource* attached{};p::NativeStateStore state;
     std::vector<char> calls;
     bool Healthy()const noexcept override{return healthy;}
     bool Busy()const noexcept override{return busy;}
     bool DefaultResourcesLive()const noexcept override{return defaults;}
+    bool ResetInPlace(n::Targets& value,const p::Presentation& next)override{
+        if(!reuse)return false;
+        assert(&value==attached);
+        auto defaults=std::make_shared<p::NativeRenderState>();
+        defaults->vertex.Viewport({0,0,next.BackBufferWidth,next.BackBufferHeight,0,1});
+        Quiesce();
+        value.value=next;
+        state.ResetPrepared(std::move(defaults));
+        return true;
+    }
     std::unique_ptr<n::Targets> Allocate(const p::Presentation& v)override{calls.push_back('A');if(fail_allocation)throw std::bad_alloc();return std::make_unique<Resource>(*this,v);}
     void Quiesce()override{calls.push_back('Q');if(fail_quiesce)throw std::runtime_error("injected queue completion failure");++idle;}
     void Detach(n::Targets&)override{calls.push_back('D');attached=nullptr;if(fail_detach){fail_detach=false;throw std::runtime_error("injected unregister failure");}}
@@ -31,6 +41,24 @@ int main(){
     input.hDeviceWindow=&identity;input.Windowed=true;input.SwapEffect=1;input.EnableAutoDepthStencil=true;input.AutoDepthStencilFormat=p::PixelFormat::Depth24Stencil8;input.PresentationInterval=1;input.Flags=2;
     auto baseline=n::Plan(input,&identity,60);assert(baseline.BackBufferCount==2);
     auto immediate=input;immediate.PresentationInterval=0x80000000u;immediate=n::Plan(immediate,&identity,60);assert(immediate.BackBufferCount==3);
+    {
+        Driver display;display.reuse=true;
+        n::Transaction owner(display);
+        assert(owner.Reset(baseline)==0);
+        const auto first=display.attached;
+        auto fullscreen=baseline;fullscreen.Windowed=false;
+        display.calls.clear();display.fail_quiesce=true;
+        assert(owner.Reset(fullscreen)==n::DeviceLost && owner.Active()->value==baseline);
+        assert(display.calls==std::vector<char>{'Q'} && display.attached==first);
+        display.calls.clear();display.fail_quiesce=false;
+        assert(owner.Reset(fullscreen)==0 && owner.Active()->value==fullscreen);
+        assert(display.calls==std::vector<char>{'Q'} && display.attached==first);
+        assert(!n::SamePresentationStorage(fullscreen,immediate));
+        display.calls.clear();
+        assert(owner.Reset(immediate)==0 && display.attached!=first);
+        assert(display.calls==std::vector<char>({'A','Q','D','T'}));
+        owner.Release();
+    }
     for(unsigned samples=0;samples<=16;++samples)assert(n::Multisample(0,1,p::PixelFormat::Argb8,true,samples)==(samples?n::NotAvailable:0));
     assert(n::Multisample(1,1,p::PixelFormat::Argb8,true,0)==n::InvalidCall);assert(n::Multisample(0,2,p::PixelFormat::Argb8,true,0)==n::InvalidCall);
     const auto reject=[](auto call){bool caught=false;try{call();}catch(const std::exception&){caught=true;}assert(caught);};

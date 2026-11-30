@@ -11,6 +11,12 @@ namespace srhd_awa::matrixgame::platform3g {
 enum class BatchWaitCause : unsigned {
     CommandSpace=4, Readback=8, Writeback, Initialization, Count
 };
+// waitIdle performs the SDK flush. Only ordinary draw/upload limit drains may
+// omit the extra explicit flush when the visible-frame experiment is enabled.
+inline bool UseSdkFlushForDrawLimit(bool enabled,BatchWaitCause cause)noexcept{
+    const auto value=unsigned(cause);
+    return enabled && value>=NativeDrawBatch::DrawCount && value< unsigned(BatchWaitCause::CommandSpace);
+}
 inline BatchWaitCause BatchLimitCause(unsigned draw_limits,bool command_space)noexcept{
     return static_cast<BatchWaitCause>(draw_limits | (command_space?unsigned(BatchWaitCause::CommandSpace):0u));
 }

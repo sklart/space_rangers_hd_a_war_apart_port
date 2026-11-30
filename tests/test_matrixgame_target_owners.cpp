@@ -1,0 +1,48 @@
+#include "native_target_owners.hpp"
+#include <cassert>
+#include <cstdio>
+#include <memory>
+#include <vector>
+
+using srhd_awa::matrixgame::platform3g::ReserveTargetOwners;
+
+struct Pressure {
+    std::size_t size() const { return 16; }
+    std::size_t capacity() const { return 16; }
+    std::size_t max_size() const { return 1024; }
+    void reserve(std::size_t count) {
+        requests.push_back(count);
+        if(count>18 || reject_all)throw std::bad_alloc();
+    }
+    std::vector<std::size_t> requests;
+    bool reject_all{};
+};
+
+int main(){
+    auto measure=[](bool growth){
+        unsigned allocations=0;
+        std::vector<std::shared_ptr<unsigned>> owners;
+        auto value=std::make_shared<unsigned>(42);
+        for(unsigned i=0;i<256;++i){
+            const auto prior=owners.capacity();
+            ReserveTargetOwners(owners,growth);
+            allocations+=prior!=owners.capacity();
+            assert(owners.capacity()-owners.size()>=2);
+            owners.push_back(value);
+            owners.push_back(value);
+        }
+        assert(value.use_count()==513);
+        owners.clear();
+        assert(value.use_count()==1);
+        return allocations;
+    };
+    const auto exact=measure(false),grown=measure(true);
+    assert(exact==256 && grown<24);
+    Pressure pressure;
+    ReserveTargetOwners(pressure,true);
+    assert((pressure.requests==std::vector<std::size_t>{26,18}));
+    pressure.reject_all=true;
+    try { ReserveTargetOwners(pressure,true); assert(false); }
+    catch(const std::bad_alloc&){assert(pressure.requests.back()==18);}
+    std::printf("target owner capacity changes %u -> %u; exact fallback and owner retirement PASS\n",exact,grown);
+}

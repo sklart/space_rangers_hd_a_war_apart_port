@@ -29,6 +29,7 @@ private:
 };
 class Provider {
 public:virtual ~Provider()=default;virtual Store& CursorStore()=0;
+    virtual bool SampleRobotAimForDisplay(int&,int&){return false;}
 };
 std::array<Vertex,4> Quad(const Icon&,Store::State);
 std::vector<std::byte> Bgra(const Icon&);

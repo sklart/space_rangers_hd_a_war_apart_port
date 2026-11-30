@@ -82,7 +82,10 @@ DeviceResult DrawPrimitive(std::uint32_t primitive,std::uint32_t start,std::uint
     for(std::uint64_t i=0;i<elements;++i)staging_draw::Vertex(binding,std::uint64_t(start)+i);
     CheckDeviceResult(ReadyDevice().BindStagingVertex(0,const_cast<buffers::VertexBuffer*>(binding.buffer),binding.offset,binding.stride),"map vertex staging binding");
     const auto result=ActualDevice().DrawPrimitive(static_cast<D3DPRIMITIVETYPE>(primitive),start,count);
-    if(SUCCEEDED(result))dynamic_cast<D3D9Device&>(ReadyDevice()).RecordDraw(false,count,primitive);
+    if(SUCCEEDED(result)){
+        const D3D9Device::DrawSource source{binding.buffer->Id(),binding.buffer->Version(),0,0,binding.offset,binding.stride,0,start,std::uint32_t(elements),0};
+        dynamic_cast<D3D9Device&>(ReadyDevice()).RecordDraw(false,count,primitive,nullptr,0,&source);
+    }
     return result;
 #else
     (void)primitive;(void)start;(void)count;(void)ReadyDevice();
@@ -115,7 +118,12 @@ DeviceResult DrawIndexedPrimitive(std::uint32_t primitive,int base_vertex,std::u
     CheckDeviceResult(ReadyDevice().BindStagingIndex(const_cast<buffers::IndexBuffer*>(context.Index())),"map index staging binding");
     const auto result=ActualDevice().DrawIndexedPrimitive(static_cast<D3DPRIMITIVETYPE>(primitive),base_vertex,
                                               minimum_vertex,vertices,start_index,primitives);
-    if(SUCCEEDED(result))dynamic_cast<D3D9Device&>(ReadyDevice()).RecordDraw(true,primitives,primitive);
+    if(SUCCEEDED(result)){
+        const auto* index=context.Index();
+        const D3D9Device::DrawSource source{binding.buffer->Id(),binding.buffer->Version(),index->Id(),index->Version(),
+            binding.offset,binding.stride,base_vertex,minimum_vertex,vertices,start_index};
+        dynamic_cast<D3D9Device&>(ReadyDevice()).RecordDraw(true,primitives,primitive,nullptr,0,&source);
+    }
     return result;
 #else
     (void)primitive;(void)base_vertex;(void)minimum_vertex;(void)vertices;(void)start_index;(void)primitives;

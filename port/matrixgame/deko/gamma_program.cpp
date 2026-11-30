@@ -29,10 +29,12 @@ DekoGammaProgram::DekoGammaProgram(dk::Device device,std::span<const std::byte> 
         if(!dkShaderIsValid(&shaders_[i]) || shaders_[i].getStage()!=stages[i])throw std::invalid_argument("invalid gamma shader stage");
     }
 }
-DekoGammaProgram::Packet DekoGammaProgram::Prepare(const dk::Image& source,const platform3g::GammaRamp& ramp)const {
+DekoGammaProgram::Packet DekoGammaProgram::Prepare(const dk::Image& source,const platform3g::GammaRamp& ramp,bool identity)const {
     Packet packet{dk::MemBlockMaker{device_,PacketBytes}.setFlags(DkMemBlockFlags_CpuUncached|DkMemBlockFlags_GpuCached).create()};
     if(!packet.memory)throw std::bad_alloc();auto* address=static_cast<std::byte*>(packet.memory.getCpuAddr());
-    const auto uniforms=platform3g::PrepareGamma(ramp);std::memcpy(address,&uniforms,sizeof(uniforms));
+    auto uniforms=platform3g::PrepareGamma(ramp);
+    uniforms.entries[0][3]=identity?1.f:0.f;
+    std::memcpy(address,&uniforms,sizeof(uniforms));
     dk::ImageView view{source};dk::ImageDescriptor image;image.initialize(view);
     dk::Sampler sampler;sampler.setFilter(DkFilter_Nearest,DkFilter_Nearest,DkMipFilter_None).setWrapMode(DkWrapMode_ClampToEdge,DkWrapMode_ClampToEdge,DkWrapMode_ClampToEdge);
     dk::SamplerDescriptor sampled;sampled.initialize(sampler);

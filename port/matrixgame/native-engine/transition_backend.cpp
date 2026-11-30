@@ -11,11 +11,17 @@
 namespace srhd_awa::matrixgame::transition {
 namespace p=platform3g;
 namespace {LoadingCaptureScope* loading_capture{};}
-LoadingCaptureScope::LoadingCaptureScope(native_form::ScreenshotProvider& provider){
+LoadingCaptureScope::LoadingCaptureScope(native_form::ScreenshotProvider& provider):provider_(&provider){
     if(loading_capture)throw std::logic_error("loading capture scope already bound");
     image_=provider.CaptureScreenshot();
     native_form::ValidateScreenshotPixels(image_);
     loading_capture=this;
+}
+void RefreshLoadingCapture(native_form::ScreenshotProvider& provider){
+    if(!loading_capture || loading_capture->provider_!=&provider || loading_capture->consumed_)return;
+    auto image=provider.CaptureScreenshot();
+    native_form::ValidateScreenshotPixels(image);
+    loading_capture->image_=std::move(image);
 }
 LoadingCaptureScope::~LoadingCaptureScope(){
     if(loading_capture!=this)std::terminate();

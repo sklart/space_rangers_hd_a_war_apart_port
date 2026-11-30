@@ -14,9 +14,9 @@ public:
     class Lease {
         Slot* slot_{};std::vector<T> fallback_;
     public:
-        Lease(NativeVertexScratch& owner,std::size_t count){
+        Lease(NativeVertexScratch& owner,std::size_t count,bool overwrite=false){
             for(auto& slot:owner.slots_)if(!slot.in_use){slot_=&slot;slot.in_use=true;break;}
-            try{Values().assign(count,T{});}catch(...){if(slot_)slot_->in_use=false;throw;}
+            try{if(overwrite)Values().resize(count);else Values().assign(count,T{});}catch(...){if(slot_)slot_->in_use=false;throw;}
         }
         Lease(const Lease&)=delete;Lease& operator=(const Lease&)=delete;
         Lease(Lease&&)=delete;Lease& operator=(Lease&&)=delete;
@@ -24,5 +24,7 @@ public:
         std::vector<T>& Values()noexcept{return slot_?slot_->values:fallback_;}
     };
     Lease Acquire(std::size_t count){return Lease(*this,count);}
+    // The caller must overwrite every element before reading or publishing it.
+    Lease AcquireForOverwrite(std::size_t count){return Lease(*this,count,true);}
 };
 }

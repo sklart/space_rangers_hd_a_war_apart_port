@@ -37,7 +37,8 @@ inline void VertexRange(const buffers::VertexBinding& binding,std::uint64_t star
     for(std::uint64_t i=0;i<count;++i)Vertex(binding,static_cast<std::int64_t>(start+i));
 }
 inline void ValidateIndexed(const buffers::Context& context,std::uint32_t topology,int base,
-    std::uint32_t minimum,std::uint32_t vertices,std::uint32_t start,std::uint32_t primitives){
+    std::uint32_t minimum,std::uint32_t vertices,std::uint32_t start,std::uint32_t primitives,
+    bool use_contiguous_proof=false){
     const auto binding=context.Vertex();const auto* index=context.Index();
     if(!index || index->Locked())throw std::invalid_argument("staging index missing/locked");
     const auto width=static_cast<std::uint32_t>(index->Width());
@@ -45,6 +46,26 @@ inline void ValidateIndexed(const buffers::Context& context,std::uint32_t topolo
     if(first>index->Size() || count>(index->Size()-first)/width || !index->Initialized(first,count*width))
         throw std::out_of_range("staging index range");
     const auto bytes=index->Storage();
+    const auto first_vertex=std::int64_t(base)+minimum;
+    if(use_contiguous_proof && vertices && first_vertex>=0 && binding.buffer &&
+       !binding.buffer->Locked() && binding.stride && binding.offset<=binding.buffer->Size()){
+        const auto available=(binding.buffer->Size()-binding.offset)/binding.stride;
+        if(std::uint64_t(first_vertex)<=available && vertices<=available-std::uint64_t(first_vertex) &&
+           binding.buffer->Initialized(binding.offset+std::size_t(first_vertex)*binding.stride,
+                                       std::size_t(vertices)*binding.stride)){
+            auto check_range=[&]<class Index>(){
+                for(std::uint64_t item=0;item<count;++item){
+                    Index value;
+                    std::memcpy(&value,bytes.data()+first+item*sizeof(Index),sizeof(Index));
+                    if(value<minimum || std::uint64_t(value)-minimum>=vertices)
+                        throw std::out_of_range("staging index outside declared vertex range");
+                }
+            };
+            if(width==2)check_range.template operator()<std::uint16_t>();
+            else check_range.template operator()<std::uint32_t>();
+            return;
+        }
+    }
     // This proof cannot escape validation or survive a buffer write: the
     // local view is used only in this callback-free, read-only index loop.
     class VertexCoverage {

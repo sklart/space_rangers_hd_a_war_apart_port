@@ -30,8 +30,25 @@ vec4 equation(uint op,vec4 a,vec4 b,float ta,float ca){
 void main(){
     vertexDiffuse=raster.words.x==1u?flatDiffuse:diffuse;
     vec4 current=vertexDiffuse,temp=vec4(0),last=vertexDiffuse;
-    if((u.stages[0].alpha.w&4u)!=0u)current.a=1;
-    for(int i=0;i<8;++i){
+    uint first=u.stages[0].alpha.w;
+    if((first&4u)!=0u)current.a=1;
+    if((first&2048u)!=0u){
+        vec3 base=clamp(texture(images[0],texcoord[0]).rgb,0,1);
+        vec3 gloss=clamp(texture(images[1],texcoord[1]).rgb*base,0,1);
+        vec4 color=texture(images[2],texcoord[2]);
+        vec3 rgb=clamp(color.rgb*vertexDiffuse.rgb,0,1);
+        if((first&4096u)!=0u)rgb=clamp(u.factor.rgb*rgb,0,1);
+        last=clamp(vec4(gloss+rgb,color.a),0,1);
+    }else if((first&48u)!=0u){
+        vec4 texel=texture(images[0],texcoord[0]);
+        vec4 multiplier=(first&256u)!=0u?u.factor:vertexDiffuse;
+        vec3 rgb=(first&16u)!=0u?multiplier.rgb*texel.rgb:texel.rgb;
+        uint mode=(first>>6u)&3u;
+        float factorAlpha=(first&512u)!=0u?u.factor.a:vertexDiffuse.a;
+        float alpha=mode==0u?current.a:mode==1u?texel.a:mode==2u?factorAlpha*texel.a:vertexDiffuse.a;
+        last=clamp(vec4(rgb,alpha),0,1);
+        if((first&1024u)!=0u)last.rgb=clamp(u.factor.rgb*last.rgb,0,1);
+    }else for(int i=0;i<8;++i){
         Stage s=u.stages[i];if(s.color.x==1u)break;
         vec4 t=vec4(0);
         if((s.alpha.w&1u)!=0u)t=texture(images[i],texcoord[i]);

@@ -4,6 +4,8 @@
 #error Material checks require assertions
 #endif
 #include "material_combiner.hpp"
+#include "material_fast_paths.hpp"
+#include "packed_vertex.hpp"
 #include "fixed_vertex.hpp"
 #include "platform_3g.hpp"
 #include <cassert>
@@ -124,6 +126,8 @@ static MaterialGlReference* gl_reference;
 static unsigned accepted{},disabled_alpha{},null_texture{},differential{},mismatches{};
 static unsigned gl_differential{},gl_mismatches{};
 static unsigned diagnostic_count{};
+static unsigned fast_cases{};
+static unsigned extended_cases{};
 static void Diagnose(const char* label){
 #ifdef _WIN32
     const auto got=reference->Draw(trace.combiner.State());
@@ -147,8 +151,30 @@ static void Check(const char* label){
     for(unsigned i=0;i<8;++i)if(trace.textures[i])samples[i]=sample_colors.at(trace.textures[i]);
     const auto expected=mat::Evaluate(u,Unpack(diffuse_argb),samples);
     for(float x:expected)assert(x>=0 && x<=1);
+    const auto fast=mat::SelectSingleTexturePath(u);
+    const auto extended=fast?0:mat::SelectExtendedTexturePath(u);
+    if(extended)++extended_cases;
+    const auto cached=trace.combiner.Prepare(true);
+    assert(std::memcmp(&u,&cached,sizeof(u))==0);
+    if(fast){
+        ++fast_cases;
+        const auto diffuse=Unpack(diffuse_argb),texel=samples[0];
+        auto quick=texel;
+        if(fast&16)for(unsigned i=0;i<3;++i)quick[i]*=diffuse[i];
+        switch((fast>>6)&3){
+        case 0:quick[3]=(u.stages[0].alpha[3]&4)?1.f:diffuse[3];break;
+        case 1:break;
+        case 2:quick[3]=diffuse[3]*texel[3];break;
+        case 3:quick[3]=diffuse[3];break;
+        }
+        assert(quick==expected);
+    }
 #ifdef _WIN32
     if(gl_reference){const auto gl=gl_reference->Draw(u,samples,trace.combiner.Bound(),Unpack(diffuse_argb));++gl_differential;
+        if(fast || extended){
+            auto specialized=u;specialized.stages[0].alpha[3]|=fast|extended;
+            assert(gl==gl_reference->Draw(specialized,samples,trace.combiner.Bound(),Unpack(diffuse_argb)));
+        }
         for(unsigned c=0;c<4;++c)if(std::abs(gl[c]-expected[c])*255>2.1f){++gl_mismatches;std::printf("GLSL MISMATCH %s channel=%u scalar=%f GLSL=%f\n",label,c,expected[c],gl[c]);break;}}
     const auto got=Unpack(reference->Draw(trace.combiner.State()));++differential;
     for(unsigned i=0;i<4;++i)if(std::abs(got[i]-expected[i])*255>2.1f){
@@ -158,6 +184,33 @@ static void Check(const char* label){
 #endif
 }
 #include "matrixgame_fixed_vertex_reference.hpp"
+static void CheckLayeredMaterials(){
+    std::array<mat::Color,8> samples{};
+    samples[0]={.8f,.27f,.2f,.03f};samples[1]={.7f,.5f,.01f,.9f};samples[2]={.9f,.1f,.56f,.6f};
+    const mat::Color diffuse{.93f,.61f,.73f,.45f};
+    const std::array<bool,8> bound{true,true,true};
+    for(bool factor:{false,true}){
+        mat::Uniforms material;
+        material.factor={.3f,.8f,.5f,.7f};
+        material.stages[0]={{2,2,2,1},{2,1,1,1}};
+        material.stages[1]={{4,2,1,5},{2,1,1,1}};
+        material.stages[2]={{4,2,0,1},{2,2,2,1}};
+        if(factor)material.stages[3]={{4,3,1,1},{2,1,1,0}};
+        material.stages[factor?4:3]={{7,5,1,1},{2,1,1,0}};
+        const auto mode=mat::SelectExtendedTexturePath(material);
+        assert(mode==(mat::LayeredAdd|(factor?mat::LayeredFactor:0)));
+#ifdef _WIN32
+        if(gl_reference){
+            auto specialized=material;
+            specialized.stages[0].alpha[3]|=mode;
+            assert(gl_reference->Draw(material,samples,bound,diffuse)==
+                gl_reference->Draw(specialized,samples,bound,diffuse));
+        }
+#endif
+        material.stages[1].alpha[3]=0;
+        assert(!mat::SelectExtendedTexturePath(material));
+    }
+}
 int main(int argc,char** argv){
     std::setvbuf(stdout,nullptr,_IONBF,0);
     rp3g::Current().device=&trace;rp3g::Current().ready=true;
@@ -259,6 +312,25 @@ int main(int argc,char** argv){
     mat::Combiner null;assert(null.Prepare().stages[0].color[0]==1 && !null.Bound()[0] && null.Get(0,1)==4);
     }
     RunFixedVertexChecks();
+    CheckLayeredMaterials();
+    {
+        mat::Combiner combiner;
+        mat::VertexUniforms uniforms;
+        assert(mat::NeededVertexWork(combiner.Prepare(),uniforms)==256);
+        combiner.Bind(0,true);
+        const auto material=combiner.Prepare();
+        assert(mat::NeededVertexWork(material,uniforms)==257);
+        uniforms.coordinates[0][0]=0x30000;
+        assert(mat::NeededVertexWork(material,uniforms)==1793);
+        uniforms.coordinates[0][0]=0x20000;
+        assert(mat::NeededVertexWork(material,uniforms)==1281);
+        uniforms.controls[0]=1;
+        assert(mat::NeededVertexWork(material,uniforms)==1793);
+        uniforms.controls[3]=4;
+        assert(mat::NeededVertexWork(material,uniforms)==1281);
+    }
+    if(accepted)assert(fast_cases);
+    std::printf("single-texture exact scalar cases=%u extended original cases=%u layered fixtures=2; vertex work masks PASS\n",fast_cases,extended_cases);
     std::printf("material cases accepted=%u disabled_alpha=%u null_texture=%u D3D9_differential=%u mismatches=%u diagnostic_cases=%u GLSL_differential=%u GLSL_mismatches=%u; deko GPU NOT RUN\n",accepted,disabled_alpha,null_texture,differential,mismatches,diagnostic_count,gl_differential,gl_mismatches);
     assert(accepted && !disabled_alpha && !null_texture && !mismatches && !gl_mismatches);
     rp3g::Current()=rp3g::State{};

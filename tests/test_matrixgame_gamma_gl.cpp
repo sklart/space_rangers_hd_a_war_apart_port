@@ -32,10 +32,17 @@ int main(int argc,char** argv){
     glGenVertexArrays(1,&vao);glBindVertexArray(vao);glGenBuffers(1,&ubo);glBindBuffer(GL_UNIFORM_BUFFER,ubo);glBufferData(GL_UNIFORM_BUFFER,sizeof(p::GammaUniforms),nullptr,GL_DYNAMIC_DRAW);glBindBufferBase(GL_UNIFORM_BUFFER,0,ubo);glViewport(0,0,W,H);glDisable(GL_BLEND);glDisable(GL_DEPTH_TEST);glDisable(GL_STENCIL_TEST);glDisable(GL_DITHER);glDisable(GL_FRAMEBUFFER_SRGB);
     std::ifstream data(argv[3],std::ios::binary);assert(data);p::GammaRamp ramp;unsigned ramps=0;std::uint64_t pixels=0;
     while(data.read(reinterpret_cast<char*>(&ramp),sizeof(ramp))){
-        const auto uniforms=p::PrepareGamma(ramp);glBufferSubData(GL_UNIFORM_BUFFER,0,sizeof(uniforms),&uniforms);glDrawArrays(GL_TRIANGLES,0,3);glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,output.data());assert(glGetError()==GL_NO_ERROR);
+        auto uniforms=p::PrepareGamma(ramp);glBufferSubData(GL_UNIFORM_BUFFER,0,sizeof(uniforms),&uniforms);glDrawArrays(GL_TRIANGLES,0,3);glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,output.data());assert(glGetError()==GL_NO_ERROR);
         const std::array<const std::array<std::uint16_t,256>*,3> tables{&ramp.red,&ramp.green,&ramp.blue};
         for(std::size_t i=0;i<source.size();i+=4){for(unsigned c=0;c<3;++c){const auto expected=(unsigned((*tables[c])[source[i+c]])*255u+32767u)/65535u;assert(std::abs(int(output[i+c])-int(expected))<=1);}assert(output[i+3]==source[i+3]);++pixels;}
         glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,unchanged.data());assert(source==unchanged);++ramps;
+        if(p::IsIdentityGamma(ramp)){
+            uniforms.entries[0][3]=1.f;
+            glBufferSubData(GL_UNIFORM_BUFFER,0,sizeof(uniforms),&uniforms);glDrawArrays(GL_TRIANGLES,0,3);
+            glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,unchanged.data());
+            assert(glGetError()==GL_NO_ERROR && unchanged==output && unchanged==source);
+            std::puts("Identity gamma shader shortcut byte equality PASS");
+        }
     }
     assert(data.eof() && ramps==21);std::printf("EXACT production GLSL ramps=%u pixels=%llu alpha/source/framebuffer orientation PASS; Mesa only SWITCH_NOT_RUN\n",ramps,static_cast<unsigned long long>(pixels));
     glDeleteBuffers(1,&ubo);glDeleteVertexArrays(1,&vao);glDeleteFramebuffers(1,&fbo);glDeleteTextures(1,&target);glDeleteTextures(1,&texture);glDeleteProgram(program);glDeleteShader(vertex);glDeleteShader(fragment);eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);eglDestroyContext(display,context);eglTerminate(display);

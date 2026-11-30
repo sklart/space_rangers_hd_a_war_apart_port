@@ -1,13 +1,17 @@
 #include "native_gpu_upload_arena.hpp"
+#include "native_resident_geometry.hpp"
+#include "packed_vertex.hpp"
 #include "native_draw_upload.hpp"
 #include "native_draw_batch.hpp"
 #include "native_sampler_set_cache.hpp"
+#include "native_image_set_cache.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <memory>
 #include <vector>
 namespace p=srhd_awa::matrixgame::platform3g;
+struct TestImage{unsigned value;};
 namespace dk::detail {struct Device{};struct MemBlock{std::vector<std::byte> data;DkGpuAddr gpu;};}
 dk::detail::Device device;
 std::vector<DkMemBlock> live;
@@ -20,18 +24,69 @@ extern "C" void dkMemBlockDestroy(DkMemBlock b){auto it=std::find(live.begin(),l
 extern "C" void* dkMemBlockGetCpuAddr(DkMemBlock b){++cpu_queries;return b->data.data();}
 extern "C" DkGpuAddr dkMemBlockGetGpuAddr(DkMemBlock b){++gpu_queries;return b->gpu;}
 extern "C" std::uint32_t dkMemBlockGetSize(DkMemBlock b){return std::uint32_t(b->data.size());}
-auto Allocate(std::uint64_t bytes){return dk::MemBlockMaker{&device,std::uint32_t(bytes)}.create();}
+auto Allocate(std::uint64_t bytes){const auto aligned=(bytes+DK_MEMBLOCK_ALIGNMENT-1)&~std::uint64_t(DK_MEMBLOCK_ALIGNMENT-1);return dk::MemBlockMaker{&device,std::uint32_t(aligned)}.create();}
 template<class F>void Reject(F f){bool rejected=false;try{f();}catch(const std::exception&){rejected=true;}assert(rejected);}
 struct Driver{
  p::NativeGpuUploadArena<dk::UniqueMemBlock>& arena;
  std::vector<p::NativeDrawUpload>& uploads;
  p::NativeSamplerSetCache& sampler_cache;
+ p::NativeImageSetCache<TestImage,8>& image_cache;
  bool fail_submit{},fail_wait{};unsigned retired{};
  void SubmitAndWait(){if(fail_submit)throw std::runtime_error("submit");if(fail_wait)throw std::runtime_error("wait");}
- void ReleaseCompleted()noexcept{uploads.clear();sampler_cache.Invalidate();auto b=arena.Retire();++retired;}
+ void ReleaseCompleted()noexcept{uploads.clear();sampler_cache.Invalidate();image_cache.Invalidate();auto b=arena.Retire();++retired;}
 };
 int main(){
  constexpr auto budget=p::NativeDrawBatch::ByteLimit;
+ {
+  namespace mat=srhd_awa::matrixgame::materials;
+  std::array<mat::Vertex,2> source;
+  source[0].uv[0]={.25f,.5f,0.f,1.f};
+  source[1].position[0]=3.f;source[1].uv[0]={.75f,.125f,0.f,1.f};
+  for(unsigned count=0;count<=8;++count){
+   const mat::VertexUpload payload{source,mat::PackedVertexBytes(count)};
+   std::array<std::byte,2*sizeof(mat::Vertex)> result;
+   result.fill(std::byte{0x5a});
+   payload.Write(result.data());
+   for(unsigned i=0;i<source.size();++i){
+    const auto expected=mat::PackVertex(source[i]);
+    assert(!std::memcmp(result.data()+i*payload.Stride(),&expected,payload.Stride()));
+   }
+   for(auto i=payload.Bytes();i<result.size();++i)assert(result[i]==std::byte{0x5a});
+  }
+ }
+ {
+  p::NativeResidentGeometry<dk::UniqueMemBlock> resident;
+  p::NativeGeometryCache::Key first{{1,0,2,0},0,32,0x112,0,0,4,0,6};
+  std::vector<std::byte> vertices(4096,std::byte{0x31});
+  const std::array indices{std::byte{1},std::byte{0},std::byte{2},std::byte{0}};
+  const auto* uploaded=resident.Upload(first,vertices,indices,Allocate);
+  assert(uploaded && uploaded->indices==uploaded->vertices+vertices.size());
+  const auto address=uploaded->vertices;
+  assert(live.size()==1 && live[0]->data[0]==std::byte{0x31} && live[0]->data[4096]==indices[0]);
+  vertices[0]=std::byte{0x55};
+  resident.FrameCompleted();
+  assert(resident.Find(first)->vertices==address && live[0]->data[0]==std::byte{0x31});
+  auto updated=first;++updated.source[1];
+  assert(!resident.Find(updated));
+  const auto* rewritten=resident.UploadWritten(updated,vertices.size(),{},Allocate,72,[&](std::byte* bytes){
+      std::memcpy(bytes,vertices.data(),vertices.size());
+  });
+  assert(rewritten && rewritten->indices==0 && rewritten->packed_stride==72);
+  std::vector<std::byte> bulk(256*1024,std::byte{0x8d});
+  auto key=first;key.source[0]=10;
+  for(;key.source[0]<80;++key.source[0])
+      if(!resident.Upload(key,bulk,{},Allocate))break;
+  assert(key.source[0]<80 && live.size()==1);
+  for(unsigned frame=0;frame<4;++frame){
+      assert(!resident.Upload(key,bulk,{},Allocate));
+      assert(live[0]->data[0]==std::byte{0x31});
+      resident.FrameCompleted();
+  }
+  assert(!resident.Find(first));
+  assert(resident.Upload(key,bulk,{},Allocate)->vertices==address);
+  assert(live.size()==1 && live[0]->data[0]==std::byte{0x8d});
+ }
+ assert(live.empty());
  p::NativeGpuUploadArena<dk::UniqueMemBlock> arena;
  fail_allocate=true;Reject([&]{arena.Ensure(4096,budget,Allocate);});fail_allocate=false;assert(live.empty() && !arena.HasBlock());
  Reject([&]{arena.Ensure(budget+1,budget,Allocate);});assert(live.empty());
@@ -41,6 +96,15 @@ int main(){
  assert(!arena.Ensure(4096,budget,Allocate,arena.FallbackBytes) && arena.Capacity()==arena.FallbackBytes);
  {auto small=arena.Retire();small=nullptr;}assert(live.empty());
  Reject([&]{arena.Ensure(arena.FallbackBytes+DK_MEMBLOCK_ALIGNMENT,budget,Allocate);});assert(!arena.HasBlock() && live.empty());
+ assert(arena.Ensure(4096,budget,Allocate,p::NativeArenaBattleBytes) && arena.Capacity()==arena.FallbackBytes);
+ {auto small=arena.Retire();small=nullptr;}
+ maximum_allocation=arena.DefaultBytes;
+ assert(arena.Ensure(arena.DefaultBytes,budget,Allocate,p::NativeArenaBattleBytes) && arena.Capacity()==arena.DefaultBytes);
+ {auto standard=arena.Retire();standard=nullptr;}
+ maximum_allocation=0;
+ assert(!arena.Ensure(4096,budget,Allocate,p::NativeArenaBattleBytes) && arena.Capacity()==p::NativeArenaBattleBytes);
+ {auto large=arena.Retire();large=nullptr;}
+ assert(live.empty());
  maximum_allocation=0;
  arena.Ensure(4096,budget,Allocate);assert(live.size()==1 && arena.Capacity()==arena.DefaultBytes);
  const auto cpu_before=cpu_queries,gpu_before=gpu_queries;
@@ -48,11 +112,15 @@ int main(){
  std::vector<p::NativeDrawUpload> uploads;std::vector<std::byte> vertices(192,std::byte{0x37}),indices;
  auto plan=p::NativeDrawUpload::PlanArena(vertices.size(),indices.size(),true);
  p::NativeSamplerSetCache sampler_cache;p::NativeSamplerSetCache::Key sampler_key{};std::uint64_t sampler_addr{};
+ p::NativeImageSetCache<TestImage,8> image_cache;p::NativeImageSetCache<TestImage,8>::Images images{};
+ images[0]=std::make_shared<TestImage>(TestImage{7});std::uint64_t image_addr{};std::byte* first_image=nullptr;
  std::byte* first_sampler=nullptr;
  assert(plan.bytes<p::NativeDrawUpload::Plan(vertices.size(),indices.size(),true).bytes);
- for(unsigned i=0;i<2048;++i){auto slice=arena.Append(plan.bytes,DK_MEMBLOCK_ALIGNMENT);
+ for(unsigned i=0;i<2048;++i){auto slice=arena.Append(plan.bytes,p::NativeDrawUpload::ArenaSliceAlignment);
   uploads.emplace_back(slice.cpu,slice.gpu,std::uint32_t(slice.bytes),vertices,indices,true);batch.Add(plan.bytes);
   assert(uploads.back().Vertices()==0x10000000+std::uint64_t(i)*plan.bytes);
+  assert(uploads.back().Vertices()%p::NativeDrawUpload::ArenaSliceAlignment==0);
+  if(i==1)assert(uploads.back().Vertices()%DK_MEMBLOCK_ALIGNMENT!=0);
   assert(std::equal(vertices.begin(),vertices.end(),slice.cpu));
   assert(std::equal(indices.begin(),indices.end(),slice.cpu+plan.indices));
   if(!sampler_cache.Find(sampler_key,sampler_addr)){
@@ -61,18 +129,24 @@ int main(){
    sampler_addr=uploads.back().Samplers();first_sampler=slice.cpu+plan.samplers;sampler_cache.Publish(sampler_key,sampler_addr);
   }
   assert(sampler_addr==0x10000000+plan.samplers && first_sampler[0]==std::byte{0x57});
+  if(!image_cache.Find(images,image_addr)){
+   DkImageDescriptor descriptor;std::memset(&descriptor,0x68,sizeof(descriptor));
+   uploads.back().WriteImage(0,descriptor);image_addr=uploads.back().Images();first_image=slice.cpu+plan.images;image_cache.Publish(images,image_addr);
+  }
+  assert(image_addr==0x10000000+plan.images && first_image[0]==std::byte{0x68});
  }
  assert(live.size()==1 && batch.LimitsReached(plan.bytes)&p::NativeDrawBatch::DrawCount);
  assert(cpu_queries==cpu_before && gpu_queries==gpu_before);
- const auto old_used=arena.Used();Driver driver{arena,uploads,sampler_cache};driver.fail_submit=true;
+ const auto old_used=arena.Used();Driver driver{arena,uploads,sampler_cache,image_cache};driver.fail_submit=true;
  Reject([&]{p::DrainNativeDrawBatch(frame,batch,driver);});assert(arena.HasBlock() && arena.Used()==old_used && batch.Draws()==2048 && live.size()==1 && uploads.size()==2048);
  driver.fail_submit=false;driver.fail_wait=true;Reject([&]{p::DrainNativeDrawBatch(frame,batch,driver);});
  assert(arena.HasBlock() && arena.Used()==old_used && batch.Draws()==2048 && live.size()==1 && driver.retired==0 && uploads.size()==2048);
  assert(sampler_cache.Find(sampler_key,sampler_addr) && first_sampler[0]==std::byte{0x57});
+ assert(image_cache.Find(images,image_addr) && first_image[0]==std::byte{0x68});
  driver.fail_wait=false;p::DrainNativeDrawBatch(frame,batch,driver);
- assert(!arena.HasBlock() && !batch.Draws() && live.empty() && driver.retired==1 && !sampler_cache.Find(sampler_key,sampler_addr));
+ assert(!arena.HasBlock() && !batch.Draws() && live.empty() && driver.retired==1 && !sampler_cache.Find(sampler_key,sampler_addr) && !image_cache.Find(images,image_addr));
  indices.assign(12,std::byte{0x51});plan=p::NativeDrawUpload::PlanArena(vertices.size(),indices.size(),true);
- arena.Ensure(plan.bytes,budget,Allocate);auto indexed=arena.Append(plan.bytes,DK_MEMBLOCK_ALIGNMENT);
+ arena.Ensure(plan.bytes,budget,Allocate);auto indexed=arena.Append(plan.bytes,p::NativeDrawUpload::ArenaSliceAlignment);
  {
   p::NativeDrawUpload upload{indexed.cpu,indexed.gpu,std::uint32_t(indexed.bytes),vertices,indices,true};
   assert(std::equal(indices.begin(),indices.end(),indexed.cpu+plan.indices));
@@ -95,12 +169,12 @@ int main(){
  for(unsigned n:{0u,2u,4u,6u,4095u,4096u,4097u,32769u}){
   std::vector<std::byte> vb(v),ib(n);for(unsigned i=0;i<v;++i)vb[i]=std::byte(i*7u+3u);for(unsigned i=0;i<n;++i)ib[i]=std::byte(i*13u+5u);
   const auto old=p::NativeDrawUpload::Plan(v,n,true),compact=p::NativeDrawUpload::PlanArena(v,n,true);
-  assert(compact.bytes<=old.bytes && compact.bytes%DK_MEMBLOCK_ALIGNMENT==0);
+  assert(compact.bytes<=old.bytes && compact.bytes%p::NativeDrawUpload::ArenaSliceAlignment==0);
   assert(compact.indices>=v && compact.samplers>=compact.indices+n);
   assert(compact.images>=compact.samplers+8*sizeof(DkSamplerDescriptor));
   assert(compact.uniforms>=compact.images+8*sizeof(DkImageDescriptor));
   assert(compact.bytes>=compact.uniforms+p::NativeDrawUpload::ArenaUniformBytes);
-  arena.Ensure(compact.bytes,budget,Allocate);auto s=arena.Append(compact.bytes,DK_MEMBLOCK_ALIGNMENT);
+  arena.Ensure(compact.bytes,budget,Allocate);auto s=arena.Append(compact.bytes,p::NativeDrawUpload::ArenaSliceAlignment);
   {
    p::NativeDrawUpload actual{s.cpu,s.gpu,std::uint32_t(s.bytes),vb,ib,true};
    assert(actual.Vertices()==s.gpu && actual.Indices()==s.gpu+compact.indices);
@@ -115,8 +189,26 @@ int main(){
  }
  assert(layouts==80);
  {
+  const auto fragment=p::NativeDrawUpload::PrepareArena(0,0,true,false,false,true,false,true);
+  const auto omitted=p::NativeDrawUpload::PrepareArena(0,0,false,false,false,true,false);
+  assert(fragment.layout().uniforms==0 && fragment.layout().bytes==1024);
+  assert(omitted.layout().bytes==0);
+  arena.Ensure(fragment.layout().bytes,budget,Allocate);
+  auto slice=arena.Append(fragment.layout().bytes,p::NativeDrawUpload::ArenaSliceAlignment);
+  p::NativeDrawUpload upload{slice.cpu,slice.gpu,std::uint32_t(slice.bytes),{},{},fragment,false};
+  assert(upload.UniformAddress()==slice.gpu && upload.UniformStorage().size()==1024);
+  Reject([&]{upload.ClearImages();});
+  Reject([&]{upload.Images();});
+  Reject([&]{upload.Samplers();});
+  p::NativeDrawBatch copied(2,1024);copied.Add(1024);copied.Add(0);
+  assert(copied.Bytes()==1024 && copied.Draws()==2 && copied.LimitsReached(0)==p::NativeDrawBatch::DrawCount);
+  p::NativeDrawUpload empty;
+  Reject([&]{empty.UniformStorage();});
+  auto retired=arena.Retire();retired=nullptr;
+ }
+ {
   std::vector<std::byte> vb(192);auto layout=p::NativeDrawUpload::PlanArena(vb.size(),0,true);
-  arena.Ensure(layout.bytes,budget,Allocate);auto s=arena.Append(layout.bytes,DK_MEMBLOCK_ALIGNMENT);
+  arena.Ensure(layout.bytes,budget,Allocate);auto s=arena.Append(layout.bytes,p::NativeDrawUpload::ArenaSliceAlignment);
   std::memset(s.cpu,0xa5,s.bytes);
   {p::NativeDrawUpload upload{s.cpu,s.gpu,std::uint32_t(s.bytes),vb,{},true,false};
    DkImageDescriptor zero{},image;std::memset(&image,0x61,sizeof(image));
@@ -136,7 +228,7 @@ int main(){
   std::vector<std::byte> huge(arena.DefaultBytes+4096,std::byte{0x4a});
   const auto huge_plan=p::NativeDrawUpload::PlanArena(huge.size(),0,true);
   arena.Ensure(huge_plan.bytes,budget,Allocate);assert(arena.Capacity()>=huge_plan.bytes);
-  auto s=arena.Append(huge_plan.bytes,DK_MEMBLOCK_ALIGNMENT);
+  auto s=arena.Append(huge_plan.bytes,p::NativeDrawUpload::ArenaSliceAlignment);
   {p::NativeDrawUpload upload{s.cpu,s.gpu,std::uint32_t(s.bytes),huge,{},true};
    assert(s.cpu[0]==std::byte{0x4a} && s.cpu[huge.size()-1]==std::byte{0x4a});}
   auto completed=arena.Retire();completed=nullptr;assert(live.empty());

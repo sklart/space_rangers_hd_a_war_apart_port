@@ -8,7 +8,10 @@ class NativeArenaPreference {
     unsigned cooldown_{};
 public:
     static constexpr unsigned RetryAfter=64;
-    std::uint64_t Preferred()const noexcept{return cooldown_?NativeArenaSmallBytes:NativeArenaLargeBytes;}
+    std::uint64_t Preferred(bool battle=false)const noexcept{
+        if(battle)return cooldown_?NativeArenaLargeBytes:NativeArenaBattleBytes;
+        return cooldown_?NativeArenaSmallBytes:NativeArenaLargeBytes;
+    }
     void CompletedAllocation(bool fallback)noexcept{if(fallback)cooldown_=RetryAfter;else if(cooldown_)--cooldown_;}
 };
 }

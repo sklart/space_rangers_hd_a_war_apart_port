@@ -88,7 +88,7 @@ def main():
   elif kind in ('host','arm64'):
    paths+=['port/matrixgame/native-core/buffer_resources.cpp']
    sources=[ROOT/p for p in ('tests/test_matrixgame_actual_draw_replay.cpp','port/matrixgame/native-engine/native_device_state.cpp','port/matrixgame/native-core/buffer_resources.cpp','port/matrixgame/deko/fixed_vertex.cpp','port/matrixgame/deko/material_combiner.cpp')]
-   original=ROOT/'build/matrixgame/e2e535-standalone-input/sdk/source';includes=[ROOT/p for p in ('tests','port/matrixgame/native-engine','port/matrixgame/native-core','port/matrixgame/deko')]+[original/'portable-core',original/'MatrixLib/Base']
+   original=ROOT/'build/matrixgame/e2e535-standalone-input/sdk/source';includes=[ROOT/p for p in ('tests','port/matrixgame/native-engine','port/matrixgame/native-core','port/matrixgame/deko')]+[original/'portable-core',original/'MatrixLib/Base',Path('/mnt/c/devkitPro/libnx/include')]
    flags=['-std=c++20','-O1','-g','-UNDEBUG','-ffunction-sections','-fdata-sections','-Wl,--gc-sections','-fno-pie','-no-pie','-pthread']
    if kind=='host':flags+=['-fsanitize=address,undefined','-fno-omit-frame-pointer']
    exe=out/'replay';run(['wsl','--exec','g++' if kind=='host' else 'aarch64-linux-gnu-g++-15',*flags,*['-I'+linux(p) for p in includes],*map(linux,sources),'-o',linux(exe)],'build');j['binary_sha256']=sha(exe)

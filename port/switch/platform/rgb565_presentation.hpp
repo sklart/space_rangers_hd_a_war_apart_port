@@ -10,6 +10,8 @@ class Rgb565Presenter {
 public:
  virtual ~Rgb565Presenter()=default;
  virtual PresentationDiagnostics Present(const void*,int pitch,int width,int height)=0;
+ virtual bool PrepareLoadingProgress() { return true; }
+ virtual void CompleteLoadingProgress() {}
 };
 namespace rgb565_detail {
 inline Rgb565Presenter* presenter{};

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 static void RunFixedVertexChecks(){
-    unsigned cases=0,gl_cases=0,d3d_cases=0;
+    unsigned cases=0,gl_cases=0,d3d_cases=0,packed_cases=0;
     for(unsigned fvf:{0x112u,0x212u,0x352u,0x3d2u,0x10112u,0x144u})
     for(bool lighting:{false,true})for(bool normalize:{false,true})for(unsigned tci:{0u,0x10000u,0x20000u,0x30000u}){
         if((fvf&0xe)==4 && tci)continue;
@@ -25,7 +25,48 @@ static void RunFixedVertexChecks(){
 #ifdef _WIN32
         if(gl_reference){const auto got=gl_reference->Transform(uniforms,vertex);++gl_cases;
             std::array<float,24> a,b;std::memcpy(a.data(),&expected,sizeof(expected));std::memcpy(b.data(),&got,sizeof(got));
-            for(unsigned i=0;i<24;++i)if(std::abs(a[i]-b[i])>1e-4f){std::printf("fixed vertex GLSL mismatch fvf=%x lighting=%u norm=%u tci=%x component=%u cpu=%f gl=%f\n",fvf,lighting,normalize,tci,i,a[i],b[i]);throw std::runtime_error("fixed vertex GLSL parity");}}
+            for(unsigned i=0;i<24;++i)if(std::abs(a[i]-b[i])>1e-4f){std::printf("fixed vertex GLSL mismatch fvf=%x lighting=%u norm=%u tci=%x component=%u cpu=%f gl=%f\n",fvf,lighting,normalize,tci,i,a[i],b[i]);throw std::runtime_error("fixed vertex GLSL parity");}
+            if(mat::CanPackVertex(fvf)){
+                const auto compact=gl_reference->Transform(uniforms,vertex,true);
+                assert(got.clip==compact.clip && got.diffuse==compact.diffuse && got.uv==compact.uv);
+                auto short_uniforms=uniforms;
+                short_uniforms.coordinates[2][3]=tex_count+1;
+                const auto shortened=gl_reference->Transform(short_uniforms,vertex,true,tex_count);
+                assert(got.clip==shortened.clip && got.diffuse==shortened.diffuse && got.uv==shortened.uv);
+                auto omitted=uniforms;
+                omitted.coordinates[4][0]=7;omitted.coordinates[4][1]=2;
+                const auto full_omitted=gl_reference->Transform(omitted,vertex);
+                omitted.coordinates[2][3]=tex_count+1;
+                const auto short_omitted=gl_reference->Transform(omitted,vertex,true,tex_count);
+                assert(full_omitted.uv==short_omitted.uv);
+                ++packed_cases;
+            }
+            mat::Uniforms stages;
+            auto sparse=uniforms;
+            sparse.coordinates[7][0]=0x20000u;
+            const auto full_sparse=gl_reference->Transform(sparse,vertex);
+            sparse.coordinates[0][3]=256u|512u|1024u|129u;
+            const auto sparse_result=gl_reference->Transform(sparse,vertex);
+            assert(full_sparse.clip==sparse_result.clip && full_sparse.diffuse==sparse_result.diffuse &&
+                full_sparse.uv[0]==sparse_result.uv[0] && full_sparse.uv[7]==sparse_result.uv[7]);
+            for(bool textured:{false,true}){
+                if(textured){stages.stages[0].color[0]=2;stages.stages[0].alpha[3]=1;}
+                auto specialized=uniforms;
+                specialized.coordinates[0][3]=mat::NeededVertexWork(stages,uniforms);
+                const auto shortcut=gl_reference->Transform(specialized,vertex);
+                assert(got.clip==shortcut.clip && got.diffuse==shortcut.diffuse);
+                if(textured)assert(got.uv[0]==shortcut.uv[0]);
+            }
+            for(unsigned slot:{0u,4u,7u}){
+                auto light_state=uniforms;
+                light_state.lights[slot]=uniforms.lights[0];
+                const auto baseline=gl_reference->Transform(light_state,vertex);
+                light_state.coordinates[1][3]=mat::ActiveLightLimit(light_state);
+                const auto shortcut=gl_reference->Transform(light_state,vertex);
+                assert(light_state.coordinates[1][3]==slot+2);
+                assert(baseline.clip==shortcut.clip && baseline.diffuse==shortcut.diffuse && baseline.uv==shortcut.uv);
+            }
+        }
         if((fvf&0xe)!=4){
             auto* d=reference->device.p;
             for(auto pair:{std::pair{D3DTS_WORLD,world},std::pair{D3DTS_VIEW,view},std::pair{D3DTS_PROJECTION,projection},std::pair{D3DTS_TEXTURE0,texture}}){D3DMATRIX m;std::memcpy(&m,pair.second.data(),64);HR(d->SetTransform(pair.first,&m));}
@@ -49,5 +90,5 @@ static void RunFixedVertexChecks(){
         }
 #endif
     }
-    std::printf("fixed vertex cases=%u GLSL_feedback=%u D3D9_ProcessVertices=%u; Switch GPU NOT RUN\n",cases,gl_cases,d3d_cases);
+    std::printf("fixed vertex cases=%u GLSL_feedback=%u D3D9_ProcessVertices=%u packed_exact=%u; Switch GPU NOT RUN\n",cases,gl_cases,d3d_cases,packed_cases);
 }

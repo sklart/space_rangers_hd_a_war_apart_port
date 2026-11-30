@@ -53,6 +53,13 @@ constexpr auto DrawRules=[](){
         else if(n=="SEPARATEALPHABLENDENABLE")rules[i]=DrawRule::SeparateAlpha;
     }return rules;
 }();
+constexpr auto ActiveDrawRules=[](){
+    constexpr auto count=std::count_if(DrawRules.begin(),DrawRules.end(),[](auto rule){return rule!=DrawRule::None;});
+    std::array<unsigned,count> active{};
+    unsigned out=0;
+    for(unsigned i=0;i<DrawRules.size();++i)if(DrawRules[i]!=DrawRule::None)active[out++]=i;
+    return active;
+}();
 enum LogicalRule : std::uint8_t {Bool=1,Float=2,Fill=4,Fog=8,Stencil=16,Mask=32,BlendFactor=64,BlendOp=128};
 constexpr auto LogicalRules=[](){
     std::array<std::uint8_t,NativeRenderWords.size()> rules{};
@@ -77,8 +84,27 @@ void LogicalValue(const NativeStateWord& w,std::uint32_t v){
     if((rules&BlendOp) && (v<1 || v>5))throw std::invalid_argument("native alpha blend operation");
 }
 }
-NativeRenderState::NativeRenderState(){
-    for(const auto& word:NativeRenderWords)registers.emplace_hint(registers.end(),word.id,word.initial);
+NativeRenderRegisters::NativeRenderRegisters()noexcept{
+    for(unsigned i=0;i<NativeRenderWords.size();++i)words_[i]=NativeRenderWords[i].initial;
+}
+NativeRenderRegisters::Map& NativeRenderRegisters::Diagnostic()const{
+    if(!diagnostic_){
+        Map view;
+        for(unsigned i=0;i<NativeRenderWords.size();++i)view.emplace_hint(view.end(),NativeRenderWords[i].id,words_[i]);
+        diagnostic_.emplace(std::move(view));
+    }
+    return *diagnostic_;
+}
+std::uint32_t NativeRenderRegisters::at(std::uint32_t id)const{
+    if(diagnostic_)return diagnostic_->at(id);
+    if(id<RenderLookup.size() && RenderLookup[id].word)return words_[RenderLookup[id].word-1];
+    return Map{}.at(id);
+}
+void NativeRenderRegisters::Set(std::uint32_t id,std::uint32_t value){
+    auto& word=diagnostic_?diagnostic_->at(id):words_[Lookup(id).word-1];
+    const bool changed=word!=value;
+    word=value;
+    if(changed && ((id>=52 && id<=59) || (id>=185 && id<=189)))prepared_stencil_.reset();
 }
 void NativeRenderState::Render(std::uint32_t id,std::uint32_t value){
     const auto& word=Word(id);LogicalValue(word,value);
@@ -89,7 +115,7 @@ void NativeRenderState::Render(std::uint32_t id,std::uint32_t value){
     else if(RenderLookup[id].raster)raster.Apply(static_cast<RasterRegister>(id),value);
     // Inactive parameters remain real logical state. ValidateDraw/ValidateClear
     // reject any requested operation whose GPU semantics are not implemented.
-    registers.at(id)=value;
+    registers.Set(id,value);
 }
 std::uint32_t NativeRenderState::Render(std::uint32_t id)const{
     const auto& lookup=Lookup(id);
@@ -148,19 +174,13 @@ materials::PixelFogUniforms NativeRenderState::PixelFog()const{
 void NativeRenderState::ValidateDraw(bool points,bool lines,std::uint32_t samples,std::uint32_t quality)const{
     (void)PrepareDraw(points,lines,samples,quality);
 }
-PreparedDrawState NativeRenderState::PrepareDraw(bool points,bool lines,std::uint32_t samples,std::uint32_t quality)const{
+PreparedDrawState NativeRenderState::PrepareDraw(bool points,bool lines,std::uint32_t samples,std::uint32_t quality,bool optimize)const{
     // D3D9's enable and write-mask registers have no raster effect on a
     // single-sample target, but remain observable/restorable logical state.
     // A true multisample attachment still needs a separate pipeline/resolve.
     if(samples || quality)throw Unsupported("native multisample target/resolve pipeline unavailable");
-    // One draw-local view of raw words. No allocation or cross-draw cache;
-    // presence is separate so even inactive missing words still fail at read.
-    static_assert(MaximumRenderId<256,"review draw-local register view stack bound");
-    std::array<std::uint32_t,MaximumRenderId+1> raw_words;
-    std::array<bool,MaximumRenderId+1> present{};
-    for(const auto& [id,value]:registers){if(id>MaximumRenderId)break;raw_words[id]=value;present[id]=true;}
     const auto raster_words=raster.Words();
-    auto raw=[&](std::uint32_t id){return present[id]?raw_words[id]:registers.at(id);};
+    auto raw=[&](std::uint32_t id){return registers.at(id);};
     auto read=[&](std::uint32_t id){
         const auto& kind=RenderLookup[id];
         // The local caller already resolved this known ID above.
@@ -173,11 +193,19 @@ PreparedDrawState NativeRenderState::PrepareDraw(bool points,bool lines,std::uin
     // Keep the original preflight order, including true std::map::at errors.
     if(raw(174))throw Unsupported("native SCISSORTESTENABLE requires scissor provider");
     PreparedDrawState draw;
-    draw.fog=materials::PreparePixelFog(read(28)!=0,read(35),std::bit_cast<float>(read(36)),std::bit_cast<float>(read(37)),std::bit_cast<float>(read(38)),read(34),vertex.Transform(3));
-    draw.stencil=ReadStencilState(read);
+    const bool canonical=optimize && registers.Canonical();
+    const bool fog_enabled=read(28)!=0;
+    if(!canonical || fog_enabled)
+        draw.fog=materials::PreparePixelFog(fog_enabled,read(35),std::bit_cast<float>(read(36)),
+            std::bit_cast<float>(read(37)),std::bit_cast<float>(read(38)),read(34),vertex.Transform(3));
+    if(canonical && registers.prepared_stencil_)draw.stencil=*registers.prepared_stencil_;
+    else{
+        draw.stencil=ReadStencilState(read);
+        if(canonical)registers.prepared_stencil_=draw.stencil;
+    }
     auto require=[&](std::string_view name,bool ok){if(!ok)throw Unsupported("native draw requires "+std::string(name));};
-    // Read EVERY logical word in the original order, including inactive words.
-    for(unsigned i=0;i<NativeRenderWords.size();++i){const auto& word=NativeRenderWords[i];const auto n=word.name;const auto v=read(word.id);
+    auto validate_word=[&](unsigned i){
+        const auto& word=NativeRenderWords[i];const auto n=word.name;const auto v=read(word.id);
         switch(DrawRules[i]){
         case DrawRule::None:break;
         case DrawRule::Zero:require(n,v==0);break;
@@ -186,6 +214,13 @@ PreparedDrawState NativeRenderState::PrepareDraw(bool points,bool lines,std::uin
         case DrawRule::FloatZero:require(n,std::bit_cast<float>(v)==0);break;
         case DrawRule::SeparateAlpha:if(raster.blend_enable)require(n,v==0);break;
         }
+    };
+    if(canonical){
+        // All inactive words are present by construction. Preserve the
+        // original rule order while only reading words that can reject a draw.
+        for(auto i:ActiveDrawRules)validate_word(i);
+    }else{
+        for(unsigned i=0;i<NativeRenderWords.size();++i)validate_word(i);
     }
     require("point rasterization",!points);
     if(lines || Render(8)==2){
@@ -195,7 +230,7 @@ PreparedDrawState NativeRenderState::PrepareDraw(bool points,bool lines,std::uin
         require("LASTPIXEL=TRUE native lines",Render(16)==1);
         require("aliased native lines",Render(176)==0);
     }
-    draw.combiner=combiner.Prepare();
+    draw.combiner=combiner.Prepare(optimize);
     for(unsigned slot=0;slot<8;++slot)if(draw.combiner.stages[slot].alpha[3]&1u){
         for(unsigned i=1;i<ExtraSamplerRegisters.size();++i)
             if(sampler_extra[slot][i])throw Unsupported("native sampled texture requires "+std::string(NativeSamplerWords[ExtraSamplerRegisters[i]-1].name));

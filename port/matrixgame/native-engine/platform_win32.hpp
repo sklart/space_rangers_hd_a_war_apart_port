@@ -71,12 +71,18 @@ public:
     // Optional synchronous telemetry after a successful SDK draw. The observer
     // is borrowed, cannot replace the draw/result and must not throw or mutate
     // the device. Its owner must detach it before destroying the context.
-    using DrawObserver=void(*)(void* context,void* device,std::uint32_t topology,bool indexed,std::uint32_t primitives,const void* immediate,std::uint32_t stride)noexcept;
+    struct DrawSource {
+        std::uint64_t vertex_id{},vertex_version{},index_id{},index_version{};
+        std::size_t vertex_offset{},vertex_stride{};
+        std::int32_t base{};
+        std::uint32_t minimum{},vertices{},first_index{};
+    };
+    using DrawObserver=void(*)(void* context,void* device,std::uint32_t topology,bool indexed,std::uint32_t primitives,const void* immediate,std::uint32_t stride,const DrawSource*)noexcept;
     void ObserveDraws(DrawObserver observer,void* context)noexcept{draw_observer_=observer;draw_observer_context_=context;}
     DrawStats InspectDrawStats()const noexcept{return draw_stats_;}
-    void RecordDraw(bool indexed,std::uint32_t primitives,std::uint32_t topology,const void* immediate=nullptr,std::uint32_t stride=0)noexcept {
+    void RecordDraw(bool indexed,std::uint32_t primitives,std::uint32_t topology,const void* immediate=nullptr,std::uint32_t stride=0,const DrawSource* source=nullptr)noexcept {
         ++draw_stats_.calls;draw_stats_.indexed+=indexed;draw_stats_.primitives+=primitives;
-        if(draw_observer_)draw_observer_(draw_observer_context_,device_,topology,indexed,primitives,immediate,stride);
+        if(draw_observer_)draw_observer_(draw_observer_context_,device_,topology,indexed,primitives,immediate,stride,source);
     }
     DeviceResult GetRenderState(StoredRenderRegister,std::uint32_t*)override;
     DeviceResult SetRenderState(StoredRenderRegister,std::uint32_t)override;

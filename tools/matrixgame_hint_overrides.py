@@ -7,6 +7,17 @@ from matrixgame_render_pipeline_overrides import adapt
 def prepare_hint(output):
     name='MatrixGame/src/Interface/MatrixHint.cpp';path=output/name
     text=path.read_text(encoding='utf-8')
+    expanded='''                Replace(text, baserepl, repl);
+            }
+
+            utils::replace(text, L"<br>", L"\\r\\n");'''
+    if text.count(expanded)!=1:raise ValueError('Hint text expansion changed')
+    text=text.replace(expanded,expanded.replace('            }','''
+#ifdef __SWITCH__
+                if (baserepl && std::wstring_view(baserepl) == TEMPLATE_DIALOG_MENU)
+                    text = srhd_awa::platform::MenuCaptionWithoutShortcut(std::wstring_view(text));
+#endif
+            }''',1),1)
     if text.count('CACHE_CREATE_TEXTUREMANAGED()')!=1:raise ValueError('Hint texture factory changed')
     text=text.replace('CACHE_CREATE_TEXTUREMANAGED()', 'hint_texture::CreateManaged()')
     factory='    CTextureManaged *tex = hint_texture::CreateManaged();'
@@ -49,6 +60,10 @@ def prepare_hint(output):
 '''+marker)
     prelude='''#include "Texture.hpp"
 #include "renderer_ops.hpp"
+#ifdef __SWITCH__
+#include "menu_shortcut_suffix.hpp"
+#include "StringConstants.hpp"
+#endif
 namespace rp3g=srhd_awa::matrixgame::platform3g;
 namespace hint_texture=srhd_awa::matrixgame::legacy_texture;
 '''

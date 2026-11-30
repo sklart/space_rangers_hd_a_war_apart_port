@@ -17,7 +17,7 @@ public:
   if(!draws || !bytes)throw std::invalid_argument("native draw batch limits");
  }
  unsigned LimitsReached(std::uint64_t bytes)const{
-  if(!bytes || bytes>byte_limit_)throw std::length_error("native single draw upload budget");
+  if(bytes>byte_limit_)throw std::length_error("native single draw upload budget");
   return (draws_>=draw_limit_?DrawCount:0u) | (bytes_>byte_limit_-bytes?UploadBytes:0u);
  }
  bool NeedsDrain(std::uint64_t bytes)const{return LimitsReached(bytes)!=0;}

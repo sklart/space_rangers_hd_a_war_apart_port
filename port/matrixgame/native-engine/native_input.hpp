@@ -31,6 +31,9 @@ public:
     void Warp(int,int);
     int X()const noexcept{return x_;}int Y()const noexcept{return y_;}
     bool Active()const noexcept{return active_;}
+    bool SourceHasKey(Source source,unsigned key)const noexcept{
+        return unsigned(source)<sources_.size() && key<256 && sources_[unsigned(source)].keys[key];
+    }
 private:
     Sink& sink_;std::array<Sample,unsigned(Source::Count)> sources_{};
     std::bitset<256> keys_;unsigned buttons_{},mouse_keys_{},width_{1},height_{1};int x_{},y_{};bool active_{};

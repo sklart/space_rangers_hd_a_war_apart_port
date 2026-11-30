@@ -34,9 +34,12 @@ public:
     LoadingCaptureScope& operator=(const LoadingCaptureScope&)=delete;
 private:
     friend void CaptureLoadingImage(Bitmap&,int,int);
+    friend void RefreshLoadingCapture(native_form::ScreenshotProvider&);
+    native_form::ScreenshotProvider* provider_{};
     native_form::ScreenshotPixels image_;
     bool consumed_{};
 };
+void RefreshLoadingCapture(native_form::ScreenshotProvider&);
 void CaptureLoadingImage(Bitmap&,int width,int height);
 platform3g::WindowRect ClientRect();
 std::uintptr_t CompatibleBitmap(std::uintptr_t,int,int);

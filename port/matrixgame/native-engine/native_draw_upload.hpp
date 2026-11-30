@@ -17,6 +17,9 @@ public:
     static constexpr unsigned Slots=8;
     static constexpr unsigned UniformBytes=DK_MEMBLOCK_ALIGNMENT;
     static constexpr unsigned ArenaUniformBytes=10*DK_UNIFORM_BUF_ALIGNMENT;
+    static constexpr unsigned ArenaVertexUniformBytes=6*DK_UNIFORM_BUF_ALIGNMENT;
+    static constexpr unsigned ArenaFragmentUniformBytes=4*DK_UNIFORM_BUF_ALIGNMENT;
+    static constexpr unsigned ArenaSliceAlignment=DK_UNIFORM_BUF_ALIGNMENT;
     struct Layout {
         std::uint32_t vertices{},indices{},samplers{},images{},bytes{},uniforms{};
         bool operator==(const Layout&)const=default;
@@ -37,23 +40,41 @@ public:
     }
     // An arena is already backed by one page-aligned SDK block. Its internal
     // resources need 256-byte alignment, not a separate 4 KiB page each.
-    static Layout PlanArena(std::uint64_t vertex_bytes,std::uint64_t index_bytes,bool with_uniforms=false){
-        if(!vertex_bytes || vertex_bytes>UINT32_MAX || index_bytes>UINT32_MAX)
+    static Layout PlanArena(std::uint64_t vertex_bytes,std::uint64_t index_bytes,bool with_uniforms=false,bool with_samplers=true,bool vertex_only=false,bool borrow_geometry=false,
+        bool with_images=true,bool fragment_only=false){
+        if((borrow_geometry?vertex_bytes || index_bytes:!vertex_bytes) || vertex_bytes>UINT32_MAX || index_bytes>UINT32_MAX)
             throw std::length_error("native arena upload extent");
         constexpr std::uint64_t unit=DK_UNIFORM_BUF_ALIGNMENT;
         const auto align=[](std::uint64_t n,std::uint64_t a){return (n+a-1)&~(a-1);};
         const auto indices=align(vertex_bytes,unit);
         const auto samplers=align(indices+index_bytes,unit);
-        const auto images=align(samplers+Slots*sizeof(DkSamplerDescriptor),unit);
-        const auto end_images=align(images+Slots*sizeof(DkImageDescriptor),unit);
-        const auto bytes=align(end_images+(with_uniforms?ArenaUniformBytes:0),DK_MEMBLOCK_ALIGNMENT);
+        const auto images=align(samplers+(with_samplers?Slots*sizeof(DkSamplerDescriptor):0),unit);
+        const auto end_images=align(images+(with_images?Slots*sizeof(DkImageDescriptor):0),unit);
+        if(((vertex_only || fragment_only) && !with_uniforms) || (vertex_only && fragment_only))
+            throw std::invalid_argument("invalid native split uniform upload");
+        const auto uniform_bytes=with_uniforms?
+            (vertex_only?ArenaVertexUniformBytes:fragment_only?ArenaFragmentUniformBytes:ArenaUniformBytes):0u;
+        const auto bytes=align(end_images+uniform_bytes,ArenaSliceAlignment);
         if(bytes>UINT32_MAX)throw std::length_error("native arena upload block extent");
         return {0,std::uint32_t(indices),std::uint32_t(samplers),std::uint32_t(images),std::uint32_t(bytes),
                 with_uniforms?std::uint32_t(end_images):0};
     }
+    class ArenaPlan {
+        friend class NativeDrawUpload;
+        Layout layout_;std::uint64_t vertices_,indices_;unsigned uniforms_;bool samplers_,images_;
+        ArenaPlan(Layout layout,std::uint64_t vertices,std::uint64_t indices,unsigned uniforms,bool samplers,bool images)
+            :layout_(layout),vertices_(vertices),indices_(indices),uniforms_(uniforms),samplers_(samplers),images_(images){}
+    public:
+        const Layout& layout()const noexcept{return layout_;}
+    };
+    static ArenaPlan PrepareArena(std::uint64_t vertices,std::uint64_t indices,bool uniforms=false,bool samplers=true,bool vertex_only=false,bool borrow_geometry=false,
+        bool images=true,bool fragment_only=false){
+        const auto layout=PlanArena(vertices,indices,uniforms,samplers,vertex_only,borrow_geometry,images,fragment_only);
+        return {layout,vertices,indices,uniforms?layout.bytes-layout.uniforms:0u,samplers,images};
+    }
     NativeDrawUpload()=default;
     NativeDrawUpload(dk::UniqueMemBlock memory,std::span<const std::byte> vertices,std::span<const std::byte> indices,bool with_uniforms=false)
-        :layout_(Plan(vertices.size(),indices.size(),with_uniforms)),memory_(std::move(memory)),uniform_bytes_(with_uniforms?UniformBytes:0){
+        :layout_(Plan(vertices.size(),indices.size(),with_uniforms)),memory_(std::move(memory)),uniform_bytes_(with_uniforms?UniformBytes:0),has_samplers_(true),has_images_(true){
         if(!memory_)throw std::bad_alloc();
         capacity_=memory_.getSize();
         if(capacity_<layout_.bytes)throw std::invalid_argument("short native draw upload block");
@@ -65,42 +86,54 @@ public:
     }
     // Borrowed slice: the batch arena retains the SDK block until queue completion.
     NativeDrawUpload(std::byte* cpu,DkGpuAddr gpu,std::uint32_t bytes,std::span<const std::byte> vertices,
-                     std::span<const std::byte> indices,bool with_uniforms=false,bool clear_images=true)
-        :layout_(PlanArena(vertices.size(),indices.size(),with_uniforms)),capacity_(bytes),uniform_bytes_(with_uniforms?ArenaUniformBytes:0),cpu_(cpu),gpu_(gpu){
-        if(!cpu_ || capacity_<layout_.bytes || gpu_%DK_MEMBLOCK_ALIGNMENT)throw std::invalid_argument("invalid native arena upload slice");
-        std::memcpy(cpu_,vertices.data(),vertices.size());
+                     std::span<const std::byte> indices,bool with_uniforms=false,bool clear_images=true,bool with_samplers=true)
+        :NativeDrawUpload(cpu,gpu,bytes,vertices,indices,PrepareArena(vertices.size(),indices.size(),with_uniforms,with_samplers),clear_images){}
+    NativeDrawUpload(std::byte* cpu,DkGpuAddr gpu,std::uint32_t bytes,std::span<const std::byte> vertices,
+                     std::span<const std::byte> indices,const ArenaPlan& plan,bool clear_images=true)
+        :NativeDrawUpload(cpu,gpu,bytes,vertices.size(),indices,plan,clear_images,[vertices](std::byte* destination){
+            if(!vertices.empty())std::memcpy(destination,vertices.data(),vertices.size());
+        }){}
+    template<class WriteVertices>
+    NativeDrawUpload(std::byte* cpu,DkGpuAddr gpu,std::uint32_t bytes,std::size_t vertex_bytes,
+                     std::span<const std::byte> indices,const ArenaPlan& plan,bool clear_images,WriteVertices&& write_vertices)
+        :layout_(plan.layout_),capacity_(bytes),uniform_bytes_(plan.uniforms_),has_samplers_(plan.samplers_),has_images_(plan.images_),cpu_(cpu),gpu_(gpu){
+        if(vertex_bytes!=plan.vertices_ || indices.size()!=plan.indices_)throw std::invalid_argument("native arena upload plan mismatch");
+        if(!cpu_ || capacity_<layout_.bytes || gpu_%ArenaSliceAlignment)throw std::invalid_argument("invalid native arena upload slice");
+        write_vertices(cpu_);
         if(!indices.empty())std::memcpy(cpu_+layout_.indices,indices.data(),indices.size());
         if(clear_images)ClearImages();
     }
     NativeDrawUpload(NativeDrawUpload&& other)noexcept
-        :layout_(other.layout_),memory_(std::move(other.memory_)),capacity_(std::exchange(other.capacity_,0)),uniform_bytes_(std::exchange(other.uniform_bytes_,0)),
-         cpu_(std::exchange(other.cpu_,nullptr)),gpu_(std::exchange(other.gpu_,0)){}
+        :layout_(other.layout_),memory_(std::move(other.memory_)),capacity_(std::exchange(other.capacity_,0)),uniform_bytes_(std::exchange(other.uniform_bytes_,0)),has_samplers_(std::exchange(other.has_samplers_,false)),
+         has_images_(std::exchange(other.has_images_,false)),cpu_(std::exchange(other.cpu_,nullptr)),gpu_(std::exchange(other.gpu_,0)){}
     NativeDrawUpload& operator=(NativeDrawUpload&& other){
-        if(this!=&other){layout_=other.layout_;memory_=std::move(other.memory_);capacity_=std::exchange(other.capacity_,0);uniform_bytes_=std::exchange(other.uniform_bytes_,0);
-            cpu_=std::exchange(other.cpu_,nullptr);gpu_=std::exchange(other.gpu_,0);}
+        if(this!=&other){layout_=other.layout_;memory_=std::move(other.memory_);capacity_=std::exchange(other.capacity_,0);uniform_bytes_=std::exchange(other.uniform_bytes_,0);has_samplers_=std::exchange(other.has_samplers_,false);
+            has_images_=std::exchange(other.has_images_,false);cpu_=std::exchange(other.cpu_,nullptr);gpu_=std::exchange(other.gpu_,0);}
         return *this;
     }
     NativeDrawUpload(const NativeDrawUpload&)=delete;
     NativeDrawUpload& operator=(const NativeDrawUpload&)=delete;
-    void WriteImage(unsigned slot,const DkImageDescriptor& value){Write(layout_.images,slot,value);}
-    void ClearImages(){if(!cpu_)throw std::logic_error("native draw upload lifetime ended");std::memset(cpu_+layout_.images,0,Slots*sizeof(DkImageDescriptor));}
-    void WriteSampler(unsigned slot,const DkSamplerDescriptor& value){Write(layout_.samplers,slot,value);}
-    DkGpuAddr Vertices(){return Address(layout_.vertices);}
-    DkGpuAddr Indices(){return Address(layout_.indices);}
-    DkGpuAddr Images(){return Address(layout_.images);}
-    DkGpuAddr Samplers(){return Address(layout_.samplers);}
+    void WriteImage(unsigned slot,const DkImageDescriptor& value){if(!has_images_)throw std::logic_error("native upload has no image storage");Write(layout_.images,slot,value);}
+    void ClearImages(){if(!cpu_ || !has_images_)throw std::logic_error("native upload has no image storage");std::memset(cpu_+layout_.images,0,Slots*sizeof(DkImageDescriptor));}
+    void WriteSampler(unsigned slot,const DkSamplerDescriptor& value){if(!has_samplers_)throw std::logic_error("native upload has no sampler storage");Write(layout_.samplers,slot,value);}
+    DkGpuAddr Vertices(){if(!layout_.indices)throw std::logic_error("native upload has no vertex storage");return Address(layout_.vertices);}
+    DkGpuAddr Indices(){if(!layout_.indices)throw std::logic_error("native upload has no index storage");return Address(layout_.indices);}
+    DkGpuAddr Images(){if(!has_images_)throw std::logic_error("native upload has no image storage");return Address(layout_.images);}
+    DkGpuAddr Samplers(){if(!has_samplers_)throw std::logic_error("native upload has no sampler storage");return Address(layout_.samplers);}
     std::span<std::byte> UniformStorage(){
-        if(!cpu_ || !layout_.uniforms)throw std::logic_error("native draw has no uniform storage");
+        if(!cpu_ || !uniform_bytes_)throw std::logic_error("native draw has no uniform storage");
         return {cpu_+layout_.uniforms,uniform_bytes_};
     }
     DkGpuAddr UniformAddress(){
-        if(!layout_.uniforms)throw std::logic_error("native draw has no uniform storage");
+        if(!uniform_bytes_)throw std::logic_error("native draw has no uniform storage");
         return Address(layout_.uniforms);
     }
     std::uint32_t StorageBytes()const noexcept{return cpu_?capacity_:0;}
-    dk::UniqueMemBlock TakeCompletedMemory()noexcept{capacity_=0;uniform_bytes_=0;cpu_=nullptr;gpu_=0;return std::move(memory_);}
+    dk::UniqueMemBlock TakeCompletedMemory()noexcept{capacity_=0;uniform_bytes_=0;has_samplers_=has_images_=false;cpu_=nullptr;gpu_=0;return std::move(memory_);}
 private:
     static_assert(UniformBytes%DK_UNIFORM_BUF_ALIGNMENT==0);
+    static_assert((ArenaSliceAlignment&(ArenaSliceAlignment-1))==0);
+    static_assert(ArenaSliceAlignment%alignof(float)==0 && ArenaSliceAlignment%alignof(std::uint32_t)==0);
     static_assert(DK_UNIFORM_BUF_ALIGNMENT%DK_IMAGE_DESCRIPTOR_ALIGNMENT==0);
     static_assert(DK_UNIFORM_BUF_ALIGNMENT%DK_SAMPLER_DESCRIPTOR_ALIGNMENT==0);
     static_assert(DK_MEMBLOCK_ALIGNMENT%DK_IMAGE_DESCRIPTOR_ALIGNMENT==0);
@@ -111,6 +144,7 @@ private:
     dk::UniqueMemBlock memory_;
     std::uint32_t capacity_{};
     std::uint32_t uniform_bytes_{};
+    bool has_samplers_{},has_images_{};
     std::byte* cpu_{};DkGpuAddr gpu_{};
     template<class T>void Write(std::uint32_t offset,unsigned slot,const T& value){
         if(!cpu_ || slot>=Slots)throw std::out_of_range("native draw descriptor slot/lifetime");

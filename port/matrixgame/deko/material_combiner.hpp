@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -30,12 +31,13 @@ public:
     void Bind(std::uint32_t stage,bool present);
     // This validates a draw, not individual setters: the original callbacks
     // change op/arguments/result in separate calls and leave transient states.
-    Uniforms Prepare()const;
+    Uniforms Prepare(bool reuse=false)const;
     const Uniforms& State()const noexcept{return state_;}
     const std::array<bool,8>& Bound()const noexcept{return bound_;}
 private:
     Uniforms state_;
     std::array<bool,8> bound_{};
+    mutable std::optional<Uniforms> prepared_;
 };
 // Scalar diagnostic oracle only. Rendering is performed by material.frag.glsl.
 // Original raw stage registers/null bindings remain unchanged. Prepare builds

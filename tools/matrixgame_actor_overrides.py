@@ -30,6 +30,23 @@ def prepare_actors(output):
             if text.count(removal)!=1 or text.count(rotation)!=1:raise ValueError('Original robot order shifts changed')
             text=text.replace(removal,'if (pos < m_OrdersInPool)\n        std::memmove(m_OrdersList + pos, m_OrdersList + pos + 1, sizeof(m_OrdersList[0]) * (m_OrdersInPool - pos));')
             text=text.replace(rotation,'std::memmove(&m_OrdersList[0], &m_OrdersList[1], sizeof(m_OrdersList[0]) * (m_OrdersInPool - 1));')
+            turn='        RESETFLAG(m_ObjectState, ROBOT_FLAG_ROT_LEFT | ROBOT_FLAG_ROT_RIGHT);\n    }'
+            if text.count(turn)!=1:raise ValueError('Original robot turn boundary changed')
+            text=text.replace(turn,turn+'''
+#ifdef __SWITCH__
+    else if (this == g_MatrixMap->GetPlayerSide()->GetArcadedObject()) {
+        const float turn=srhd_awa::platform::robot_turn::axis;
+        if (turn != 0.0f) {
+            D3DXMATRIX rotation;
+            D3DXMatrixRotationZ(&rotation, turn * m_maxRotationSpeed * m_SyncMul);
+            D3DXVECTOR3 target=m_Forward * 16.0f;
+            D3DXVec3TransformCoord(&target, &target, &rotation);
+            target.x+=m_PosX;
+            target.y+=m_PosY;
+            RotateRobot(target);
+        }
+    }
+#endif''')
         text=text.replace('(CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged,','actor_texture::GetManaged(')
         text=re.sub(r'\*\(\(LPDWORD\)\(&([^\)]+)\)\)',r'std::bit_cast<std::uint32_t>(\1)',text)
         text=adapt(text)
@@ -110,5 +127,7 @@ namespace actor_texture=srhd_awa::matrixgame::legacy_texture;
 '''
         if name.endswith('/MatrixObjectCannon.cpp'):
             prelude+='#include "cannon_unit_lifecycle.hpp"\n#include <new>\n'
+        if name.endswith('/MatrixRobot.cpp'):
+            prelude+='#ifdef __SWITCH__\n#include "robot_turn_sensitivity.hpp"\n#endif\n'
         path.write_bytes((prelude+text).encode());changed[name]=hashlib.sha256(path.read_bytes()).hexdigest()
     return changed

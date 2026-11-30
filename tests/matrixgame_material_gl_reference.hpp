@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Host GPU execution of the same GLSL. Never a Switch hardware substitute.
 #pragma once
+#include "packed_vertex.hpp"
 #include <GL/gl.h>
 #include "alpha_target.hpp"
 #include "pixel_fog.hpp"
@@ -99,7 +100,8 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2-1
         glDeleteTextures(8,textures_);glDeleteTextures(1,&target_);glDeleteFramebuffers(1,&fbo_);glDeleteBuffers(1,&ubo_);glDeleteProgram(program_);
         wglMakeCurrent(nullptr,nullptr);wglDeleteContext(context_);ReleaseDC(window_,dc_);DestroyWindow(window_);
     }
-    mat::VertexResult Transform(const mat::VertexUniforms& u,const mat::Vertex& vertex){
+    mat::VertexResult Transform(const mat::VertexUniforms& u,const mat::Vertex& vertex,bool packed=false,
+                                unsigned uv_count=8){
         static_assert(sizeof(mat::VertexResult)==96);
         if(!vertex_program_){
             std::ifstream input(vertex_path_);if(!input)throw std::runtime_error("material vertex GLSL unavailable");
@@ -110,8 +112,17 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2-1
             glGenBuffers(1,&vertex_buffer_);glGenBuffers(1,&feedback_buffer_);
         }
         glUseProgram(vertex_program_);glBindBuffer(0x8a11,ubo_);glBufferData(0x8a11,sizeof(u),&u,0x88e0);glBindBufferBase(0x8a11,0,ubo_);
-        glBindBuffer(0x8892,vertex_buffer_);glBufferData(0x8892,sizeof(vertex),&vertex,0x88e0);
-        for(unsigned i=0;i<12;++i){glEnableVertexAttribArray(i);glVertexAttribPointer(i,4,GL_FLOAT,FALSE,sizeof(vertex),reinterpret_cast<const void*>(std::uintptr_t(i*16)));}
+        glBindBuffer(0x8892,vertex_buffer_);
+        const mat::VertexUpload upload{std::span{&vertex,1},packed?mat::PackedVertexBytes(uv_count):0};
+        std::array<std::byte,sizeof(vertex)> bytes{};
+        upload.Write(bytes.data());
+        glBufferData(0x8892,upload.Bytes(),bytes.data(),0x88e0);
+        for(unsigned i=0;i<12;++i){
+            glEnableVertexAttribArray(i);
+            const auto compact_uv=packed && i>=4;
+            const auto offset=compact_uv?(i-4<uv_count?64+(i-4)*8:0):i*16;
+            glVertexAttribPointer(i,compact_uv?2:4,GL_FLOAT,FALSE,upload.Stride(),reinterpret_cast<const void*>(std::uintptr_t(offset)));
+        }
         glBindBuffer(0x8c8e,feedback_buffer_);glBufferData(0x8c8e,sizeof(mat::VertexResult),nullptr,0x88e0);glBindBufferBase(0x8c8e,0,feedback_buffer_);
         glEnable(0x8c89);glBeginTransformFeedback(GL_POINTS);glDrawArrays(GL_POINTS,0,1);glEndTransformFeedback();glDisable(0x8c89);
         mat::VertexResult output;glGetBufferSubData(0x8c8e,0,sizeof(output),&output);

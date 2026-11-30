@@ -5,6 +5,7 @@
 #include "native_texture.hpp"
 #include "native_state_layout.hpp"
 #include "native_diagnostic_journal.hpp"
+#include "transition_backend.hpp"
 #include "../../switch/platform/rgb565_presentation.hpp"
 #include <chrono>
 #include <cstdio>
@@ -19,6 +20,8 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
  struct Texture {IDirect3DTexture9* value{};int width{},height{};~Texture(){if(value)native_texture::Release(value);}} texture;
  renderer::Rgb565PresentationScope registration;
  explicit Impl(p::DekoDevice& d):device(d),registration(*this){}
+ bool PrepareLoadingProgress()override{return device.PrepareLoadingProgress();}
+ void CompleteLoadingProgress()override{transition::RefreshLoadingCapture(device);}
  renderer::PresentationDiagnostics Present(const void* pixels,int pitch,int width,int height)override{
   const auto frame_start=Clock::now();
   if(!perf_frames)perf_start=frame_start;

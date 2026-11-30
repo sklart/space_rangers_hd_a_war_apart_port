@@ -10,6 +10,19 @@ def prepare_original_game(output):
     brace=updated.index('{');updated=updated[:brace+1]+'\n    srhd_awa::matrixgame::diagnostic::Operation init_trace("B.CGame::Init");\n    original_game_owner::ValidateEntry();'+updated[brace+1:]
     if updated.count('    static_init();')!=1:raise ValueError('Original CGame static init changed')
     updated=updated.replace('    static_init();','    static_init();\n    original_game_owner::ObserveStatics();',1)
+    menu_copy='            repl->ParAdd(rr->ParGetName(i), rr->ParGet(i));'
+    if updated.count(menu_copy)!=1:raise ValueError('Original pause captions changed')
+    updated=updated.replace(menu_copy,'''#if defined(__SWITCH__)
+            const std::wstring name=rr->ParGetName(i);
+            const std::wstring caption=rr->ParGet(i);
+            auto label=std::wstring_view(caption);
+            if (name==L"continue" || name==L"setup" || name==L"help" ||
+                name==L"restart" || name==L"surrender" || name==L"exit")
+                label=srhd_awa::platform::MenuCaptionWithoutShortcut(label);
+            repl->ParAdd(name, std::wstring(label));
+#else
+''' + menu_copy + '''
+#endif''')
     for statement,stage in [('g_MatrixMap->RobotPreload();','RobotPreload complete')]:
         if updated.count(statement)!=1:raise ValueError('Original Init stage changed: '+statement)
         updated=updated.replace(statement,statement+'\n    original_game_owner::ObserveStage("'+stage+'");',1)
@@ -43,5 +56,5 @@ def prepare_original_game(output):
     original=function(text,'void CGame::Deinit(void)');brace=original.index('{')
     updated=original[:brace+1]+'\n    original_game_owner::ValidateDeinit();'+original[brace+1:]
     text=text.replace(original,updated,1)
-    prelude='#include "original_game.hpp"\n#include "native_diagnostic_journal.hpp"\nnamespace original_game_owner=srhd_awa::matrixgame::original_game;\n'
+    prelude='#include "original_game.hpp"\n#include "native_diagnostic_journal.hpp"\n#ifdef __SWITCH__\n#include "menu_shortcut_suffix.hpp"\n#endif\nnamespace original_game_owner=srhd_awa::matrixgame::original_game;\n'
     path.write_bytes((prelude+text).encode());return {name:hashlib.sha256(path.read_bytes()).hexdigest()}

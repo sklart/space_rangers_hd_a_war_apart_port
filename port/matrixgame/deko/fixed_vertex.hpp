@@ -44,17 +44,21 @@ public:
     void Viewport(const platform3g::VideoViewport&);
     platform3g::VideoViewport Viewport()const noexcept;
     std::vector<Vertex> Decode(std::span<const std::byte>,std::uint32_t stride)const;
+    void ValidateDecode(std::span<const std::byte>,std::uint32_t stride)const;
+    void DecodeInto(std::span<Vertex>,std::span<const std::byte>,std::uint32_t stride)const;
     // Exact one-record equivalent of Decode, without a temporary heap vector.
     Vertex DecodeOne(std::span<const std::byte>,std::uint32_t stride)const;
     // Decode into private unpublished storage without the 192-byte return copy.
     // Destination must not overlap input; on failure it may be partially written.
     // Callers must discard it on failure and must not publish a failed draw.
     void DecodeTo(Vertex&,std::span<const std::byte>,std::uint32_t stride)const;
-    VertexUniforms Prepare()const;
+    VertexUniforms Prepare(bool reuse_derived=false)const;
 private:
     std::uint32_t fvf_{2},stride_{12};
     std::array<unsigned,8> dimensions_{};
     Matrix world_,view_,projection_;
+    mutable Matrix prepared_camera_{},prepared_clip_{},prepared_normal_{};
+    mutable bool derived_valid_{},normal_valid_{};
     VertexUniforms values_;
     platform3g::VideoMaterial material_{};
     std::array<platform3g::VideoLight,8> lights_{};

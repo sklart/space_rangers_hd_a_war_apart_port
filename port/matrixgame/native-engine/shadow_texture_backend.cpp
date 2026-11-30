@@ -100,7 +100,11 @@ DeviceResult DrawIndexedStaging(std::uint32_t primitive,int base,std::uint32_t m
     CheckDeviceResult(device.SetStreamSource(0,gpu_vb.value,static_cast<UINT>(binding.offset),static_cast<UINT>(binding.stride)),"shadow GPU stream bind");
     CheckDeviceResult(device.SetIndices(gpu_ib.value),"shadow GPU indices bind");
     const auto result=device.DrawIndexedPrimitive(static_cast<D3DPRIMITIVETYPE>(primitive),base,minimum,vertices,start,primitives);
-    if(SUCCEEDED(result))dynamic_cast<D3D9Device&>(ReadyDevice()).RecordDraw(true,primitives,primitive);
+    if(SUCCEEDED(result)){
+        const D3D9Device::DrawSource source{vb->Id(),vb->Version(),ib->Id(),ib->Version(),
+            binding.offset,binding.stride,base,minimum,vertices,start};
+        dynamic_cast<D3D9Device&>(ReadyDevice()).RecordDraw(true,primitives,primitive,nullptr,0,&source);
+    }
     const auto restore=previous.Restore();return FAILED(result)?result:restore;
 #else
     if(primitive!=4)throw std::invalid_argument("shadow native draw requires triangle list");

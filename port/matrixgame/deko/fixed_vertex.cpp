@@ -63,7 +63,17 @@ void FixedVertexState::Layout(std::uint32_t fvf){
     values_.controls[3]=((fvf&0x40)?1u:0u)|((fvf&0x80)?2u:0u)|(position==4?4u:0u);
     for(unsigned i=0;i<8;++i)values_.coordinates[i][2]=dimensions_[i];
 }
-void FixedVertexState::Transform(std::uint32_t t,const Matrix& m){for(float x:m)Finite(x);if(t==2)view_=m;else if(t==3)projection_=m;else if(t==256)world_=m;else if(t>=16 && t<24)values_.texture[t-16]=m;else throw Incomplete("unknown native transform");}
+void FixedVertexState::Transform(std::uint32_t t,const Matrix& m){
+    for(float x:m)Finite(x);
+    if(t>=16 && t<24){values_.texture[t-16]=m;return;}
+    auto* target=t==2?&view_:t==3?&projection_:t==256?&world_:nullptr;
+    if(!target)throw Incomplete("unknown native transform");
+    // Preserve signed-zero behavior when identifying redundant updates.
+    if(std::memcmp(target->data(),m.data(),m.size()*sizeof(float))!=0){
+        *target=m;
+        derived_valid_=normal_valid_=false;
+    }
+}
 Matrix FixedVertexState::Transform(std::uint32_t t)const{if(t==2)return view_;if(t==3)return projection_;if(t==256)return world_;if(t>=16 && t<24)return values_.texture[t-16];throw Incomplete("unknown native transform query");}
 void FixedVertexState::Stage(std::uint32_t stage,std::uint32_t reg,std::uint32_t value){
     auto& s=values_.coordinates.at(stage);
@@ -102,11 +112,21 @@ std::uint32_t FixedVertexState::Render(std::uint32_t r)const{
 void FixedVertexState::Viewport(const platform3g::VideoViewport& v){if(!v.Width || !v.Height || v.X>16384 || v.Y>16384 || v.Width>16384 || v.Height>16384 || v.MinZ!=0 || v.MaxZ!=1)throw Incomplete("native viewport extent/depth range");values_.viewport={float(v.X),float(v.Y),float(v.Width),float(v.Height)};}
 platform3g::VideoViewport FixedVertexState::Viewport()const noexcept{return {unsigned(values_.viewport[0]),unsigned(values_.viewport[1]),unsigned(values_.viewport[2]),unsigned(values_.viewport[3]),0,1};}
 std::vector<Vertex> FixedVertexState::Decode(std::span<const std::byte> bytes,std::uint32_t stride)const{
-    if(stride<stride_ || bytes.size()%stride)throw std::invalid_argument("FVF staging stride/range");
+    ValidateDecode(bytes,stride);
     std::vector<Vertex> out(bytes.size()/stride);
+    DecodeInto(out,bytes,stride);
+    return out;
+}
+void FixedVertexState::ValidateDecode(std::span<const std::byte> bytes,std::uint32_t stride)const{
+    if(stride<stride_ || bytes.size()%stride)throw std::invalid_argument("FVF staging stride/range");
+}
+void FixedVertexState::DecodeInto(std::span<Vertex> out,std::span<const std::byte> bytes,std::uint32_t stride)const{
+    ValidateDecode(bytes,stride);
+    if(out.size()!=bytes.size()/stride)throw std::invalid_argument("FVF staging destination range");
     const auto fvf=fvf_;const unsigned position_count=(fvf&0xe)==4?4:3,texture_count=(fvf>>8)&15;
     const bool has_normal=fvf&0x10,has_diffuse=fvf&0x40,has_specular=fvf&0x80;
     for(std::size_t i=0;i<out.size();++i){auto* p=bytes.data()+i*stride;auto& v=out[i];
+        v.position={0,0,0,1};v.normal={};v.diffuse={1,1,1,1};v.specular={};
         auto floats=[&](float* to,unsigned count){
             switch(count){case 1:std::memcpy(to,p,4);break;case 2:std::memcpy(to,p,8);break;
             case 3:std::memcpy(to,p,12);break;case 4:std::memcpy(to,p,16);break;
@@ -118,7 +138,6 @@ std::vector<Vertex> FixedVertexState::Decode(std::span<const std::byte> bytes,st
         v.uv.fill({0,0,0,1});
         for(unsigned j=0;j<texture_count;++j)floats(v.uv[j].data(),dimensions_[j]);
     }
-    return out;
 }
 Vertex FixedVertexState::DecodeOne(std::span<const std::byte> bytes,std::uint32_t stride)const{
     Vertex v;DecodeTo(v,bytes,stride);return v;
@@ -146,11 +165,24 @@ void FixedVertexState::DecodeTo(Vertex& v,std::span<const std::byte> bytes,std::
     const unsigned textures=(fvf_>>8)&15;
     for(unsigned j=0;j<textures;++j)floats(v.uv[j].data(),dimensions_[j]);
 }
-VertexUniforms FixedVertexState::Prepare()const{
-    auto out=values_;out.camera=Multiply(world_,view_);out.clip=Multiply(out.camera,projection_);
+VertexUniforms FixedVertexState::Prepare(bool reuse_derived)const{
+    auto out=values_;
+    if(reuse_derived && derived_valid_){
+        out.camera=prepared_camera_;out.clip=prepared_clip_;
+    }else{
+        out.camera=Multiply(world_,view_);out.clip=Multiply(out.camera,projection_);
+        if(reuse_derived){
+            prepared_camera_=out.camera;prepared_clip_=out.clip;derived_valid_=true;
+        }
+    }
     bool needs_normal=out.controls[0] && !(out.controls[3]&4);
     for(const auto& coordinate:out.coordinates){const auto mode=coordinate[0]&0xffff0000u;needs_normal|=mode==0x10000 || mode==0x30000;}
-    out.normal=needs_normal?NormalMatrix(out.camera):Identity();
+    if(!needs_normal)out.normal=Identity();
+    else if(reuse_derived && normal_valid_)out.normal=prepared_normal_;
+    else{
+        out.normal=NormalMatrix(out.camera);
+        if(reuse_derived){prepared_normal_=out.normal;normal_valid_=true;}
+    }
     for(unsigned i=0;i<8;++i)if(enabled_[i]){const auto& l=lights_[i];out.lights[i].direction=Unit(TransformVector({l.Direction.x,l.Direction.y,l.Direction.z,0},view_));out.lights[i].direction[3]=1;out.lights[i].diffuse=ColorValue(l.Diffuse);out.lights[i].ambient=ColorValue(l.Ambient);}
     return out;
 }

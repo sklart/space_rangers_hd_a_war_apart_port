@@ -53,5 +53,19 @@ int main(){
   Reject([&]{t::LoadingCaptureScope scope(bad);});
   auto good=Pixels(n::ScreenshotFormat::Rgba8);{t::LoadingCaptureScope retry(good);t::CaptureLoadingImage(bitmap,7,5);}
  }
+ {
+  auto source=Pixels(n::ScreenshotFormat::Rgba8);
+  auto other=Pixels(n::ScreenshotFormat::Rgba8);
+  t::LoadingCaptureScope scope(source);
+  t::RefreshLoadingCapture(other);assert(other.calls==0);
+  source.image.bytes[0]=std::byte{209};
+  t::RefreshLoadingCapture(source);
+  source.image.bytes[0]=std::byte{37};
+  source.fail=true;
+  Reject([&]{t::RefreshLoadingCapture(source);});
+  t::CaptureLoadingImage(bitmap,7,5);
+  assert(source.calls==3 && bitmap.Data()[0]==209);
+  t::RefreshLoadingCapture(source);assert(source.calls==3);
+ }
  std::printf("LOADING_CAPTURE formats_cycles=%u owned_snapshot=PASS prior_slot_reset=PASS pitch_rgb565_rgba=PASS one_shot=PASS failures_retry=5 cleanup=PASS SYNTHETIC_CPU_PIXELS NO_GPU\n",cases);
 }

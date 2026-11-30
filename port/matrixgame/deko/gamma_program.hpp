@@ -11,7 +11,7 @@ public:
     // Immutable per-submission LUT and descriptors; retain through wait/close.
     struct Packet {dk::UniqueMemBlock memory;};
     DekoGammaProgram(dk::Device,std::span<const std::byte> vertex,std::span<const std::byte> fragment);
-    Packet Prepare(const dk::Image& source,const platform3g::GammaRamp&)const;
+    Packet Prepare(const dk::Image& source,const platform3g::GammaRamp&,bool identity=false)const;
     void Record(dk::CmdBuf,const Packet&,const dk::Image& output,unsigned width,unsigned height)const;
 };
 }
