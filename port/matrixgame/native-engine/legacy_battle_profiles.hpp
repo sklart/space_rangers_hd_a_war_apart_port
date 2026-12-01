@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "native_optimization_mask.hpp"
+
+namespace srhd_awa::matrixgame::platform3g {
+
+// Used by historical test packages and by the mask preservation regression.
+inline constexpr unsigned ExtendedBattleOptimizations=AssociativeGeometry|FusedIndexedGather|UniformHistory|DescriptorHistory;
+inline constexpr unsigned BattleV42Mask=16777087u;
+inline constexpr unsigned BattleV43Mask=BattleV42Mask|AssociativeGeometry;
+inline constexpr unsigned BattleV47Mask=BattleV42Mask|ExtendedBattleOptimizations;
+inline constexpr unsigned BattleV48Mask=BattleV47Mask|OpportunisticSubmission;
+inline constexpr unsigned BattleV49Mask=BattleV48Mask|CachedPrimaryTargets;
+inline constexpr unsigned BattleV50Mask=BattleV49Mask|ReuseIndexedVertexStorage;
+inline constexpr unsigned BattleV51Mask=BattleV50Mask|CachedDrawValidation;
+inline constexpr OptimizationBits BattleV53Mask=BattleV51Mask|RepeatedSmallResidentMeshes;
+inline constexpr OptimizationBits BattleV54Mask=BattleV53Mask|ReuseDecodedVertexRanges;
+inline constexpr OptimizationBits BattleV55Mask=BattleV54Mask|RetainCombinerOnFactorChange;
+inline constexpr OptimizationBits BattleV56Mask=BattleV55Mask|SplitColorCommands|SampledSamplerKeys|FixedUvVertexUpload;
+inline constexpr OptimizationBits BattleV57Mask=BattleV56Mask|ExtendedImageHistory|ReusePreparedLights|PreparedRasterViewport;
+inline constexpr OptimizationBits BattleV58Mask=BattleV57Mask|CachedSamplerValidation|TextureLockSummary;
+inline constexpr OptimizationBits BattleV61Mask=BattleV58Mask|PackedUploadSections|EmptyImageSet|BlockIndexValidation|PreparedFillMode|PreparedVertexPacking;
+inline constexpr OptimizationBits BattleV62Mask=BattleV61Mask|CompactResidentGeometry|ReuseGeometryCacheSlot;
+inline constexpr OptimizationBits BattleV63Mask=BattleV62Mask|CompactImageDescriptors|SplitStencilCommands|ReusePreparedFog;
+
+}  // namespace srhd_awa::matrixgame::platform3g

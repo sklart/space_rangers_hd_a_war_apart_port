@@ -54,7 +54,7 @@ def package(build,commit,output,readme=None,rangers_root='sdmc:/switch/matrixgam
   assert dest.read_bytes()[0x40:0x60].hex()==variants[name]['nro_build_id']
   variants[name]['deko_link_provenance']=provenance
   variants[name]['nacp_title']=gate['variants'][entry]['nacp_title']
- template=readme or ROOT/'docs/matrixgame-e610-switch-test-readme.ru.md';(folder/'README.ru.md').write_bytes(template.read_bytes())
+ template=readme or ROOT/'docs/archive/matrixgame-renderer/guides/matrixgame-e610-switch-test-readme.ru.md';(folder/'README.ru.md').write_bytes(template.read_bytes())
  dependency=read(ROOT/gate['dependency_result_path']);assert sha(ROOT/gate['dependency_result_path'])==gate['dependency_result_sha256']
  build_info={'source_commit':commit,'build_id':metadata['build_id'],'source_sha256':metadata['source_sha256'],'sdk_versions':{'libnx':metadata['libnx_package_version'],'deko3d':metadata['deko_package_version']},'deko_library':metadata['deko_library'],'dependency_manifest_sha256':gate['dependency_result_sha256'],'original_dependency_sha256':dependency['dependency_archive_sha256'],'commands':gate['commands'],'build_result_sha256':sha(build/'result.json'),'build_metadata_sha256':sha(build/'native-diagnostic-build.json')}
  build_info['compiler_profile']=metadata['compiler_profile'];build_info['compiler_provenance']=compiler

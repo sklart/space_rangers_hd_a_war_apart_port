@@ -1,14 +1,18 @@
 """Rebuild Windows MatrixGame archives using isolated, newly built dependencies."""
-import hashlib,json,subprocess,sys
+import argparse,hashlib,json,subprocess,sys
 from pathlib import Path
 from matrixgame_windows_host_env import environment,compiler,CMAKE,NINJA
 ROOT=Path(__file__).resolve().parents[1];BASE=ROOT/'build/matrixgame/windows-reference-rebuild-20261123'
 def sha(path):
  with path.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
 def main():
- output=BASE/'native-windows-run'
+ parser=argparse.ArgumentParser(description=__doc__)
+ parser.add_argument('--output',type=Path,default=BASE/'native-windows-run')
+ parser.add_argument('--product',action='store_true',help='use the checked production MatrixGame and MatrixLib sources')
+ args=parser.parse_args();output=args.output.resolve()
+ if (ROOT/'build').resolve() not in output.parents:parser.error('--output must be under build')
  if output.exists():raise RuntimeError('native reference build already exists')
- output.mkdir();env=environment(output);result={'status':'INCOMPLETE','commands':[]}
+ output.mkdir(parents=True);env=environment(output);result={'status':'INCOMPLETE','commands':[],'product_sources':args.product}
  images=BASE/'image-libs';sources=BASE/'source-deps-retry';jpeg=BASE/'source-deps/libjpeg-turbo-3.1.0/src'
  def run(label,cmd):
   cmd=list(map(str,cmd));p=subprocess.run(cmd,cwd=ROOT,env=env,capture_output=True,text=True,encoding='utf8',errors='replace')
@@ -21,6 +25,7 @@ def main():
   run('configure',[CMAKE,'-S',ROOT/'port/matrixgame/native-engine','-B',output,'-G','Ninja',
       '-DCMAKE_MAKE_PROGRAM='+str(NINJA),'-DCMAKE_CXX_COMPILER='+str(compiler(env)),
       '-DCMAKE_BUILD_TYPE=Release','-DCMAKE_TRY_COMPILE_CONFIGURATION=Release','-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded',
+      '-DSRHD_SWITCH_PRODUCT='+('ON' if args.product else 'OFF'),
       '-DPython3_EXECUTABLE='+sys.executable,'-DBUILD_TESTING=OFF','-DCORE_BUILD_LINK_PROBE=OFF',
       '-DCORE_SANITIZERS=OFF','-DCMAKE_EXPORT_COMPILE_COMMANDS=ON','-DCMAKE_CXX_FLAGS='+flags,
       '-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2','-DMATRIXGAME_BUILD_RANGERS_RUN=ON','-DPNG_PNG_INCLUDE_DIR='+str(sources/'libpng-1.6.48'),'-DPNG_LIBRARY='+str(png),

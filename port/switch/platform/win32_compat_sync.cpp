@@ -2,7 +2,7 @@
 
 #include "e2e_events.hpp"
 #include "e2e_stage.hpp"
-#include "e2e_threads.hpp"
+#include "threading.hpp"
 #include "win32_handles.hpp"
 #include "win32_compat_files.hpp"
 #include "runtime.hpp"
@@ -33,7 +33,7 @@ std::uint32_t CreateEventThunk(void*, std::int32_t manual_reset,
 }
 
 std::uint32_t CreateThreadThunk(void*, std::uint32_t,
-                                e2e_threads::Entry entry, void* parameter,
+                                threading::Entry entry, void* parameter,
                                 std::uint32_t flags, std::uint32_t* thread_id) {
   if (!thread_id) { SetLastError(kErrorInvalidParameter); return 0; }
   const auto payload = std::make_shared<std::uint32_t>(0);
@@ -43,7 +43,7 @@ std::uint32_t CreateThreadThunk(void*, std::uint32_t,
   pas::ScopeExit rollback = [&]() noexcept {
     if (!published) Handles().Close(token, HandleType::Thread);
   };
-  *payload = e2e_threads::Create(entry, parameter, (flags & 4u) != 0, thread_id);
+  *payload = threading::Create(entry, parameter, (flags & 4u) != 0, thread_id);
   if (!*payload) return 0;
   published = true;
   return token;
@@ -71,7 +71,7 @@ std::uint32_t WaitForSingleObjectThunk(std::uint32_t token,
   if (const auto event = Backend(token, HandleType::Event, true))
     return e2e_events::WaitOne(event, timeout);
   if (const auto thread = Backend(token, HandleType::Thread, true))
-    return e2e_threads::Wait(thread, timeout);
+    return threading::Wait(thread, timeout);
   Handles().Lookup(token, HandleType::Event); // One diagnostic for a truly invalid token.
   return e2e_events::kWaitFailed;
 }
@@ -103,7 +103,7 @@ std::int32_t CloseHandleThunk(std::uint32_t token) {
   }
   if (const auto thread = Backend(token, HandleType::Thread, true)) {
     if (!Handles().Close(token, HandleType::Thread)) return 0;
-    return e2e_threads::Close(thread) ? 1 : 0;
+    return threading::Close(thread) ? 1 : 0;
   }
   SetLastError(kErrorInvalidHandle);
   e2e_stage::LogWinApi("INVALID HANDLE operation=CloseHandle");
@@ -112,22 +112,22 @@ std::int32_t CloseHandleThunk(std::uint32_t token) {
 
 std::uint32_t ResumeThreadThunk(std::uint32_t token) {
   const auto backend = Backend(token, HandleType::Thread);
-  return backend ? e2e_threads::Resume(backend) : 0xffffffffu;
+  return backend ? threading::Resume(backend) : 0xffffffffu;
 }
 
 std::uint32_t GetCurrentThreadThunk() { return kCurrentThreadPseudoHandle; }
-std::uint32_t GetCurrentThreadIdThunk() { return e2e_threads::CurrentId(); }
+std::uint32_t GetCurrentThreadIdThunk() { return threading::CurrentId(); }
 
 std::int32_t SetThreadPriorityThunk(std::uint32_t token, std::int32_t priority) {
   const auto backend = token == kCurrentThreadPseudoHandle
-      ? e2e_threads::CurrentId() : Backend(token, HandleType::Thread);
-  return backend && e2e_threads::SetPriority(backend, priority) ? 1 : 0;
+      ? threading::CurrentId() : Backend(token, HandleType::Thread);
+  return backend && threading::SetPriority(backend, priority) ? 1 : 0;
 }
 
 std::int32_t GetThreadPriorityThunk(std::uint32_t token) {
   const auto backend = token == kCurrentThreadPseudoHandle
-      ? e2e_threads::CurrentId() : Backend(token, HandleType::Thread);
-  return backend ? e2e_threads::GetPriority(backend) : 0x7fffffff;
+      ? threading::CurrentId() : Backend(token, HandleType::Thread);
+  return backend ? threading::GetPriority(backend) : 0x7fffffff;
 }
 
 std::uint32_t OpenEventThunk(std::uint32_t, std::int32_t, std::uint8_t*) {
@@ -152,12 +152,12 @@ template <class F> ImportAddress Address(F function) {
 
 bool IsThreadUsable(std::uint32_t token) {
   const auto backend = Backend(token, HandleType::Thread, true);
-  return backend && e2e_threads::IsUsable(backend);
+  return backend && threading::IsUsable(backend);
 }
 
 bool PreferCalculationCore(std::uint32_t token) {
   const auto backend = Backend(token, HandleType::Thread, true);
-  return backend && e2e_threads::PreferCalculationCore(backend);
+  return backend && threading::PreferCalculationCore(backend);
 }
 
 ImportAddress ResolveSyncImport(std::string_view dll, std::string_view symbol) {

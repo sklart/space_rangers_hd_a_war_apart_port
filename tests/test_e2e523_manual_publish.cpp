@@ -1,6 +1,6 @@
 // Real captured RSG64 saves and production transaction; libc fault injection
 // distinguishes the two ENOENT sites without guessing the console's failure.
-#include "e2e4_quicksave_transaction.hpp"
+#include "quicksave_transaction.hpp"
 #include "user_root.hpp"
 #include <cassert>
 #include <cerrno>
@@ -13,7 +13,7 @@
 #include <vector>
 namespace fs=std::filesystem;
 using namespace srhd_awa::platform;
-using namespace srhd_awa::platform::e2e4_quicksave;
+using namespace srhd_awa::platform::quicksave;
 namespace {
 enum class Inject {none,source_open,destination_create};
 Inject armed{};

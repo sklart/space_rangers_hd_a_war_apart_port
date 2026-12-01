@@ -78,7 +78,7 @@ Native/deko цепочка compile/link/package подготовлена E586. �
 
 Их пути и стандартные SDK build targets приведены в
 [E586](matrixgame-e2e586-interactive-diagnostic.md) и
-[инструкции ручного теста](../docs/matrixgame-e2e586-interactive-diagnostic.md).
+[инструкции ручного теста](../docs/archive/integration/matrixgame-e2e586-interactive-diagnostic.md).
 Новых обязательных программных зависимостей этот тест не выявил.
 Открыты full native/deko Init с видимыми map frames; аппаратные image/audio/HID,
 F9/focus/recovery; вражеский HP Damage, полноценный бой и возврат результата

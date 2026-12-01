@@ -27,7 +27,7 @@ def main():
         check_hashes(prior['reused_original_objects_sha256']);check_hashes(prior['original_compiled_sources_sha256'])
         reused=dict(prior['reused_original_objects_sha256'])
         for name,digest in prior['new_objects_sha256'].items():
-            if Path(name).stem in ('e2e4_quicksave_transaction','e2e515_perf'):reused[name]=digest
+            if Path(name).stem in ('quicksave_transaction','e2e515_perf'):reused[name]=digest
         check_hashes(reused);assert len(reused)==331
         result['reused_original_objects_sha256']=reused
         sanitizer=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie'] if kind=='asan' else []

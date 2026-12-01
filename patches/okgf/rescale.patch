@@ -1,0 +1,38 @@
+--- a/src/rescale.c
++++ b/src/rescale.c
+@@ -176,11 +176,7 @@
+         goto failure;
+     rows[0].taps = pool;
+     unsigned precision = okgf_get_math_precision();
+-#ifdef OKGF_PORTABLE_MATH
+-    int host_rounding = 0;
+-#else
+     int host_rounding = FLT_EVAL_METHOD == 0 && fegetround() == FE_TONEAREST;
+-#endif
+     for (int32_t i = 0; i < dest_size; ++i) {
+         double center = rows[i].center;
+         int64_t first = rows[i].first, last = first + rows[i].count - 1;
+@@ -190,7 +186,14 @@
+         rows[i].arithmetic = precision == 24 ? 24 : 53;
+         (void)host_rounding;
+ #else
++#ifdef OKGF_PORTABLE_MATH
++        // ARM64 has IEEE binary32 arithmetic. At game precision, a product
++        // and sum round at each operation just as in the 24-bit x87 mode.
++        // Other precisions retain the exact software accumulator.
++        rows[i].arithmetic = host_rounding && precision == 24 ? 24 : 64;
++#else
+         rows[i].arithmetic = host_rounding && (precision == 24 || precision == 53) ? precision : 64;
++#endif
+ #endif
+         for (int64_t j = first; j <= last; ++j) {
+             int64_t index = j < 0 ? -j : j >= source_size ? (int64_t)2 * source_size - j - 1 : j;
+@@ -218,7 +221,7 @@
+             RescaleTap *tap = &rows[i].taps[j - first];
+             tap->source_index = (int32_t)index;
+             tap->weight.host = weight;
+-#ifndef OKGF_NATIVE_MATH
++#if !defined(OKGF_NATIVE_MATH) && !defined(OKGF_PORTABLE_MATH)
+             /* Host float/double operations reproduce 24-/53-bit x87 rounding when all inputs,
+              * products, and sums stay normal. The magnitude bounds below and a tap count no greater
+              * than 2^31 keep sums in that range. At 24 bits, weights must also be exactly

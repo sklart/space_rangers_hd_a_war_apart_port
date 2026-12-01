@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include <chrono>
+#include "native_profile_clock.hpp"
 #include <cstdint>
 namespace srhd_awa::matrixgame::platform3g {
 struct ProfileTotals {
@@ -10,14 +10,13 @@ struct ProfileTotals {
     }
 };
 class ProfileScope {
-    using Clock=std::chrono::steady_clock;
-    ProfileTotals& totals_;ProfileTotals* detail_;Clock::time_point start_=Clock::now();bool stopped_{};std::uint64_t elapsed_{};
+    ProfileTotals& totals_;ProfileTotals* detail_;profile_clock::Timestamp start_=profile_clock::Now();bool stopped_{};std::uint64_t elapsed_{};
 public:
     explicit ProfileScope(ProfileTotals& totals,ProfileTotals* detail=nullptr):totals_(totals),detail_(detail){}
     std::uint64_t Stop()noexcept{
         if(!stopped_){
             stopped_=true;
-            elapsed_=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start_).count();
+            elapsed_=profile_clock::ElapsedMicroseconds(start_,profile_clock::Now());
             totals_.Add(elapsed_);if(detail_)detail_->Add(elapsed_);
         }
         return elapsed_;

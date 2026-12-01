@@ -5,7 +5,7 @@ M23–M27 are complete with hardware PASS. The current development strategy is
 original C++ `ProgramMain()` path, link the full required runtime, then reach
 the original main-screen loop and menu. Historical milestone diagnostics remain
 regressions and do not restrict symbols in the E2E executable. See
-[`e2e1-complete-game-main-loop.md`](e2e1-complete-game-main-loop.md).
+[`e2e1-complete-game-main-loop.md`](archive/integration/e2e1-complete-game-main-loop.md).
 
 ## E2E development policy
 
@@ -32,7 +32,7 @@ The 2026-10-09 physical cumulative M27 attempt failed during the M26
 checkpoint, immediately after the focused Edit frame; the later M26/M27
 hardware gates remain pending. A follow-up loader change passed host M26/M27
 regressions and ARM64 compilation, but requires a new Switch run. See
-[the M26 evidence document](milestone26-graphbuf-scroll-edit-real-ui.md).
+[the M26 evidence document](archive/milestones/milestone26-graphbuf-scroll-edit-real-ui.md).
 
 A second physical run with `build_git=5289cde` still closed unexpectedly,
 after `[M26] PanelScrollBar loaded`. Matching Atmosphère reports locate the
@@ -89,7 +89,7 @@ The supplied 1280×720 screenshot visibly shows `PLBar` and the separate GAI
 element. The SD destination SHA-256 is `NOT MEASURED`; the documented fallback
 provenance uses the local NRO SHA-256, exact build ID and runtime fingerprints.
 M25 is **COMPLETE / HARDWARE PASS**. The scope, inventory and limits are in
-[the M25 evidence document](milestone25-gi-gai-real-ui.md).
+[the M25 evidence document](archive/milestones/milestone25-gi-gai-real-ui.md).
 
 M24 adds portable GraphButton, Window, and Zone controls on the M22/M23 tree.
 The local retained host regression, independent three-state Python oracle,
@@ -108,7 +108,7 @@ matching M23 and M24 fixed checkpoints, 1,322 frames/presents in 66,151 ms,
 `exit_reason=plus`, all shutdown stages, and `[BOOT] COMPLETE`. The M24
 dynamic render gate passed. M24 is **COMPLETE / HARDWARE PASS**. The SD copy's
 SHA-256 was not independently measured after manual transfer. See
-[the M24 evidence document](milestone24-ui-controls.md).
+[the M24 evidence document](archive/milestones/milestone24-ui-controls.md).
 
 M23 software is complete in a separate worktree. Synthetic AFT/tagged-text/Label
 host gates, the independent mixed-tree Python oracle and the Russian real
@@ -124,7 +124,7 @@ The RC NRO embeds `build_git=19eb6a5`, is 7,641,392 bytes, and has SHA-256
 The same cumulative M24 Switch run matched the M23 font/text/tree/frame
 checkpoint and passed its dynamic render gate. M23 is **COMPLETE / HARDWARE
 PASS**; its earlier standalone RC remains a historical unrun artifact.
-See [the M23 evidence document](milestone23-font-label.md).
+See [the M23 evidence document](archive/milestones/milestone23-font-label.md).
 
 M20 remains complete. M21 is **COMPLETE**: the CPU foundation, release-config
 inventory, independent Simple Python oracle and synthetic mixed M20/M21
@@ -212,4 +212,4 @@ M20 status: **COMPLETE — HOST PASS / CI PASS / ARM64 BUILD PASS / SWITCH HARDW
 
 # Milestone 27
 
-M27 is **SOFTWARE COMPLETE / HARDWARE PENDING**. It adds a portable UI input router, focus and hover state, action trace, host-injectable Switch input adapter, and a scripted interaction with the release Info button, Edit and Film ScrollBar. The five real button frames and 20-action trace have independent Python oracles. [Production CI run 37892884561](https://github.com/sklart/space_rangers_hd_a_war_apart_port/actions/runs/37892884561) passed on `f373d33cf8251bc995e12331e253f0003c2b34d1`; clean ARM64 then generated the 7,866,672-byte cumulative NRO with SHA-256 `5CAC745971CAFD9F69CBDB664CDB1914005BEB8B6E583CFDF242DB9A536BD845` and embedded `build_git=f373d33`. See [the M27 milestone](milestone27-input-focus-events.md) for fixed interaction hashes and evidence limits. Physical Switch validation remains pending. M26 stays **SOFTWARE COMPLETE / HARDWARE PENDING** and its RC is unchanged.
+M27 is **SOFTWARE COMPLETE / HARDWARE PENDING**. It adds a portable UI input router, focus and hover state, action trace, host-injectable Switch input adapter, and a scripted interaction with the release Info button, Edit and Film ScrollBar. The five real button frames and 20-action trace have independent Python oracles. [Production CI run 37892884561](https://github.com/sklart/space_rangers_hd_a_war_apart_port/actions/runs/37892884561) passed on `f373d33cf8251bc995e12331e253f0003c2b34d1`; clean ARM64 then generated the 7,866,672-byte cumulative NRO with SHA-256 `5CAC745971CAFD9F69CBDB664CDB1914005BEB8B6E583CFDF242DB9A536BD845` and embedded `build_git=f373d33`. See [the M27 milestone](archive/milestones/milestone27-input-focus-events.md) for fixed interaction hashes and evidence limits. Physical Switch validation remains pending. M26 stays **SOFTWARE COMPLETE / HARDWARE PENDING** and its RC is unchanged.

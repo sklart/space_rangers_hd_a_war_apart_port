@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Executes the SAME state store used by DekoDevice. No emulated GPU/device.
 #include "native_device_state.hpp"
+#include "rangers_canvas_state.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -31,7 +32,9 @@ Observed Read(const p::NativeStateStore& store){const auto& s=store.Read();Obser
     for(unsigned i=0;i<11;++i)o.transforms[i]=s.vertex.Transform(i<3?(i==0?256:i==1?2:3):16+i-3);
     o.bound=s.combiner.Bound();
     for(unsigned i=0;i<8;++i){auto words=s.samplers[i].Words();static_assert(std::tuple_size_v<decltype(words)> == 8);o.samplers[i]=words;o.textures[i]=s.textures[i].get();}
-    o.raster=s.raster.Words();o.registers=s.registers;o.fvf=s.vertex.Layout();o.stride=s.vertex.Stride();o.cull=s.cull;o.shade=s.shade;return o;}
+    o.raster=s.raster.Words();
+    for(const auto& word:p::NativeRenderWords)o.registers.emplace(word.id,s.registers.at(word.id));
+    o.fvf=s.vertex.Layout();o.stride=s.vertex.Stride();o.cull=s.cull;o.shade=s.shade;return o;}
 void Same(const p::NativeStateStore& store,const Observed& expected){auto a=Read(store);assert(a.material.stages==expected.material.stages && a.material.factor==expected.material.factor);
     assert(!std::memcmp(&a.vertex,&expected.vertex,sizeof(a.vertex)));assert(a.samplers==expected.samplers && a.textures==expected.textures && a.raster==expected.raster && a.registers==expected.registers);
     assert(a.transforms==expected.transforms && a.bound==expected.bound);
@@ -51,6 +54,35 @@ void Configure(p::NativeStateStore& store){
     for(unsigned i=0;i<words.size();++i){s.raster.Apply(RasterRegisters[i],words[i]);s.registers[unsigned(RasterRegisters[i])]=words[i];}
     s.cull=1;
 }
+void CheckCanvasRegisters(){
+    p::NativeStateStore caller;
+    Configure(caller);
+    caller.Edit().Render(28,1);
+    caller.Edit().Render(52,1);
+    caller.Edit().Sampler(0,11,1);
+    const auto caller_before=Read(caller);
+    auto caller_state=caller.Capture();
+    p::NativeStateStore reference;
+    reference.Edit()=caller.Read();
+    auto& old=reference.Edit();
+    for(const auto& word:p::NativeRenderWords)old.Render(word.id,word.initial);
+    for(const auto& word:p::NativeSamplerWords)old.Sampler(0,word.id,word.initial);
+    old.vertex.Layout(0x144);
+    for(const auto [id,value]:std::array<rangers_canvas::RegisterValue,8>{{{7,0},{14,0},{22,1},{27,0},{28,0},{137,0},{141,0},{52,0}}})
+        old.Render(id,value);
+    for(const auto [id,value]:std::array<rangers_canvas::RegisterValue,5>{{{1,3},{2,3},{5,1},{6,1},{7,0}}})
+        old.Sampler(0,id,value);
+    old.combiner.Bind(0,true);
+    auto& current=caller.Edit();
+    current.combiner.Bind(0,true);
+    for(const auto& word:rangers_canvas::CanvasRaster)current.Render(word.id,word.value);
+    for(const auto& word:rangers_canvas::CanvasSampler)current.Sampler(0,word.id,word.value);
+    current.vertex.Layout(0x144);
+    Same(caller,Read(reference));
+    assert(current.SamplerExtra()==old.SamplerExtra());
+    assert(caller_state->Restore()==0);
+    Same(caller,caller_before);
+}
 void ContextLifetimes(){
     p::NativeStateStore store;auto empty=store.Capture();assert(empty->Restore()==0);
     auto context=std::make_unique<buffers::Context>();std::unique_ptr<p::DeviceStateLease> lease;buffers::BindingSnapshot retained;
@@ -66,6 +98,7 @@ void ContextLifetimes(){
 }
 int main(){
     ContextLifetimes();
+    CheckCanvasRegisters();
     unsigned restores=0,failures=0;
     p::NativeStateStore store;buffers::Context context(4096);buffers::Scope scope(context);Configure(store);
     auto empty=store.Capture();auto* vb=context.CreateVertex(96,2);auto* ib=context.CreateIndex(12,buffers::IndexWidth::U16);assert(vb && ib);

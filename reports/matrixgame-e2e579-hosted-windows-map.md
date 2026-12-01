@@ -142,8 +142,8 @@ E575 NRO сохранена с SHA
 `9dcd90d5175bc0ae7cbfe6db75b180b1fca406b01655880cf64d6f4f31cab356`.
 Основная и cumulative NRO не менялись. Resource roots, private outputs и
 read-only 26-entry resource plan прежние; см.
-[инструкцию E575](../docs/matrixgame-e2e575-hosted-diagnostic.md) и
-[дополнение E579](../docs/matrixgame-e2e579-hosted-windows-map.md).
+[инструкцию E575](../docs/archive/integration/matrixgame-e2e575-hosted-diagnostic.md) и
+[дополнение E579](../docs/archive/integration/matrixgame-e2e579-hosted-windows-map.md).
 
 ## Воспроизведение
 

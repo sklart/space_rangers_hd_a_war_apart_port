@@ -1,0 +1,1410 @@
+--- a/EC_CacheSound.cpp
++++ b/EC_CacheSound.cpp
+@@ -1,3 +1,6 @@
++#include "e2e4_wav.hpp"
++#include <cstring>
++#include "clock.hpp"
+ #include "layout/EC_CacheSound.hpp"
+ #include "types/EC_Buf.hpp"
+ #include "types/MMSystemSdk.hpp"
+@@ -52,38 +55,36 @@
+ 
+     // Reads 44 bytes from the current position. Forces PCM without validating RIFF, WAVE or fmt identifiers. If data is absent at header offset 36, scans the whole buffer byte by byte for it. Ignores LoadOption.
+     void TCSoundEC::LoadFromConfigBuffer(EC_Buf::TBufEC* SourceBuffer, const pas::WideString& LoadOption) {
+-        std::int32_t Offset{};
+-        TWaveFileHeader Header{};
+-        SourceBuffer->ReadBytes(&Header, static_cast<std::int32_t>(sizeof(TWaveFileHeader)));
+-        if (Header.DataId != WaveDataChunkId) {
+-            Offset = 0;
+-            while (SourceBuffer->DataSize - WaveChunkHeaderSize > Offset) {
+-                if (SourceBuffer->GetUInt32At(Offset) == WaveDataChunkId) {
+-                    break;
+-                }
+-                ++Offset;
+-            }
+-            if (SourceBuffer->DataSize - WaveChunkHeaderSize <= Offset) {
+-                GR_Main::RaiseWideMessage(u"WAVE format"_wref.get());
+-            }
+-            Header.DataId = WaveDataChunkId;
+-            Header.DataSize = SourceBuffer->GetUInt32At(Offset + static_cast<std::int32_t>(sizeof(std::uint32_t)));
+-            SourceBuffer->SetPosition(Offset + WaveChunkHeaderSize);
++        
++        (void)LoadOption;
++        if (SourceBuffer == nullptr || SourceBuffer->DataSize < 0 ||
++            SourceBuffer->Position < 0) {
++            GR_Main::RaiseWideMessage(u"WAVE format"_wref.get());
++            return;
+         }
++        const auto wave = srhd_awa::platform::e2e4_wav::Parse(
++            SourceBuffer->Data, static_cast<std::size_t>(SourceBuffer->DataSize),
++            static_cast<std::size_t>(SourceBuffer->Position),
++            srhd_awa::platform::e2e4_wav::RiffSizePolicy::LegacyTotalBytes);
++        if (!wave) {
++            GR_Main::RaiseWideMessage(u"WAVE format"_wref.get());
++            return;
++        }
++        void* replacement = EC_Mem::AllocEC(static_cast<std::int32_t>(wave.bytes));
++        std::memcpy(replacement,
++                    static_cast<const std::uint8_t*>(SourceBuffer->Data) + wave.offset,
++                    wave.bytes);
++        if (SampleData != nullptr) EC_Mem::FreeEC(SampleData);
++        SampleData = replacement;
++        SampleDataSize = static_cast<std::uint32_t>(wave.bytes);
+         Format.FormatTag = MMSystemSdk::WAVE_FORMAT_PCM;
+-        Format.Channels = Header.Channels;
+-        Format.SamplesPerSecond = Header.SamplesPerSecond;
+-        Format.BitsPerSample = Header.BitsPerSample;
+-        Format.BlockAlign = Header.BlockAlign;
+-        Format.AverageBytesPerSecond = Format.BlockAlign * Format.SamplesPerSecond;
++        Format.Channels = wave.channels;
++        Format.SamplesPerSecond = wave.rate;
++        Format.BitsPerSample = wave.bits;
++        Format.BlockAlign = wave.block_align;
++        Format.AverageBytesPerSecond = wave.rate * wave.block_align;
+         Format.ExtraSize = 0;
+-        SampleDataSize = Header.DataSize;
+-        if (SampleData != nullptr) {
+-            EC_Mem::FreeEC(SampleData);
+-            SampleData = nullptr;
+-        }
+-        SampleData = EC_Mem::AllocEC(SampleDataSize);
+-        SourceBuffer->ReadBytes(SampleData, SampleDataSize);
++        SourceBuffer->SetPosition(static_cast<std::int32_t>(wave.next_position));
+     }
+ 
+     void TCSoundEC::p_destroy() {
+--- a/EC_FileStream.cpp
++++ b/EC_FileStream.cpp
+@@ -1,3 +1,7 @@
++#include "e2e3_generation_state.hpp"
++#include <atomic>
++#include <cstdlib>
++#include <new>
+ #include "layout/EC_FileStream.hpp"
+ #include "units/EC_File.hpp"
+ #include "units/EC_FileStream.hpp"
+@@ -15,7 +19,9 @@
+         Self->SourceFile->AcquireReadHandle(false);
+         Self->EndOfFile = false;
+         Self->FileSize = Self->SourceFile->GetSize();
+-        Self->BlockSize = 4096;
++        // Music is the only current user of this buffer size. Larger
++        // reads avoid yielding after every 4 KiB of SD input.
++        Self->BlockSize = BufferBytes == 0x000400ff ? 32768 : 4096;
+         Self->BufferCapacity = pas::idiv(BufferBytes, Self->BlockSize) * Self->BlockSize + Self->BlockSize;
+         Self->ReadBuffer = EC_Mem::AllocEC(Self->BufferCapacity);
+         Self->FillBuffer = EC_Mem::AllocEC(Self->BufferCapacity);
+@@ -60,6 +66,18 @@
+     }
+ 
+     void TFileStreamEC_Execute(TFileStreamEC* Self) {
++#if defined(E2E5_HOST_SDL_WINDOW)
++        // Fault only the real optional music reader, after generation completes.
++        // This path is absent from the Switch binary and inactive by default.
++        static std::atomic<bool> fault_fired{false};
++        if (std::getenv("E2E511_HOST_MUSIC_OOM") &&
++            srhd_awa::platform::e2e3_generation_state::Stage() == 8 &&
++            pas::view(Self->SourceFile->FileName).starts_with(u"music") &&
++            !fault_fired.exchange(true)) {
++            srhd_awa::platform::e2e_stage::Log("HOST music file worker injected bad_alloc generation_stage=8");
++            throw std::bad_alloc();
++        }
++#endif
+         std::int32_t ByteCount{};
+         while (static_cast<std::uint8_t>(Self->IsStopRequested() ^ 1) && static_cast<std::uint8_t>(Self->EndOfFile ^ 1)) {
+             if (Self->FillAvailable >= Self->BufferCapacity) {
+--- a/GR_Music.cpp
++++ b/GR_Music.cpp
+@@ -1,3 +1,17 @@
++#include "e2e_stage.hpp"
++#include <cstdio>
++#include <exception>
++#include <cstdlib>
++#include <new>
++#include "e2e5_failure_diagnostics.hpp"
++#if defined(__SWITCH__)
++#include <switch.h>
++#include <cstdio>
++#include "e2e_stage.hpp"
++#endif
++#include "e2e4_game_audio_bridge.hpp"
++#include "threading.hpp"
++#include "clock.hpp"
+ #include "layout/GR_Music.hpp"
+ #include "types/DirectSound.hpp"
+ #include "types/EC_BlockPar.hpp"
+@@ -16,6 +30,7 @@
+ #include "units/WindowsImports.hpp"
+ #include "units/WindowsSdk.hpp"
+ 
++namespace VorbisFile { void CloseVorbisStream(TOggWorker* worker); }
+ namespace GR_Music {
+     pas::WideString ChooseMusicFile(const pas::WideString& Category, const pas::WideString& CurrentFile) {
+         pas::WideString Result{};
+@@ -88,6 +103,7 @@
+     }
+ 
+     void TMusicUnit_Destroy(TMusicUnit* Self) {
++        
+         if (Self->IsRunning()) {
+             Self->RequestStop();
+             if (Self->StartPlaybackEvent != 0) {
+@@ -100,27 +116,32 @@
+             GR_Main::SoundManager->RemoveBuffer(Self->Buffer);
+             Self->Buffer = nullptr;
+         }
++        if (Self->Decoder != nullptr) {
++            pas::free(Self->Decoder);
++            Self->Decoder = nullptr;
++        }
+         if (Self->DecodeLock != nullptr) {
+             pas::free(Self->DecodeLock);
+             Self->DecodeLock = nullptr;
+         }
+-        // The native destructor leaves Decoder and DecoderLibrary allocated.
+         EC_Thread::TThreadEC_Destroy(Self);
+     }
+ 
+     void TMusicUnit::Clear() {
++        
+         ImmediateStop = false;
+-        Buffer->Clear();
++        if (Buffer != nullptr) Buffer->Clear();
+         if (StartPlaybackEvent != 0) {
+             WindowsImports::CloseHandle(StartPlaybackEvent);
+             StartPlaybackEvent = 0u;
+         }
+         pas::critical_enter(DecodeLock);
++        pas::ScopeExit e2e_decode_unlock = [&]() noexcept { pas::critical_leave(DecodeLock); };
++        if (Decoder != nullptr) VorbisFile::CloseVorbisStream(Decoder);
+         if (Stream != nullptr) {
+             pas::free(Stream);
+             Stream = nullptr;
+         }
+-        pas::critical_leave(DecodeLock);
+     }
+ 
+     void TMusicUnit::LoadFile(const pas::WideString& FileName, std::uint8_t Deferred) {
+@@ -137,7 +158,20 @@
+                 WaitForIdle(WindowsSdk::INFINITE);
+             }
+             Clear();
++            srhd_awa::platform::e2e5_failure_diagnostics::Memory("music-load");
+             Stream = pas::construct_call<EC_FileStream::TFileStreamEC>(EC_FileStream::TFileStreamEC_Create, 0x000400ff, FileName);
++#if defined(__SWITCH__)
++            // Vorbis decoding waits for this separate file-prefetch worker.
++            // Its original Lowest priority can starve behind galaxy turns.
++            const Result e2e_reader_priority = svcSetThreadPriority(Stream->ThreadId, 0x29);
++            srhd_awa::platform::threading::LogPriority("music-file", Stream->ThreadId, 0x29, e2e_reader_priority);
++            if (R_FAILED(e2e_reader_priority)) {
++                char detail[96]{};
++                std::snprintf(detail, sizeof(detail),
++                    "music file reader priority failed result=%u", static_cast<unsigned>(e2e_reader_priority));
++                srhd_awa::platform::e2e_stage::Log(detail);
++            } else srhd_awa::platform::e2e_stage::Log("music file reader priority=0x29");
++#endif
+             if (Deferred) {
+                 SetPriority(EC_Thread::ThreadPriorityLowest);
+                 StartPlaybackEvent = WindowsImports::CreateEvent(nullptr, 0, 0, nullptr);
+@@ -157,12 +191,12 @@
+             Result = pas::WideString();
+         }
+         pas::critical_enter(DecodeLock);
++        pas::ScopeExit e2e_decode_unlock = [&]() noexcept { pas::critical_leave(DecodeLock); };
+         if (Stream == nullptr) {
+             Result = pas::WideString();
+         } else {
+             Result = Stream->SourceFile->GetFileName();
+         }
+-        pas::critical_leave(DecodeLock);
+         return Result;
+     }
+ 
+@@ -171,6 +205,20 @@
+     }
+ 
+     void TMusicUnit_Execute(TMusicUnit* Self) {
++        try {
++#if defined(__SWITCH__)
++        // Generation runs its calculation worker at 0x2A. Give the PCM
++        // producer a higher priority so that its nine-second ring can refill
++        // while that worker is busy; the SDL callback remains independent.
++        const Result e2e_music_priority = svcSetThreadPriority(threadGetCurHandle(), 0x29);
++            srhd_awa::platform::threading::LogPriority("music-decode", threadGetCurHandle(), 0x29, e2e_music_priority);
++        if (R_FAILED(e2e_music_priority)) {
++            char detail[96]{};
++            std::snprintf(detail, sizeof(detail),
++                "music worker priority failed result=%u", static_cast<unsigned>(e2e_music_priority));
++            srhd_awa::platform::e2e_stage::Log(detail);
++        } else srhd_awa::platform::e2e_stage::Log("music worker priority=0x29");
++#endif
+         std::uint8_t Ended{};
+         DirectSound::TSoundWaveFormat Format{};
+         std::int32_t Chunk{};
+@@ -194,6 +242,18 @@
+                     return;
+                 }
+                 Self->SetPriority(EC_Thread::ThreadPriorityAboveNormal);
++#if defined(__SWITCH__)
++                // The original SetPriority above lowers the producer from 0x29
++                // to 0x2B after queued playback starts. Restore the priority.
++                const Result e2e_playback_priority = svcSetThreadPriority(threadGetCurHandle(), 0x29);
++            srhd_awa::platform::threading::LogPriority("music-playback", threadGetCurHandle(), 0x29, e2e_playback_priority);
++                if (R_FAILED(e2e_playback_priority)) {
++                    char detail[96]{};
++                    std::snprintf(detail, sizeof(detail),
++                        "music playback priority failed result=%u", static_cast<unsigned>(e2e_playback_priority));
++                    srhd_awa::platform::e2e_stage::Log(detail);
++                } else srhd_awa::platform::e2e_stage::Log("music playback priority=0x29");
++#endif
+                 SysUtilsImports::Sleep(100u);
+                 SysUtilsImports::Sleep(100u);
+             }
+@@ -235,31 +295,45 @@
+         }
+         Self->Clear();
+         WindowsSdk::SetEvent(Self->CompletionEvent);
++        } catch (...) {
++            // Opening the decoder can throw before the original try block.
++            // Finish this track without killing the worker or stranding waits.
++            char e2e_error[256]{};
++            try { throw; }
++            catch (const std::exception& error) {
++                std::snprintf(e2e_error, sizeof(e2e_error),
++                    "music worker recovered exception what=%.180s", error.what());
++            } catch (...) {
++                std::snprintf(e2e_error, sizeof(e2e_error), "music worker recovered exception type=unknown");
++            }
++            srhd_awa::platform::e2e5_failure_diagnostics::Write(e2e_error);
++            srhd_awa::platform::e2e5_failure_diagnostics::Memory("music-unit-exception");
++            try { Self->Clear(); } catch (...) {
++                try { srhd_awa::platform::e2e_stage::Log("music worker cleanup exception"); } catch (...) {}
++            }
++            if (Self->CompletionEvent != 0) WindowsSdk::SetEvent(Self->CompletionEvent);
++        }
+     }
+ 
+     void TMusicControl_Create(TMusicControl* Self) {
++        
+         EC_Thread::TThreadEC_Create(Self);
+         Self->Current = nullptr;
+         Self->Queued = nullptr;
+         Self->ControlLock = pas::make_critical_section<pas::CriticalSection>();
+-        if (GlobalsV::MusicEnabled) {
+-            if (GlobalsV::MusicEnabled) {
+-                Self->Current = pas::construct_call<TMusicUnit>(TMusicUnit_Create, pas::literal_pointer(u"vorbisfile.dll"));
+-                Self->Queued = pas::construct_call<TMusicUnit>(TMusicUnit_Create, pas::literal_pointer(u"vorbisfile.dll"));
+-                // Native order: Current receives the still-zero handle before creation.
+-                Self->Current->CompletionEvent = Self->CompletionEvent;
+-                Self->Queued->CompletionEvent = 0u;
+-            }
+-            Self->SetPriority(EC_Thread::ThreadPriorityAboveNormal);
+-            Self->CompletionEvent = WindowsImports::CreateEvent(nullptr, 0, 0, nullptr);
+-            if (Self->CompletionEvent == 0) {
+-                pas::raise(pas::make_exception<pas::Exception>("CreateEvent"_a));
+-            }
+-            if (GlobalsV::MusicEnabled) {
+-                Self->Start();
+-            }
+-            GR_Main::AppendLogLineThreadSafe("Pre-fetching music.... ok!"_a);
+-        }
++        if (!GlobalsV::MusicEnabled) return;
++        Self->CompletionEvent = WindowsImports::CreateEvent(nullptr, 0, 0, nullptr);
++        if (Self->CompletionEvent == 0)
++            pas::raise(pas::make_exception<pas::Exception>("CreateEvent"_a));
++        Self->Current = pas::construct_call<TMusicUnit>(
++            TMusicUnit_Create, pas::literal_pointer(u"vorbisfile.dll"));
++        Self->Queued = pas::construct_call<TMusicUnit>(
++            TMusicUnit_Create, pas::literal_pointer(u"vorbisfile.dll"));
++        Self->Current->CompletionEvent = Self->CompletionEvent;
++        Self->Queued->CompletionEvent = 0u;
++        Self->SetPriority(EC_Thread::ThreadPriorityAboveNormal);
++        Self->Start();
++        GR_Main::AppendLogLineThreadSafe("[AUDIO] music workers ready"_a);
+     }
+ 
+     void TMusicControl_Destroy(TMusicControl* Self) {
+@@ -314,24 +388,42 @@
+     void TMusicControl_Execute(TMusicControl* Self) {
+         TMusicUnit* Previous{};
+         while (!Self->IsStopRequested()) {
+-            WindowsSdk::WaitForSingleObject(Self->CompletionEvent, WindowsSdk::INFINITE);
++            WindowsSdk::WaitForSingleObject(Self->CompletionEvent, 20u);
+             if (Self->IsStopRequested()) {
+                 break;
+             }
+             SysUtilsImports::Sleep(10u);
++            try {
+             pas::critical_enter(Self->ControlLock);
+-            if (Self->Queued->IsRunning()) {
++            pas::ScopeExit e2e_control_unlock = [&]() noexcept { pas::critical_leave(Self->ControlLock); };
++            if (Self->Queued->IsRunning() &&
++                srhd_awa::platform::e2e4_game_audio::IsStreamPrimed(Self->Queued->Buffer)) {
++                // Keep the old track audible while the new track decodes its
++                // initial PCM ring. Request its fade only after priming.
++#if defined(E2E5_HOST_SDL_WINDOW)
++                static bool e2e_name_failure_injected = false;
++                if (!e2e_name_failure_injected && std::getenv("E2E5_HOST_FAIL_MUSIC_CONTROL_NAME")) {
++                    e2e_name_failure_injected = true;
++                    throw std::bad_alloc();
++                }
++#endif
++                auto e2e_next_name = Self->Queued->GetFileName();
++                if (Self->Current->IsRunning()) Self->Current->RequestStop();
+                 Previous = Self->Current;
+                 Self->Current = Self->Queued;
+                 Self->Queued = Previous;
+-                Self->CurrentFileName = Self->Current->GetFileName();
++                Self->CurrentFileName = std::move(e2e_next_name);
+                 Self->Current->CompletionEvent = Self->CompletionEvent;
+                 Self->Queued->CompletionEvent = 0u;
+                 if (Self->Current->StartPlaybackEvent != 0) {
+                     WindowsSdk::SetEvent(Self->Current->StartPlaybackEvent);
+                 }
+             }
+-            pas::critical_leave(Self->ControlLock);
++            } catch (...) {
++                srhd_awa::platform::e2e5_failure_diagnostics::Write("music control recovered exception");
++                srhd_awa::platform::e2e5_failure_diagnostics::Memory("music-control-exception");
++                SysUtilsImports::Sleep(1000u);
++            }
+         }
+     }
+ 
+@@ -353,11 +445,8 @@
+                 Queued->WaitForIdle(WindowsSdk::INFINITE);
+             }
+             Queued->LoadFile(FileName, true);
+-            if (Current->IsRunning()) {
+-                Current->RequestStop();
+-            } else {
++            if (!Current->IsRunning())
+                 WindowsSdk::SetEvent(CompletionEvent);
+-            }
+         }
+     }
+ 
+--- a/GR_Sound.cpp
++++ b/GR_Sound.cpp
+@@ -1,3 +1,12 @@
++#include "e2e4_game_audio_bridge.hpp"
++#include "e2e_stage.hpp"
++#include "units/SysUtilsImports.hpp"
++#include <atomic>
++#include <algorithm>
++#include <climits>
++#include <string>
++#include <vector>
++#include "clock.hpp"
+ #include "layout/GR_Sound.hpp"
+ #include "types/SystemImports.hpp"
+ #include "units/DirectSound.hpp"
+@@ -16,6 +25,14 @@
+ #include "units/Windows.hpp"
+ #include "units/WindowsImports.hpp"
+ #include "units/WindowsSdk.hpp"
++
++namespace {
++srhd_awa::platform::e2e4_game_audio::Format E2E4AudioFormat(
++    const DirectSound::TSoundWaveFormat* wave) {
++    return {wave->FormatTag, wave->Channels, wave->SamplesPerSecond,
++            wave->AverageBytesPerSecond, wave->BlockAlign, wave->BitsPerSample};
++}
++}
+ 
+ namespace GR_Sound {
+     std::int32_t PAS_STDCALL EnumerateSoundDevice(void* Guid, std::uint8_t* Description, std::uint8_t* Module, void* Context) {
+@@ -208,396 +225,178 @@
+     }
+ 
+     void TSoundBuffer::Clear() {
++        
+         pas::critical_enter(GR_Main::SoundManager->Lock);
+-        {
+-            pas::ScopeExit cpp_cleanup = [&]() noexcept {
+-                pas::critical_leave(GR_Main::SoundManager->Lock);
+-            };
+-            if (Controller != nullptr) {
+-                Controller->Buffer = nullptr;
+-                Controller->Volume = 0.0f;
+-                Controller = nullptr;
+-            }
+-            if (VolumeTimer != 0) {
+-                MMSystem::timeKillEvent(VolumeTimer);
+-                VolumeTimer = 0u;
+-            }
+-            if (DirectBuffer != nullptr) {
+-                DirectSound::IDirectSoundBuffer_Stop(DirectBuffer);
+-            }
+-            Notify = nullptr;
+-            DirectBuffer = nullptr;
+-            BufferBytes = 0;
+-            Streaming = false;
+-            Started = false;
+-            pas::fill_memory(&WaveFormat, static_cast<std::int32_t>(sizeof(DirectSound::TSoundWaveFormat)), static_cast<std::uint8_t>(0));
+-        }
++        pas::ScopeExit unlock = [&]() noexcept {
++            pas::critical_leave(GR_Main::SoundManager->Lock);
++        };
++        if (Controller != nullptr) {
++            Controller->Buffer = nullptr;
++            Controller->Volume = 0.0f;
++            Controller = nullptr;
++        }
++        srhd_awa::platform::e2e4_game_audio::Clear(this);
++        VolumeTimer = 0;
++        Notify = nullptr;
++        DirectBuffer = nullptr;
++        BufferBytes = 0;
++        Streaming = false;
++        Started = false;
++        pas::fill_memory(&WaveFormat,
++            static_cast<std::int32_t>(sizeof(WaveFormat)), static_cast<std::uint8_t>(0));
+     }
+ 
+     // Copies 20 bytes from Format into internal wave-format storage.
+     void TSoundBuffer::Init(std::int32_t ByteCount, void* Format) {
+-        std::int32_t Status{};
+-        DirectSound::TDSBufferDesc Desc{};
+-        pas::critical_enter(GR_Main::SoundManager->Lock);
+-        {
+-            pas::ScopeExit cpp_cleanup = [&]() noexcept {
+-                pas::critical_leave(GR_Main::SoundManager->Lock);
+-            };
+-            Clear();
+-            BufferBytes = ByteCount;
+-            Windows::CopyMemory(&WaveFormat, Format, static_cast<std::int32_t>(sizeof(DirectSound::TSoundWaveFormat)));
+-            pas::fill_memory(&Desc, static_cast<std::int32_t>(sizeof(DirectSound::TDSBufferDesc)), static_cast<std::uint8_t>(0));
+-            Desc.Size = static_cast<std::int32_t>(sizeof(DirectSound::TDSBufferDesc));
+-            Desc.Flags = DirectSound::DSBCAPS_STATIC | DirectSound::DSBCAPS_LOCSOFTWARE | DirectSound::DSBCAPS_CTRLPAN | DirectSound::DSBCAPS_CTRLVOLUME;
+-            Desc.BufferBytes = ByteCount;
+-            Desc.WaveFormat = &WaveFormat;
+-            pas::critical_enter(GR_Main::SoundManager->Lock);
+-            {
+-                pas::ScopeExit cpp_cleanup_2 = [&]() noexcept {
+-                    pas::critical_leave(GR_Main::SoundManager->Lock);
+-                };
+-                Status = ([&] {
+-                    DirectSound::IDirectSoundBuffer& directBuffer = pas::out_interface(DirectBuffer);
+-                    const DirectSound::TDSBufferDesc& desc = Desc;
+-                    pas::ComView<DirectSound::IDirectSound_Tag> directSound = GR_Main::SoundManager->DirectSound;
+-                    return DirectSound::IDirectSound_CreateSoundBuffer(directSound, desc, directBuffer, nullptr);
+-                }());
+-            }
+-            if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.Init"_a);
+-                pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-            }
+-        }
++        
++        if (ByteCount <= 0 || Format == nullptr)
++            pas::raise(pas::make_exception<pas::Exception>("Invalid PCM buffer"_a));
++        Clear();
++        BufferBytes = ByteCount;
++        Windows::CopyMemory(&WaveFormat, Format,
++            static_cast<std::int32_t>(sizeof(WaveFormat)));
+     }
+ 
+     // Copies 20 bytes from Format; allocates three chunks of streaming audio.
+     void TSoundBuffer::InitStream(std::int32_t ChunkBytes, void* Format) {
+-        std::int32_t Status{};
+-        DirectSound::PDSPositionNotify Positions{};
+-        DirectSound::PDSPositionNotify Position{};
+-        std::int32_t i{};
+-        DirectSound::TDSBufferDesc Desc{};
+-        pas::critical_enter(GR_Main::SoundManager->Lock);
+-        {
+-            pas::ScopeExit cpp_cleanup = [&]() noexcept {
+-                pas::critical_leave(GR_Main::SoundManager->Lock);
+-            };
+-            Clear();
+-            WriteOffset = 0;
+-            LastPlayCursor = 0u;
+-            BufferBytes = ChunkBytes;
+-            Windows::CopyMemory(&WaveFormat, Format, static_cast<std::int32_t>(sizeof(DirectSound::TSoundWaveFormat)));
+-            pas::fill_memory(&Desc, static_cast<std::int32_t>(sizeof(DirectSound::TDSBufferDesc)), static_cast<std::uint8_t>(0));
+-            Desc.Size = static_cast<std::int32_t>(sizeof(DirectSound::TDSBufferDesc));
+-            Desc.Flags = DirectSound::DSBCAPS_LOCSOFTWARE | DirectSound::DSBCAPS_CTRLPAN | DirectSound::DSBCAPS_CTRLVOLUME | DirectSound::DSBCAPS_CTRLPOSITIONNOTIFY | DirectSound::DSBCAPS_GETCURRENTPOSITION2;
+-            Desc.BufferBytes = ChunkBytes * 3;
+-            Desc.WaveFormat = &WaveFormat;
+-            pas::critical_enter(GR_Main::SoundManager->Lock);
+-            {
+-                pas::ScopeExit cpp_cleanup_2 = [&]() noexcept {
+-                    pas::critical_leave(GR_Main::SoundManager->Lock);
+-                };
+-                Status = ([&] {
+-                    DirectSound::IDirectSoundBuffer& directBuffer = pas::out_interface(DirectBuffer);
+-                    const DirectSound::TDSBufferDesc& desc = Desc;
+-                    pas::ComView<DirectSound::IDirectSound_Tag> directSound = GR_Main::SoundManager->DirectSound;
+-                    return DirectSound::IDirectSound_CreateSoundBuffer(directSound, desc, directBuffer, nullptr);
+-                }());
+-            }
+-            if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.InitStream 1"_a);
+-                pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-            }
+-            Status = ([&] {
+-                void* notify = pas::out_interface(Notify).address();
+-                pas::ComView<System::IInterface_Tag> directBuffer_2 = DirectBuffer;
+-                return System::IInterface_QueryInterface(directBuffer_2, System::TGUID{.D1 = 0xb0210783u, .D2 = 0x000089cd, .D3 = 0x000011d0, .D4 = pas::Array<std::uint8_t, 0, 7>{{0x000000af, 0x00000008, 0x00000000, 0x000000a0, 0x000000c9, 0x00000025, 0x000000cd, 0x00000016}}}, notify);
+-            }());
+-            if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.InitStream 2"_a);
+-                pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-            }
+-            Positions = static_cast<DirectSound::PDSPositionNotify>(EC_Mem::AllocClearEC(3 * static_cast<std::int32_t>(sizeof(DirectSound::TDSPositionNotify))));
+-            Position = Positions;
+-            for (i = 0; i <= 2; ++i) {
+-                Position->EventHandle = ChunkEvents[i];
+-                if (i == 0) {
+-                    Position->Offset = ChunkBytes * 3 - 1;
+-                } else {
+-                    Position->Offset = i * ChunkBytes - 1;
+-                }
+-                Position = static_cast<DirectSound::PDSPositionNotify>(EC_Mem::AddPointerOffset(Position, static_cast<std::int32_t>(sizeof(DirectSound::TDSPositionNotify))));
+-            }
+-            Status = DirectSound::IDirectSoundNotify_SetNotificationPositions(Notify, 3u, Positions);
+-            if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.InitStream 3"_a);
+-                EC_Mem::FreeEC(Positions);
+-                pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-            }
+-            EC_Mem::FreeEC(Positions);
+-            Status = DirectSound::IDirectSoundBuffer_GetFormat(DirectBuffer, &WaveFormat, static_cast<std::int32_t>(sizeof(DirectSound::TSoundWaveFormat)), nullptr);
+-            if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.InitStream 4"_a);
+-                pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-            }
+-            ClearBuf();
+-            SetVolume(static_cast<long double>(GlobalsV::MusicVolume) * GlobalsV::MusicVolumeScale);
+-            SetVolumeScale(1.0f);
+-            Streaming = true;
+-        }
++        
++        if (ChunkBytes <= 0 || Format == nullptr)
++            pas::raise(pas::make_exception<pas::Exception>("Invalid stream buffer"_a));
++        // The original two-second chunks leave too little refill time while
++        // the software UI renderer occupies the Switch CPU. Three seconds
++        // still fit the bounded three-chunk ring (< 2 MiB at 44.1 kHz S16).
++        if (ChunkBytes > INT32_MAX / 3)
++            pas::raise(pas::make_exception<pas::Exception>("Stream chunk too large"_a));
++        ChunkBytes = ChunkBytes * 3 / 2;
++        Clear();
++        Windows::CopyMemory(&WaveFormat, Format,
++            static_cast<std::int32_t>(sizeof(WaveFormat)));
++        BufferBytes = ChunkBytes;
++        if (!srhd_awa::platform::e2e4_game_audio::PrepareStream(
++                this, static_cast<std::size_t>(ChunkBytes), E2E4AudioFormat(&WaveFormat)))
++            pas::raise(pas::make_exception<pas::Exception>("SDL stream creation failed"_a));
++        WriteOffset = 0;
++        LastPlayCursor = 0;
++        Streaming = true;
++        SetVolume(static_cast<float>(GlobalsV::MusicVolume) *
++                  GlobalsV::MusicVolumeScale);
++        SetVolumeScale(1.0f);
+     }
+ 
+     // Fills the audio buffer with silence; does not release it.
+     void TSoundBuffer::ClearBuf() {
+-        void* Data{};
+-        std::uint32_t Bytes{};
+-        std::int32_t Status{};
+-        pas::critical_enter(GR_Main::SoundManager->Lock);
+-        {
+-            pas::ScopeExit cpp_cleanup = [&]() noexcept {
+-                pas::critical_leave(GR_Main::SoundManager->Lock);
+-            };
+-            Data = nullptr;
+-            Bytes = 0u;
+-            if (DirectBuffer == nullptr) {
+-                return;
+-            }
+-            Status = DirectSound::IDirectSoundBuffer_Lock(DirectBuffer, 0u, 0u, &Data, &Bytes, nullptr, nullptr, DirectSound::DSBLOCK_ENTIREBUFFER);
+-            if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.ClearBuf 1"_a);
+-                pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-            }
+-            if (WaveFormat.BitsPerSample == 8) {
+-                Windows::FillMemory(Data, Bytes, UnsignedPcmSilence);
+-            } else {
+-                pas::fill_memory(Data, static_cast<std::int32_t>(Bytes), static_cast<std::uint8_t>(0));
+-            }
+-            Status = DirectSound::IDirectSoundBuffer_Unlock(DirectBuffer, Data, Bytes, nullptr, 0u);
+-            if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.ClearBuf 2"_a);
+-                pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-            }
+-        }
++        
++        // The bounded stream ring is initialized with PCM silence. Prime it
++        // with decoder output before Play. No sound is active here.
+     }
+ 
+     // Format points to 20 bytes; data and format are copied, not retained.
+     void TSoundBuffer::Write(void* Data, std::uint32_t ByteCount, void* Format) {
+-        void* Dest{};
+-        std::uint32_t Bytes{};
+-        std::int32_t Status{};
+-        pas::critical_enter(GR_Main::SoundManager->Lock);
+-        {
+-            pas::ScopeExit cpp_cleanup = [&]() noexcept {
+-                pas::critical_leave(GR_Main::SoundManager->Lock);
+-            };
+-            if (static_cast<std::uint32_t>(BufferBytes) < ByteCount || static_cast<std::uint8_t>(SysUtils::CompareMem(&WaveFormat, Format, static_cast<std::int32_t>(sizeof(DirectSound::TSoundWaveFormat))) ^ 1) || Streaming) {
+-                Init(ByteCount, Format);
+-            }
+-            if (DirectBuffer == nullptr) {
+-                return;
+-            }
+-            Dest = nullptr;
+-            Bytes = 0u;
+-            Status = DirectSound::IDirectSoundBuffer_Lock(DirectBuffer, 0u, ByteCount, &Dest, &Bytes, nullptr, nullptr, DirectSound::DSBLOCK_ENTIREBUFFER);
+-            if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.Write 1"_a);
+-                pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-            }
+-            Windows::CopyMemory(Dest, Data, ByteCount);
+-            Status = DirectSound::IDirectSoundBuffer_Unlock(DirectBuffer, Dest, Bytes, nullptr, 0u);
+-            if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.Write 2"_a);
+-                pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-            }
+-        }
++        
++        if (ByteCount > static_cast<std::uint32_t>(INT32_MAX) ||
++            Data == nullptr || Format == nullptr)
++            pas::raise(pas::make_exception<pas::Exception>("Invalid PCM sample"_a));
++        Init(static_cast<std::int32_t>(ByteCount), Format);
++        if (!srhd_awa::platform::e2e4_game_audio::PrepareEffect(
++                this, Data, ByteCount, E2E4AudioFormat(&WaveFormat)))
++            pas::raise(pas::make_exception<pas::Exception>("SDL PCM preparation failed"_a));
+     }
+ 
+     // Chunk=-1 primes the buffer; other values refill from the current playback cursor. False indicates exhaustion or an unavailable buffer.
+     std::uint8_t TSoundBuffer::WriteStream(std::int32_t Chunk, VorbisFile::TOggWorker*& Decoder) {
+-        std::int32_t Offset{};
+-        void* Dest{};
+-        std::uint32_t LockedBytes{};
+-        std::int32_t Status{};
+-        std::int32_t ReadBytes{};
+-        std::int32_t WantedBytes{};
+-        void* Temp{};
+-        std::uint32_t PlayCursor{};
+-        std::uint32_t WriteCursor{};
+-        std::uint32_t PlayedChunkStart{};
+-        pas::critical_enter(GR_Main::SoundManager->Lock);
+-        std::uint8_t Result = false;
+-        {
+-            pas::ScopeExit cpp_cleanup = [&]() noexcept {
+-                pas::critical_leave(GR_Main::SoundManager->Lock);
+-            };
+-            if (!Streaming) {
+-                return Result;
+-            }
+-            if (DirectBuffer == nullptr) {
+-                return Result;
+-            }
+-            if (Chunk == SoundStreamPrimeAll) {
+-                Offset = 0;
+-                WantedBytes = BufferBytes * 3;
+-            } else {
+-                DirectSound::IDirectSoundBuffer_GetCurrentPosition(DirectBuffer, &PlayCursor, &WriteCursor);
+-                PlayedChunkStart = pas::idiv(PlayCursor, static_cast<std::uint32_t>(BufferBytes)) * static_cast<std::uint32_t>(BufferBytes);
+-                if (LastPlayCursor == PlayedChunkStart) {
+-                    Result = true;
+-                    return Result;
+-                }
+-                LastPlayCursor = PlayedChunkStart;
+-                if (static_cast<std::uint32_t>(WriteOffset) >= PlayedChunkStart) {
+-                    if (static_cast<std::uint32_t>(WriteOffset) >= WriteCursor) {
+-                        WantedBytes = BufferBytes * 3 - WriteOffset;
+-                        Offset = WriteOffset;
+-                        WriteOffset = 0;
+-                    } else {
+-                        Offset = pas::idiv(static_cast<std::uint32_t>(BufferBytes) + WriteCursor - 1, static_cast<std::uint32_t>(BufferBytes)) * static_cast<std::uint32_t>(BufferBytes);
+-                        if (BufferBytes * 3 <= Offset) {
+-                            Offset = 0;
+-                            WantedBytes = PlayedChunkStart;
+-                            WriteOffset = PlayedChunkStart;
+-                        } else {
+-                            WriteOffset = 0;
+-                            WantedBytes = BufferBytes * 3 - Offset;
+-                        }
+-                    }
+-                } else {
+-                    Offset = WriteOffset;
+-                    WantedBytes = PlayedChunkStart - static_cast<std::uint32_t>(Offset);
+-                    if (WantedBytes <= 0) {
+-                        Result = true;
+-                        return Result;
+-                    }
+-                    WriteOffset += WantedBytes;
+-                }
+-            }
+-            ReadBytes = WantedBytes;
+-            Temp = EC_Mem::AllocEC(ReadBytes);
+-            if (VorbisFile::ReadVorbisSamples(Decoder, Temp, ReadBytes) == 0) {
+-                ReadBytes = 0;
+-            }
+-            if (ReadBytes > 0) {
+-                Dest = nullptr;
+-                LockedBytes = 0u;
+-                Status = DirectSound::IDirectSoundBuffer_Lock(DirectBuffer, Offset, ReadBytes, &Dest, &LockedBytes, nullptr, nullptr, 0u);
+-                if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                    GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.WriteStream 1"_a);
+-                    pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-                }
+-                Windows::CopyMemory(Dest, Temp, ReadBytes);
+-                if (BufferBytes > ReadBytes) {
+-                    if (WaveFormat.BitsPerSample == 8) {
+-                        Windows::FillMemory(static_cast<std::uint8_t*>(Dest) + ReadBytes, BufferBytes - ReadBytes, UnsignedPcmSilence);
+-                    } else {
+-                        pas::fill_memory(static_cast<void*>(static_cast<std::uint8_t*>(Dest) + ReadBytes), BufferBytes - ReadBytes, static_cast<std::uint8_t>(0));
+-                    }
+-                }
+-                Status = DirectSound::IDirectSoundBuffer_Unlock(DirectBuffer, Dest, LockedBytes, nullptr, 0u);
+-                if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                    GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.WriteStream 2"_a);
+-                    pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-                }
+-            }
+-            EC_Mem::FreeEC(Temp);
+-        }
+-        return ReadBytes >= WantedBytes;
++        
++        if (!Streaming || BufferBytes <= 0 || Decoder == nullptr) return false;
++        // WaitForChunk returns 3 only for a poll timeout. No chunk has become
++        // writable, so keep the decoder position and the queued audio intact.
++        if (Chunk == 3) return true;
++        const auto deferred = srhd_awa::platform::e2e4_game_audio::RetryDeferredStreamChunk(this);
++        if (deferred == srhd_awa::platform::e2e4_game_audio::DeferredWriteResult::Unavailable)
++            return false;
++        if (deferred != srhd_awa::platform::e2e4_game_audio::DeferredWriteResult::None)
++            return true; // A pending PCM block must be written before decoding more.
++        std::vector<std::uint8_t> pcm(static_cast<std::size_t>(BufferBytes));
++        const int first = Chunk == SoundStreamPrimeAll ? 0 : (Chunk + 2) % 3;
++        const int count = Chunk == SoundStreamPrimeAll ? 3 : 1;
++        if (first < 0 || first > 2) return false;
++        for (int i = 0; i < count; ++i) {
++            std::int32_t bytes = BufferBytes;
++            VorbisFile::ReadVorbisSamples(Decoder, pcm.data(), bytes);
++            if (bytes < 0 || bytes > BufferBytes) {
++                GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({
++                    "[MUSIC] decode size invalid bytes=", SysUtils::IntToStr(bytes),
++                    " expected=", SysUtils::IntToStr(BufferBytes)}));
++                return false;
++            }
++            const auto target = static_cast<std::size_t>((first + i) % 3);
++            if (!srhd_awa::platform::e2e4_game_audio::WriteStreamChunk(
++                    this, target, pcm.data(), static_cast<std::size_t>(bytes))) {
++                if (!srhd_awa::platform::e2e4_game_audio::DeferStreamChunk(
++                        this, target, pcm.data(), static_cast<std::size_t>(bytes)))
++                    return false;
++                GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({
++                    "[MUSIC] stream write deferred chunk=", SysUtils::IntToStr(static_cast<std::int32_t>(target)),
++                    " bytes=", SysUtils::IntToStr(bytes)}));
++                // The decoder has advanced, but this PCM stays owned by the
++                // bridge until the chunk becomes writable on a later event.
++                return true;
++            }
++            if (bytes < BufferBytes) return false;
++        }
++        return true;
+     }
+ 
+     // Streaming buffers always loop.
+     void TSoundBuffer::Play(std::uint8_t Looping) {
+-        std::int32_t Status{};
+-        std::int32_t i{};
+-        pas::critical_enter(GR_Main::SoundManager->Lock);
+-        {
+-            pas::ScopeExit cpp_cleanup = [&]() noexcept {
+-                pas::critical_leave(GR_Main::SoundManager->Lock);
+-            };
+-            for (i = 0; i <= 2; ++i) {
+-                WindowsSdk::ResetEvent(ChunkEvents[i]);
+-            }
+-            WindowsSdk::ResetEvent(VolumeEvent);
+-            if (DirectBuffer == nullptr) {
+-                return;
+-            }
+-            if (!Streaming) {
+-                if (Looping) {
+-                    Status = DirectSound::IDirectSoundBuffer_Play(DirectBuffer, 0u, 0u, DirectSound::DSBPLAY_LOOPING);
+-                } else {
+-                    Status = DirectSound::IDirectSoundBuffer_Play(DirectBuffer, 0u, 0u, 0u);
+-                }
+-                if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                    GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.Play 1"_a);
+-                    pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-                }
+-            } else {
+-                Status = DirectSound::IDirectSoundBuffer_Play(DirectBuffer, 0u, 0u, DirectSound::DSBPLAY_LOOPING);
+-                if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                    GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.Play 2"_a);
+-                    pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-                }
+-            }
+-            Started = true;
+-        }
++        
++        WindowsSdk::ResetEvent(StopEvent);
++        if (!srhd_awa::platform::e2e4_game_audio::Play(
++                this, Looping || Streaming, Volume * VolumeScale))
++            pas::raise(pas::make_exception<pas::Exception>("SDL playback failed"_a));
++        Started = true;
+     }
+ 
+     std::int32_t TSoundBuffer::WaitForChunk() {
+-        std::uint32_t WaitResult{};
+-        std::int32_t Result = -1;
+-        if (!Streaming) {
+-            WindowsSdk::WaitForSingleObject(ChunkEvents[0], WindowsSdk::INFINITE);
+-            return 0;
+-        } else if (VolumeTimer == 0) {
+-            WaitResult = WindowsSdk::WaitForMultipleObjects(3 + 1, reinterpret_cast<WindowsSdk::PWOHandleArray>(&StopEvent), 0, SoundEventPollMs);
+-            if (WaitResult == WindowsSdk::WAIT_TIMEOUT) {
+-                return 0;
+-            }
+-            return WaitResult - WindowsSdk::WAIT_OBJECT_0 - 1;
+-        } else {
+-            while (true) {
+-                WaitResult = WindowsSdk::WaitForMultipleObjects(3 + 2, reinterpret_cast<WindowsSdk::PWOHandleArray>(&StopEvent), 0, SoundEventPollMs);
+-                if (WaitResult == WindowsSdk::WAIT_TIMEOUT) {
+-                    Result = 0;
+-                    break;
+-                }
+-                if (WaitResult == WindowsSdk::WAIT_OBJECT_0) {
+-                    Result = -1;
+-                    break;
+-                }
+-                if (WaitResult != WindowsSdk::WAIT_OBJECT_0 + 3 + 1) {
+-                    Result = WaitResult - WindowsSdk::WAIT_OBJECT_0 - 1;
+-                    break;
+-                }
+-                SetVolumeScale(static_cast<long double>(VolumeScale) + VolumeStep);
+-                if (VolumeScale == 0.0L) {
+-                    Result = -1;
+-                    break;
+-                }
+-            }
+-            return Result;
++        
++        if (!Streaming) return 0;
++        const auto started = MMSystem::timeGetTime();
++        static std::atomic<std::uint32_t> last_diagnostics{0};
++        while (true) {
++            if (WindowsSdk::WaitForSingleObject(StopEvent, 0) ==
++                WindowsSdk::WAIT_OBJECT_0) return -1;
++            if (VolumeTimer != 0 &&
++                MMSystem::timeGetTime() - LastPlayCursor >= VolumeTimer) {
++                LastPlayCursor = MMSystem::timeGetTime();
++                SetVolumeScale(VolumeScale + VolumeStep);
++                if (VolumeScale == 0.0f) return -1;
++            }
++            const int event = srhd_awa::platform::e2e4_game_audio::PollCompletion(this);
++            const auto now = MMSystem::timeGetTime();
++            auto previous = last_diagnostics.load(std::memory_order_relaxed);
++            if (now - previous >= 5000u && last_diagnostics.compare_exchange_strong(
++                    previous, now, std::memory_order_relaxed)) {
++                const auto stats = srhd_awa::platform::e2e4_game_audio::GetStreamStats(this);
++                if (stats.valid)
++                    GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({
++                        "[MUSIC] ring played_frames=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.played_frames)),
++                        " underrun_frames=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.underrun_frames)),
++                        " rejected_writes=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.rejected_writes)),
++                        " callback_count=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.callback_count)),
++                        " callback_max_us=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.callback_max_us)),
++                        " callback_gap_max_us=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.callback_gap_max_us)),
++                        " ready_chunks=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.ready_chunks)),
++                        pas::AnsiString(srhd_awa::platform::e2e_stage::UiProgressText().c_str())}));
++            }
++            if (event >= 0) return event;
++            // Zero is a real completion event (chunk 2 became writable).
++            // Three is outside the 0..2 event range and means poll timeout.
++            if (MMSystem::timeGetTime() - started >= SoundEventPollMs) return 3;
++            SysUtilsImports::Sleep(10u);
+         }
+     }
+ 
+     std::uint8_t TSoundBuffer::IsPlaying() {
+-        std::uint32_t Flags{};
+-        std::int32_t Status{};
+-        pas::critical_enter(GR_Main::SoundManager->Lock);
+-        std::uint8_t Result = false;
+-        {
+-            pas::ScopeExit cpp_cleanup = [&]() noexcept {
+-                pas::critical_leave(GR_Main::SoundManager->Lock);
+-            };
+-            if (DirectBuffer == nullptr) {
+-                return Result;
+-            }
+-            Status = DirectSound::IDirectSoundBuffer_GetStatus(DirectBuffer, Flags);
+-            if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.IsPlaying"_a);
+-                pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-            }
+-        }
+-        return (Flags & DirectSound::DSBSTATUS_PLAYING) == DirectSound::DSBSTATUS_PLAYING;
++        
++        return srhd_awa::platform::e2e4_game_audio::IsPlaying(this);
+     }
+ 
+     void TSoundBuffer::SignalStop() {
+@@ -606,34 +405,9 @@
+ 
+     // Stores the unclamped value and combines it with the buffer's secondary volume multiplier.
+     void TSoundBuffer::SetVolume(float Value) {
+-        std::int32_t Status{};
+-        float Minimum{};
+-        pas::critical_enter(GR_Main::SoundManager->Lock);
+-        {
+-            pas::ScopeExit cpp_cleanup = [&]() noexcept {
+-                pas::critical_leave(GR_Main::SoundManager->Lock);
+-            };
+-            Volume = Value;
+-            if (DirectBuffer == nullptr) {
+-                return;
+-            }
+-            Minimum = -3.0E+3f;
+-            if (Value == 0.0L) {
+-                Status = DirectSound::IDirectSoundBuffer_SetVolume(DirectBuffer, DirectSound::DSBVOLUME_MIN);
+-            } else {
+-                Status = DirectSound::IDirectSoundBuffer_SetVolume(DirectBuffer, System::Round((0.0L - Minimum) * (static_cast<long double>(Volume) * VolumeScale) + Minimum));
+-            }
+-            if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.SetVolume"_a);
+-                GR_Main::AppendLogLineThreadSafe(static_cast<pas::AnsiString>(pas::concat_wide({u"volume = ", EC_Str::FloatToWideString(Value), u"*", EC_Str::FloatToWideString(VolumeScale)})));
+-                if (Controller != nullptr) {
+-                    GR_Main::AppendLogLineThreadSafe(static_cast<pas::AnsiString>(pas::concat_wide({u"Path=", Controller->SoundPath})));
+-                } else {
+-                    GR_Main::AppendLogLineThreadSafe("control missing"_a);
+-                }
+-                pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-            }
+-        }
++        
++        Volume = Value;
++        srhd_awa::platform::e2e4_game_audio::SetGain(this, Volume * VolumeScale);
+     }
+ 
+     void TSoundBuffer::SetVolumeScale(float Value) {
+@@ -647,44 +421,20 @@
+     }
+ 
+     void TSoundBuffer::StartVolumeRamp(std::uint32_t Interval, float Step) {
+-        WindowsSdk::ResetEvent(VolumeEvent);
++        
++        VolumeTimer = std::max<std::uint32_t>(Interval, 1u);
+         VolumeStep = Step;
+-        if (VolumeTimer != 0) {
+-            MMSystem::timeKillEvent(VolumeTimer);
+-            VolumeTimer = 0u;
+-        }
+-        VolumeTimer = MMSystem::timeSetEvent(Interval, 0u, pas::callback_from_address<MMSystem::TFNTimeCallBack>(reinterpret_cast<void*>(static_cast<std::uintptr_t>(VolumeEvent))), 0u, MMSystem::TIME_PERIODIC | MMSystem::TIME_CALLBACK_EVENT_SET);
++        LastPlayCursor = MMSystem::timeGetTime();
+     }
+ 
+     // Clamps the DirectSound pan to -10000..10000.
+     void TSoundBuffer::SetPan(float Value) {
+-        std::int32_t Status{};
+-        std::int32_t Pan{};
+-        pas::critical_enter(GR_Main::SoundManager->Lock);
+-        {
+-            pas::ScopeExit cpp_cleanup = [&]() noexcept {
+-                pas::critical_leave(GR_Main::SoundManager->Lock);
+-            };
+-            if (DirectBuffer == nullptr) {
+-                return;
+-            }
+-            Pan = System::Round(1.0E+4L * Value);
+-            if (Pan < DirectSound::DSBPAN_LEFT) {
+-                Pan = DirectSound::DSBPAN_LEFT;
+-            } else if (Pan > DirectSound::DSBPAN_RIGHT) {
+-                Pan = DirectSound::DSBPAN_RIGHT;
+-            }
+-            Status = DirectSound::IDirectSoundBuffer_SetPan(DirectBuffer, Pan);
+-            if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                GR_Main::AppendLogLineThreadSafe("Error in TSoundBuffer.SetPan"_a);
+-                pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-            }
+-        }
++        
++        srhd_awa::platform::e2e4_game_audio::SetPan(this, Value);
+     }
+ 
+     void TSoundControl_Create(TSoundControl* Self) {
+-        std::int32_t Status{};
+-        DirectSound::TDSBufferDesc Desc{};
++        
+         EC_Struct::TObjectEx_Create(Self);
+         Self->Lock = pas::make_critical_section<pas::CriticalSection>();
+         Self->FirstBuffer = nullptr;
+@@ -692,73 +442,23 @@
+         Self->DirectSound = nullptr;
+         Self->PrimaryBuffer = nullptr;
+         if (GlobalsV::SoundEnabled || GlobalsV::MusicEnabled) {
+-            try {
+-                DirectSound::DirectSoundEnumerateA(DirectSound::TDSEnumCallback(EnumerateSoundDevice), nullptr);
+-                Status = DirectSound::DirectSoundCreate(nullptr, pas::out_interface(Self->DirectSound).address(), pas::interface_pointer(nullptr));
+-                if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                    GR_Main::SuppressExceptionLogCopy = true;
+-                    GR_Main::AppendLogLineThreadSafe("Error in TSoundControl.Create 1"_a);
+-                    pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-                }
+-                Status = DirectSound::IDirectSound_SetCooperativeLevel(Self->DirectSound, GR_Main::MainWindowHandle, DirectSound::DSSCL_PRIORITY);
+-                if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                    GR_Main::SuppressExceptionLogCopy = true;
+-                    GR_Main::AppendLogLineThreadSafe("Error in TSoundControl.Create 2"_a);
+-                    pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-                }
+-                pas::fill_memory(&Desc, static_cast<std::int32_t>(sizeof(DirectSound::TDSBufferDesc)), static_cast<std::uint8_t>(0));
+-                Desc.Size = static_cast<std::int32_t>(sizeof(DirectSound::TDSBufferDesc));
+-                Desc.Flags = DirectSound::DSBCAPS_PRIMARYBUFFER | DirectSound::DSBCAPS_LOCSOFTWARE;
+-                Status = ([&] {
+-                    DirectSound::IDirectSoundBuffer& primaryBuffer = pas::out_interface(Self->PrimaryBuffer);
+-                    const DirectSound::TDSBufferDesc& desc = Desc;
+-                    pas::ComView<DirectSound::IDirectSound_Tag> directSound = Self->DirectSound;
+-                    return DirectSound::IDirectSound_CreateSoundBuffer(directSound, desc, primaryBuffer, nullptr);
+-                }());
+-                if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                    GR_Main::AppendLogLineThreadSafe("Error in TSoundControl.Create 3"_a);
+-                    pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-                }
+-                pas::fill_memory(&Self->WaveFormat, static_cast<std::int32_t>(sizeof(DirectSound::TSoundWaveFormat)), static_cast<std::uint8_t>(0));
+-                Self->WaveFormat.FormatTag = 1;
+-                Self->WaveFormat.Channels = 2;
+-                Self->WaveFormat.SamplesPerSecond = 44100u;
+-                Self->WaveFormat.BitsPerSample = 16;
+-                Self->WaveFormat.BlockAlign = pas::shr(static_cast<std::int32_t>(Self->WaveFormat.BitsPerSample), 3) * Self->WaveFormat.Channels;
+-                Self->WaveFormat.AverageBytesPerSecond = Self->WaveFormat.SamplesPerSecond * Self->WaveFormat.BlockAlign;
+-                Status = DirectSound::IDirectSoundBuffer_SetFormat(Self->PrimaryBuffer, &Self->WaveFormat);
+-                if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                    GR_Main::AppendLogLineThreadSafe("Error in TSoundControl.Create 4"_a);
+-                    pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-                }
+-                Status = DirectSound::IDirectSoundBuffer_GetFormat(Self->PrimaryBuffer, &Self->WaveFormat, static_cast<std::int32_t>(sizeof(DirectSound::TSoundWaveFormat)), nullptr);
+-                if (Status != DirectSound::DS_OK && Status != DirectSound::DS_INCOMPLETE) {
+-                    GR_Main::AppendLogLineThreadSafe("Error in TSoundControl.Create 5"_a);
+-                    pas::raise(pas::make_exception<pas::Exception>(GR_Sound::SoundErrorText(Status)));
+-                }
+-                if (Self->WaveFormat.FormatTag != 1) {
+-                    GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({"Sound format changed to ", SysUtils::IntToStr(Self->WaveFormat.FormatTag)}));
+-                }
+-                GR_Main::AppendLogLineThreadSafe(static_cast<pas::AnsiString>(pas::concat_wide({u"Selected interface: ", EC_Str::IntToWideString(Self->WaveFormat.Channels), u" channels at ", EC_Str::IntToWideString(Self->WaveFormat.SamplesPerSecond), u" Hz, ", EC_Str::IntToWideString(Self->WaveFormat.BitsPerSample), u" bit "})));
+-                if (pas::shr(static_cast<std::int32_t>(Self->WaveFormat.BitsPerSample), 3) * Self->WaveFormat.Channels != Self->WaveFormat.BlockAlign) {
+-                    GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({"BlockAlign is ", SysUtils::IntToStr(Self->WaveFormat.BlockAlign)}));
+-                }
+-                if (Self->WaveFormat.SamplesPerSecond * Self->WaveFormat.BlockAlign != Self->WaveFormat.AverageBytesPerSecond) {
+-                    GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({"AvgBytesPerSec is ", SysUtils::Int64ToStr(Self->WaveFormat.AverageBytesPerSecond)}));
+-                }
+-                GR_Main::AppendLogLineThreadSafe("Initializing sound.... ok!"_a);
+-            } catch (...) {
+-                Self->PrimaryBuffer = nullptr;
+-                Self->DirectSound = nullptr;
++            std::string error;
++            if (!srhd_awa::platform::e2e4_game_audio::Open(&error)) {
+                 GlobalsV::SoundEnabled = false;
+                 GlobalsV::MusicEnabled = false;
+-                GR_Main::AppendLogLineThreadSafe("Initializing sound.... failed!"_a);
++                GR_Main::AppendLogLineThreadSafe(
++                    pas::concat_ansi({"[AUDIO] SDL device open failed: ",
++                                      pas::AnsiString(error.c_str())}));
++            } else {
++                GR_Main::AppendLogLineThreadSafe("[AUDIO] SDL device ready"_a);
+             }
+         }
+     }
+ 
+     void TSoundControl_Destroy(TSoundControl* Self) {
++        
+         Self->Clear();
++        srhd_awa::platform::e2e4_game_audio::Close();
+         Self->PrimaryBuffer = nullptr;
+         Self->DirectSound = nullptr;
+         pas::free(Self->Lock);
+--- a/VorbisFile.cpp
++++ b/VorbisFile.cpp
+@@ -1,3 +1,13 @@
++#include "e2e4_native_vorbis.hpp"
++#include "e2e_stage.hpp"
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <climits>
++#include <cstdio>
++#include <cstring>
++#include <stdexcept>
++#include "clock.hpp"
+ #include "layout/VorbisFile.hpp"
+ #include "types/DirectSound.hpp"
+ #include "types/EC_FileStream.hpp"
+@@ -11,6 +21,64 @@
+ #include "units/WindowsImports.hpp"
+ 
+ namespace VorbisFile {
++namespace {
++    using NativeDecoder = srhd_awa::platform::e2e4_native_vorbis::Decoder;
++    static_assert(sizeof(NativeDecoder*) <= sizeof(TOggWorker::VorbisState));
++
++    NativeDecoder* NativeVorbis(TOggWorker* worker) {
++        NativeDecoder* native = nullptr;
++        std::memcpy(&native, &worker->VorbisState[0], sizeof(native));
++        return native;
++    }
++
++    void StoreNativeVorbis(TOggWorker* worker, NativeDecoder* native) {
++        std::memcpy(&worker->VorbisState[0], &native, sizeof(native));
++    }
++
++    std::size_t ReadNativeVorbisSource(void* output, std::size_t size,
++                                      std::size_t count, void* source) {
++        if (!output || !source || size == 0 || count == 0 || size > INT32_MAX)
++            return 0;
++        const std::size_t elements = std::min(count,
++            static_cast<std::size_t>(INT32_MAX) / size);
++        const std::size_t wanted = elements * size;
++        std::size_t total = 0;
++        auto* stream = static_cast<EC_FileStream::TFileStreamEC*>(source);
++        while (total < wanted) {
++#if defined(__SWITCH__)
++            const auto e2e_source_begin = std::chrono::steady_clock::now();
++#endif
++            const auto bytes = stream->Read(static_cast<std::uint8_t*>(output) + total,
++                static_cast<std::int32_t>(wanted - total));
++#if defined(__SWITCH__)
++            const auto e2e_source_us = std::chrono::duration_cast<std::chrono::microseconds>(
++                std::chrono::steady_clock::now() - e2e_source_begin).count();
++            srhd_awa::platform::e2e_stage::audio_source.Add(e2e_source_us);
++            const auto e2e_source_ms = e2e_source_us / 1000;
++            static std::atomic<unsigned> e2e_slow_source_logs{0};
++            if (e2e_source_ms >= 100 && e2e_slow_source_logs.fetch_add(1) < 8) {
++                char detail[112]{};
++                std::snprintf(detail, sizeof(detail),
++                    "music source read slow ms=%lld wanted=%zu bytes=%d",
++                    static_cast<long long>(e2e_source_ms), wanted - total, bytes);
++                srhd_awa::platform::e2e_stage::Log(detail);
++            }
++#endif
++            if (bytes < 0) throw std::runtime_error("Vorbis source read failed");
++            if (bytes == 0) break;
++            total += static_cast<std::size_t>(bytes);
++        }
++        return total / size;
++    }
++}
++
++void CloseVorbisStream(TOggWorker* worker) {
++    if (!worker) return;
++    auto* native = NativeVorbis(worker);
++    StoreNativeVorbis(worker, nullptr);
++    srhd_awa::platform::e2e4_native_vorbis::Close(native);
++}
++
+     std::uint8_t VorbisLoaded = false;
+ 
+     VorbisFile::TVorbisFileStatus VorbisClear{};
+@@ -70,109 +138,98 @@
+     std::uint32_t VorbisLibrary{};
+ 
+     void LoadVorbisLibrary() {
+-        GR_Main::AppendLogTextThreadSafe("Loading libvorbisfile.dll...."_a);
+-        VorbisLibrary = WindowsImports::LoadLibrary(pas::literal_pointer("libvorbisfile.dll"));
+-        if (VorbisLibrary != 0) {
+-            GR_Main::AppendLogLineThreadSafe("ok!"_a);
+-            VorbisLoaded = true;
+-            VorbisClear = pas::callback_from_address<TVorbisFileStatus>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_clear")));
+-            VorbisFOpen = pas::callback_from_address<TVorbisFOpen>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_fopen")));
+-            VorbisOpenCallbacks = pas::callback_from_address<TVorbisOpenCallbacks>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_open_callbacks")));
+-            VorbisTestCallbacks = pas::callback_from_address<TVorbisOpenCallbacks>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_test_callbacks")));
+-            VorbisTestOpen = pas::callback_from_address<TVorbisFileStatus>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_test_open")));
+-            VorbisBitrate = pas::callback_from_address<TVorbisLinkStatus>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_bitrate")));
+-            VorbisBitrateInstant = pas::callback_from_address<TVorbisFileStatus>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_bitrate_instant")));
+-            VorbisStreams = pas::callback_from_address<TVorbisFileStatus>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_streams")));
+-            VorbisSeekable = pas::callback_from_address<TVorbisFileStatus>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_seekable")));
+-            VorbisSerialNumber = pas::callback_from_address<TVorbisLinkStatus>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_serialnumber")));
+-            VorbisRawTotal = pas::callback_from_address<TVorbisLinkCount>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_raw_total")));
+-            VorbisPcmTotal = pas::callback_from_address<TVorbisLinkCount>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_pcm_total")));
+-            VorbisTimeTotal = pas::callback_from_address<TVorbisLinkTime>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_time_total")));
+-            VorbisRawSeek = pas::callback_from_address<TVorbisSeekOffset>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_raw_seek")));
+-            VorbisPcmSeek = pas::callback_from_address<TVorbisSeekOffset>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_pcm_seek")));
+-            VorbisPcmSeekPage = pas::callback_from_address<TVorbisSeekOffset>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_pcm_seek_page")));
+-            VorbisTimeSeek = pas::callback_from_address<TVorbisSeekTime>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_time_seek")));
+-            VorbisTimeSeekPage = pas::callback_from_address<TVorbisSeekTime>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_time_seek_page")));
+-            VorbisRawTell = pas::callback_from_address<TVorbisTellOffset>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_raw_tell")));
+-            VorbisPcmTell = pas::callback_from_address<TVorbisTellOffset>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_pcm_tell")));
+-            VorbisTimeTell = pas::callback_from_address<TVorbisTellTime>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_time_tell")));
+-            VorbisInfo = pas::callback_from_address<TVorbisLinkInfo>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_info")));
+-            VorbisComment = pas::callback_from_address<TVorbisLinkInfo>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_comment")));
+-            VorbisReadFloat = pas::callback_from_address<TVorbisReadFloat>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_read_float")));
+-            VorbisRead = pas::callback_from_address<TVorbisRead>(WindowsImports::GetProcAddress(VorbisLibrary, pas::literal_pointer("ov_read")));
+-        } else {
+-            GR_Main::AppendLogTextThreadSafe("FAIL"_a);
+-            GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({" GetLastError=", SysUtils::Int64ToStr(WindowsImports::GetLastError())}));
+-            pas::raise(pas::make_exception<pas::Exception>(pas::concat_ansi({"Error load=libvorbisfile.dll ", SysUtilsImports::SysErrorMessage(WindowsImports::GetLastError())})));
+-        }
+-        VorbisCallbacks.Read = TVorbisReadCallback(ReadVorbisSource);
+-        VorbisCallbacks.Seek = nullptr;
+-        VorbisCallbacks.Tell = nullptr;
+-        VorbisCallbacks.Close = nullptr;
++        
++        VorbisLoaded = true;
++        GR_Main::AppendLogLineThreadSafe("[AUDIO] native libvorbisfile ready"_a);
+     }
+ 
+     // Returns bytes read, rather than fread's element count.
+     std::uint32_t ReadVorbisSource(void* Buffer, std::uint32_t Size, std::uint32_t Count, void* Source) {
+-        EC_FileStream::TFileStreamEC* Stream = static_cast<EC_FileStream::TFileStreamEC*>(Source);
+-        return Stream->Read(Buffer, Size * Count);
++        
++        if (Buffer == nullptr || Source == nullptr || Size == 0 || Count == 0 ||
++            Size > static_cast<std::uint32_t>(INT32_MAX)) return 0;
++        const auto elements = std::min<std::uint32_t>(
++            Count, static_cast<std::uint32_t>(INT32_MAX) / Size);
++        auto* stream = static_cast<EC_FileStream::TFileStreamEC*>(Source);
++        const auto bytes = stream->Read(Buffer, static_cast<std::int32_t>(elements * Size));
++        return bytes > 0 ? static_cast<std::uint32_t>(bytes) / Size : 0;
+     }
+ 
+     // Always advertises stereo 44100-Hz signed 16-bit PCM; raises if ov_open_callbacks fails.
+     std::int32_t PAS_STDCALL OpenVorbisStream(TOggWorker* Decoder, DirectSound::TSoundWaveFormat& Format, EC_FileStream::TFileStreamEC*& Stream) {
++        
++        if (Decoder == nullptr || Stream == nullptr) {
++            pas::raise(pas::make_exception<pas::Exception>("Vorbis stream missing"_a));
++        }
++        pas::critical_enter(pas::load_unaligned<pas::CriticalSection*>(Decoder->Lock));
++        pas::ScopeExit unlock = [&]() noexcept {
++            pas::critical_leave(pas::load_unaligned<pas::CriticalSection*>(Decoder->Lock));
++        };
++        CloseVorbisStream(Decoder);
++        const auto opened = srhd_awa::platform::e2e4_native_vorbis::Open(
++            Stream, &ReadNativeVorbisSource);
++        if (!opened) {
++            GR_Main::AppendLogLineThreadSafe("[AUDIO] Vorbis open failed"_a);
++            pas::raise(pas::make_exception<pas::Exception>("Error open audiofile."_a));
++        }
++        try {
++            StoreNativeVorbis(Decoder, opened.decoder);
++        } catch (...) {
++            srhd_awa::platform::e2e4_native_vorbis::Close(opened.decoder);
++            throw;
++        }
+         Format.FormatTag = MMSystemSdk::WAVE_FORMAT_PCM;
+-        Format.Channels = VorbisOutputChannels;
+-        Format.BitsPerSample = VorbisOutputSampleBytes * 8;
++        Format.Channels = static_cast<std::uint16_t>(opened.channels);
++        Format.BitsPerSample = 16;
+         Format.ExtraSize = 0;
+-        Format.SamplesPerSecond = VorbisOutputSampleRate;
+-        Format.BlockAlign = VorbisOutputBlockAlign;
+-        Format.AverageBytesPerSecond = VorbisOutputBytesPerSecond;
++        Format.SamplesPerSecond = opened.rate;
++        Format.BlockAlign = static_cast<std::uint16_t>(opened.channels * 2);
++        Format.AverageBytesPerSecond = opened.rate * Format.BlockAlign;
+         Decoder->Bitstream = 0;
++        GR_Main::AppendLogLineThreadSafe("[AUDIO] music status=decoding"_a);
++        return 1;
++    }
++
++    std::int32_t PAS_STDCALL ReadVorbisSamples(TOggWorker* Decoder, void* Buffer, std::int32_t& ByteCount) {
++        
++        const int requested = ByteCount;
++        ByteCount = 0;
++        if (Decoder == nullptr) return 0;
+         pas::critical_enter(pas::load_unaligned<pas::CriticalSection*>(Decoder->Lock));
+-        std::int32_t Result = VorbisFile::VorbisOpenCallbacks(Stream, &Decoder->VorbisState, nullptr, 0, VorbisCallbacks);
+-        pas::critical_leave(pas::load_unaligned<pas::CriticalSection*>(Decoder->Lock));
+-        if (Result != 0) {
+-            pas::raise(pas::make_exception<pas::Exception>("Error open audiofile."_a));
+-        }
+-        return 1;
+-    }
+-
+-    std::int32_t PAS_STDCALL ReadVorbisSamples(TOggWorker* Decoder, void* Buffer, std::int32_t& ByteCount) {
+-        std::int32_t Count{};
+-        pas::DynArray<std::uint8_t> Temp{};
+-        Temp.set_length(VorbisScratchBytes);
+-        std::int32_t Total = 0;
+-        std::int32_t Remaining = ByteCount;
+-        std::uint8_t Done = false;
+-        pas::critical_enter(pas::load_unaligned<pas::CriticalSection*>(Decoder->Lock));
+-        while (!Done) {
+-            Count = VorbisFile::VorbisRead(&Decoder->VorbisState, Temp.data(), Remaining, VorbisLittleEndian, VorbisOutputSampleBytes, VorbisSignedSamples, Decoder->Bitstream);
+-            if (Count == OV_EBADLINK) {
+-                break;
+-            }
+-            if (Count == OV_HOLE) {
+-                break;
+-            }
+-            if (Count == OV_EINVAL) {
+-                break;
+-            }
+-            if (Count == 0) {
+-                break;
+-            }
+-            Windows::CopyMemory(EC_Mem::AddPointerOffset(Buffer, Total), &Temp[0], Count);
+-            Total += Count;
+-            Remaining -= Count;
+-            if (Remaining == 0) {
+-                break;
+-            }
+-        }
+-        pas::critical_leave(pas::load_unaligned<pas::CriticalSection*>(Decoder->Lock));
+-        ByteCount = Total;
+-        return Total;
++        pas::ScopeExit unlock = [&]() noexcept {
++            pas::critical_leave(pas::load_unaligned<pas::CriticalSection*>(Decoder->Lock));
++        };
++#if defined(__SWITCH__)
++        const auto e2e_decode_begin = std::chrono::steady_clock::now();
++#endif
++        const auto read = srhd_awa::platform::e2e4_native_vorbis::Read(
++            NativeVorbis(Decoder), Buffer, requested);
++#if defined(__SWITCH__)
++        const auto e2e_decode_us = std::chrono::duration_cast<std::chrono::microseconds>(
++            std::chrono::steady_clock::now() - e2e_decode_begin).count();
++        srhd_awa::platform::e2e_stage::audio_decode.Add(e2e_decode_us);
++        const auto e2e_decode_ms = e2e_decode_us / 1000;
++        static std::atomic<unsigned> e2e_slow_decode_logs{0};
++        if (e2e_decode_ms >= 100 && e2e_slow_decode_logs.fetch_add(1) < 8) {
++            char detail[112]{};
++            std::snprintf(detail, sizeof(detail),
++                "music decode slow ms=%lld requested=%d bytes=%d",
++                static_cast<long long>(e2e_decode_ms), requested, read.bytes);
++            srhd_awa::platform::e2e_stage::Log(detail);
++        }
++#endif
++        if (read.error != 0) {
++            GR_Main::AppendLogLineThreadSafe("[MUSIC] Vorbis decode error"_a);
++        }
++        ByteCount = read.bytes;
++        return read.bytes;
+     }
+ 
+     void TOggWorker_Create(TOggWorker* Self, pas::CriticalSection*& SharedLock, std::uint8_t UseExternalLibrary) {
++        
+         pas::object_create(Self);
+         Self->Lock = &SharedLock;
++        StoreNativeVorbis(Self, nullptr);
+         if (!UseExternalLibrary) {
+             pas::critical_enter(pas::load_unaligned<pas::CriticalSection*>(Self->Lock));
+             if (!VorbisLoaded) {
+@@ -188,13 +245,11 @@
+ 
+     // Decrements the shared use count without unloading or clearing the decoder.
+     void TOggWorker_Destroy(TOggWorker* Self) {
+-        if (!Self->ExternalLibrary) {
+-            pas::critical_enter(pas::load_unaligned<pas::CriticalSection*>(Self->Lock));
+-            --VorbisUseCount;
+-            // The native routine still compares the count, but has no unload body.
+-            static_cast<void>(VorbisUseCount == 0);
+-            pas::critical_leave(pas::load_unaligned<pas::CriticalSection*>(Self->Lock));
+-        }
++        
++        pas::critical_enter(pas::load_unaligned<pas::CriticalSection*>(Self->Lock));
++        CloseVorbisStream(Self);
++        if (!Self->ExternalLibrary && VorbisUseCount > 0) --VorbisUseCount;
++        pas::critical_leave(pas::load_unaligned<pas::CriticalSection*>(Self->Lock));
+         pas::object_destroy(Self);
+     }
+ 

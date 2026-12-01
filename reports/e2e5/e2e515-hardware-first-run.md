@@ -3,7 +3,7 @@
 Принято последующее дополнение о performance diagnostics. Подготовлена
 самостоятельная диагностическая NRO; исходный комплект ниже остаётся
 неизменным. Для приоритетного CPU/GPU/RAM прогона использовать
-[новую инструкцию](../../docs/e2e515-performance-diagnostics.md) и
+[новую инструкцию](../../docs/archive/integration/e2e515-performance-diagnostics.md) и
 [комплект с хэшами](e2e515-performance-preparation.md).
 
 20.10.2026. Физическая Switch доступна. Приоритет изменён: текущая Release

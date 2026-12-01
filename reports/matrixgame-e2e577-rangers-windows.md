@@ -148,7 +148,7 @@ environment захватывается в памяти; полный environment
 этим этапом не измерен. Нельзя объявлять отсутствующий exception исправленным
 или считать сам build доказательством готовности всех map operations.
 
-Для пользователя сохранены [инструкция отдельной NRO](../docs/matrixgame-e2e575-hosted-diagnostic.md)
+Для пользователя сохранены [инструкция отдельной NRO](../docs/archive/integration/matrixgame-e2e575-hosted-diagnostic.md)
 и read-only ресурсный manifest E575. Её hardware execution, graphics/readback,
 слышимый audio output, HID/focus/F9/recovery выполняются вручную. Агент со Switch
 не взаимодействовал. No GPU emulation, full Init success или hardware PASS

@@ -10,7 +10,6 @@ import json
 from pathlib import Path
 import re
 
-from e2e_source_overrides import FUNCTIONS
 
 ROOT = Path(__file__).resolve().parents[1]
 CPP = ROOT / "upstream/cpp"
@@ -97,7 +96,7 @@ def args_from(content: str, open_paren: int) -> str:
     raise ValueError("unbalanced C++ call")
 
 
-def selected_sources(effective: bool, build_root: Path = BUILD) -> list[Path]:
+def selected_sources(effective: bool, build_root: Path = BUILD, product: bool = False) -> list[Path]:
     build_root = build_root.resolve()
     paths = sorted((*((CPP / "src").rglob("*.cpp")),
                     *((CPP / "src").rglob("*.hpp")),
@@ -109,11 +108,15 @@ def selected_sources(effective: bool, build_root: Path = BUILD) -> list[Path]:
     generated = build_root / "generated"
     generated_ui = build_root / "generated-ui"
     patched = build_root / "patched-upstream/src"
-    overlay = build_root / "runtime-overlay"
+    overlay = build_root / ("runtime-preparation/source" if product else "runtime-overlay")
     source_overlay = build_root / "source-overlay"
     map_file = build_root / "effective-source-map.json"
     source_map = json.loads(map_file.read_text(encoding="utf-8")) if map_file.is_file() else {}
+    if not product:
+        from e2e_source_overrides import FUNCTIONS
     for path in paths:
+        if product and path == CPP / "src/program.cpp":
+            continue
         replacement: Path | None = None
         mapped = source_map.get(path.relative_to(ROOT).as_posix())
         if mapped:
@@ -121,6 +124,8 @@ def selected_sources(effective: bool, build_root: Path = BUILD) -> list[Path]:
             if not replacement.is_file():
                 raise FileNotFoundError(f"effective source is missing: {replacement}")
         elif path.parent == CPP / "src" and path.suffix == ".cpp":
+            if product:
+                raise ValueError(f"source is missing from the product map: {path}")
             candidate = generated / path.name
             generated_names = {"Rangers.cpp", "Globals.cpp", "GI_MessageLoop.cpp", "GR_Main.cpp", "GR_GraphBuf.cpp",
                                "aSaveLoad.cpp", "aPlayer.cpp", "aScript.cpp", "aShip.cpp",
@@ -144,6 +149,9 @@ def selected_sources(effective: bool, build_root: Path = BUILD) -> list[Path]:
         selected.append(replacement or path)
     selected.extend(sorted((ROOT / "port/switch/platform").glob("*.cpp")))
     selected.extend(sorted((ROOT / "port/switch/platform").glob("*.hpp")))
+    if product:
+        selected.extend(sorted((ROOT / "port/switch/app").glob("*.cpp")))
+        selected.extend(sorted((ROOT / "port/switch/app").glob("*.hpp")))
     return selected
 
 
@@ -201,14 +209,14 @@ def scan_text(name: str, content: str, entries: dict,
 
 
 def scan(effective: bool, classification: dict | None = None,
-         build_root: Path = BUILD) -> dict:
+         build_root: Path = BUILD, product: bool = False) -> dict:
     classification = classification or {}
     entries: dict[tuple[str, str], set[str]] = defaultdict(set)
     literals: dict[str, set[str]] = defaultdict(set)
     dynamic: list[dict] = []
     direct: list[dict] = []
     unparsed: list[dict] = []
-    sources = selected_sources(effective, build_root)
+    sources = selected_sources(effective, build_root, product)
     for path in sources:
         content = path.read_text(encoding="utf-8")
         if effective:
@@ -244,7 +252,7 @@ def scan(effective: bool, classification: dict | None = None,
     counts.update(item["classification"] for item in direct)
     counts.update(item["classification"] for item in unparsed)
     return {
-        "source": "effective-e2e" if effective else "pinned-upstream",
+        "source": "switch-product" if product else "effective-e2e" if effective else "pinned-upstream",
         "upstream_pin": "57fa689c630193a66fdea6ca4c79a188814991cd",
         "source_file_count": len(sources),
         "imports": imports,
@@ -290,17 +298,20 @@ __declspec(dllimport) void *__stdcall HeapAlloc(void *, unsigned long, unsigned 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--effective", action="store_true")
+    parser.add_argument("--product", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--build-root", type=Path, default=BUILD)
     parser.add_argument("--manifest", type=Path)
     args = parser.parse_args()
+    if args.product and (not args.effective or not args.manifest):
+        parser.error("--product requires an explicit effective manifest")
     if args.self_test:
         self_test()
         print("win32 surface scanner self-test PASS")
         return 0
     classification = json.loads(CLASSIFICATIONS.read_text(encoding="utf-8")) if CLASSIFICATIONS.exists() else {}
-    result = scan(args.effective, classification, args.build_root)
+    result = scan(args.effective, classification, args.build_root, args.product)
     output = args.manifest or ROOT / ("win32-effective-import-manifest.json" if args.effective
                                      else "win32-import-manifest.json")
     rendered = json.dumps(result, indent=2, ensure_ascii=False) + "\n"

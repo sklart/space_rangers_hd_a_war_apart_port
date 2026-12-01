@@ -1,0 +1,3604 @@
+--- a/BaseDef.hpp
++++ b/BaseDef.hpp
+@@ -1,9 +1,12 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_44BE196F1592E011
++#define SRHD_MATRIXGAME_SOURCE_HEADER_44BE196F1592E011
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+ // Refer to the LICENSE file included
+ 
+ #pragma once
++#include <cstdint>
+ 
+ #ifdef BASE_DLL
+ #ifdef BASE_EXPORTS
+@@ -17,7 +20,7 @@
+ 
+ //////////////////////////
+ using wchar = wchar_t;
+-using dword = unsigned long;
++using dword = std::uint32_t;
+ //////////////////////////
+ 
+ #define IS_UNICODE() true
+@@ -91,7 +94,7 @@
+ typedef wchar_t wchar;
+ typedef unsigned char byte;
+ typedef unsigned short word;
+-typedef unsigned long dword;
++typedef std::uint32_t dword;
+ typedef unsigned long long int64;
+ typedef unsigned int uint;
+ 
+@@ -181,6 +184,7 @@
+ #define debugbreak __debugbreak
+ #else
+ static inline void debugbreak(void) {
+-    asm volatile("int $0x03");
++    __builtin_trap();
+ }
+-#endif // _MSC_VER
+\ No newline at end of file
++#endif // _MSC_VER
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_44BE196F1592E011
+--- a/CBitmap.cpp
++++ b/CBitmap.cpp
+@@ -9,7 +9,11 @@
+ #include "CFile.hpp"
+ #include "CHeap.hpp"
+ 
+-#include <ddraw.h>
++#include "bitmap_limits.hpp"
++#include <array>
++#include <vector>
++#include <utility>
++using namespace matrixgame::native;
+ 
+ #include <algorithm>
+ #include <cmath>
+@@ -60,6 +64,7 @@
+ 
+ void CBitmap::CreateRGB(int lenx, int leny)
+ {
++    BitmapPitch(lenx,leny,3);
+     Clear();
+     m_Size.x = lenx;
+     m_Size.y = leny;
+@@ -75,10 +80,15 @@
+ 
+ void CBitmap::CreateRGBA(int lenx, int leny, int pitch, void* data)
+ {
++    const int checked=BitmapPitch(lenx,leny,4,pitch);
++    if(data&&m_Data&&!m_DataExt) {
++        const auto a=reinterpret_cast<uintptr_t>(data),b=reinterpret_cast<uintptr_t>(m_Data);
++        if(a>=b&&a-b<std::size_t(m_Pitch)*m_Size.y)throw std::invalid_argument("bitmap borrows its released allocation");
++    }
+     Clear();
+     m_Size.x = lenx;
+     m_Size.y = leny;
+-    m_Pitch = std::max(pitch, lenx * 4);
++    m_Pitch = checked;
+     m_Format = BMF_FLAT;
+     m_BytePP = 4;
+     m_BitPP = 32;
+@@ -128,6 +138,7 @@
+ }
+ 
+ void CBitmap::CreatePalate(int lenx, int leny, int palcnt) {
++    BitmapPitch(lenx,leny,1);if(palcnt<1||palcnt>256)throw std::invalid_argument("bitmap palette");
+     Clear();
+ 
+     m_Size.x = lenx;
+@@ -144,6 +155,7 @@
+ }
+ 
+ void CBitmap::CreateGrayscale(int lenx, int leny) {
++    BitmapPitch(lenx,leny,1);
+     Clear();
+ 
+     m_Size.x = lenx;
+@@ -175,191 +187,32 @@
+ }
+ 
+ #pragma warning(disable : 4731)
+-void CBitmap::Make2xSmaller()
+-{
+-    DTRACE();
+-
+-    uint8_t *des = (uint8_t *)m_Data;
+-    uint8_t *sou = (uint8_t *)m_Data;
+-
+-    m_Size.x /= 2;
+-    m_Size.y /= 2;
+-
+-    if (m_BytePP == 1) {
+-        int y = m_Size.y;
+-        do {
+-            int x = m_Size.x;
+-            do {
+-                int c = *sou;
+-                c += *(sou + 1);
+-                c += *(sou + m_Pitch);
+-                c += *(sou + m_Pitch + 1);
+-                sou += 2;
+-                *des++ = (uint8_t)(c >> 2);
+-            }
+-            while (--x > 0);
+-            sou += m_Pitch;
+-        }
+-        while (--y > 0);
+-    }
+-    else if (m_BytePP == 2) {
+-        ERROR_E;
+-    }
+-    else if (m_BytePP == 3) {
+-        int y = m_Size.y;
+-        do {
+-            int x = m_Size.x;
+-            do {
+-                int b0 = *(sou + 0);
+-                int b1 = *(sou + 1);
+-                int b2 = *(sou + 2);
+-
+-                b0 += *(sou + 3);
+-                b1 += *(sou + 4);
+-                b2 += *(sou + 5);
+-
+-                b0 += *(sou + 0 + m_Pitch);
+-                b1 += *(sou + 1 + m_Pitch);
+-                b2 += *(sou + 2 + m_Pitch);
+-
+-                b0 += *(sou + 3 + m_Pitch);
+-                b1 += *(sou + 4 + m_Pitch);
+-                b2 += *(sou + 5 + m_Pitch);
+-
+-                *(des + 0) = (uint8_t)(b0 >> 2);
+-                *(des + 1) = (uint8_t)(b1 >> 2);
+-                *(des + 2) = (uint8_t)(b2 >> 2);
+-                sou += 6;
+-                des += 3;
+-            }
+-            while (--x > 0);
+-            sou += m_Pitch;
+-        }
+-        while (--y > 0);
+-    }
+-    else if (m_BytePP == 4)
+-    {
+-        for (int y = 0; y < m_Size.y; ++y)
+-        {
+-            for (int x = 0; x < m_Size.x; ++x)
+-            {
+-                uint8_t* pix1 = sou;
+-                uint8_t* pix2 = sou + 4;
+-                uint8_t* pix3 = sou + m_Pitch;
+-                uint8_t* pix4 = sou + m_Pitch + 4;
+-
+-                des[0] = (pix1[0] + pix2[0] + pix3[0] + pix4[0]) / 4;
+-                des[1] = (pix1[1] + pix2[1] + pix3[1] + pix4[1]) / 4;
+-                des[2] = (pix1[2] + pix2[2] + pix3[2] + pix4[2]) / 4;
+-                des[3] = (pix1[3] + pix2[3] + pix3[3] + pix4[3]) / 4;
+-
+-                sou += 8;
+-                des += 4;
+-            }
+-
+-            sou += m_Pitch;
+-        }
+-    }
+-
+-    m_Pitch /= 2;
+-    m_Data = HReAlloc(m_Data, m_Pitch * m_Size.y, nullptr);
+-}
+-
+-void CBitmap::Make2xSmaller(const Base::CPoint &lu, const Base::CPoint &size, CBitmap &des_bitmap) const {
+-    DTRACE();
+-
+-    if (m_BytePP == 2)
+-        ERROR_E;
+-
+-    int newx = size.x / 2;
+-    int newy = size.y / 2;
+-
+-    if (des_bitmap.SizeX() != newx || des_bitmap.SizeY() != newy || des_bitmap.m_BytePP != m_BytePP) {
+-        if (m_BytePP == 1)
+-            des_bitmap.CreateGrayscale(newx, newy);
+-        else if (m_BytePP == 3)
+-            des_bitmap.CreateRGB(newx, newy);
+-        else if (m_BytePP == 4)
+-            des_bitmap.CreateRGBA(newx, newy);
+-    }
+-
+-    uint8_t *des = (uint8_t *)des_bitmap.m_Data;
+-    uint8_t *sou = (uint8_t *)m_Data + lu.x * m_BytePP + m_Pitch * lu.y;
+-
+-    int desnl = des_bitmap.m_Pitch - newx * m_BytePP;
+-    int sounl = m_Pitch - size.x * m_BytePP;
+-
+-    if (m_BytePP == 1) {
+-        for (int y = lu.y; y < (lu.y + size.y); y += 2) {
+-            for (int x = lu.x; x < (lu.x + size.x); x += 2, ++des) {
+-                int b0 = *(sou + x + 0);
+-
+-                b0 += *(sou + x + 1);
+-
+-                b0 += *(sou + x + 0 + m_Pitch);
+-
+-                b0 += *(sou + x + 1 + m_Pitch);
+-
+-                *(des + 0) = (uint8_t)(b0 / 4);
+-            }
+-
+-            sou += m_Pitch * 2;
+-        }
+-    }
+-    else if (m_BytePP == 3) {
+-        for (int y = 0; y < newy; y++, sou += m_Pitch + sounl, des += desnl) {
+-            for (int x = 0; x < newx; x++, des += 3, sou += 3 + 3) {
+-                int b0 = *(sou + 0);
+-                int b1 = *(sou + 1);
+-                int b2 = *(sou + 2);
+-
+-                b0 += *(sou + 3);
+-                b1 += *(sou + 4);
+-                b2 += *(sou + 5);
+-
+-                b0 += *(sou + 0 + m_Pitch);
+-                b1 += *(sou + 1 + m_Pitch);
+-                b2 += *(sou + 2 + m_Pitch);
+-
+-                b0 += *(sou + 3 + m_Pitch);
+-                b1 += *(sou + 4 + m_Pitch);
+-                b2 += *(sou + 5 + m_Pitch);
+-
+-                *(des + 0) = (uint8_t)(b0 >> 2);
+-                *(des + 1) = (uint8_t)(b1 >> 2);
+-                *(des + 2) = (uint8_t)(b2 >> 2);
+-            }
+-        }
+-    }
+-    else if (m_BytePP == 4)
+-    {
+-        for (int y = 0; y < newy; ++y)
+-        {
+-            for (int x = 0; x < newx; ++x)
+-            {
+-                uint8_t* pix1 = sou;
+-                uint8_t* pix2 = sou + 4;
+-                uint8_t* pix3 = sou + m_Pitch;
+-                uint8_t* pix4 = sou + m_Pitch + 4;
+-
+-                des[0] = (pix1[0] + pix2[0] + pix3[0] + pix4[0]) / 4;
+-                des[1] = (pix1[1] + pix2[1] + pix3[1] + pix4[1]) / 4;
+-                des[2] = (pix1[2] + pix2[2] + pix3[2] + pix4[2]) / 4;
+-                des[3] = (pix1[3] + pix2[3] + pix3[3] + pix4[3]) / 4;
+-
+-                sou += 8;
+-                des += 4;
+-            }
+-
+-            sou += m_Pitch + sounl;
+-            des += desnl;
+-        }
+-    }
++void CBitmap::Make2xSmaller() {
++    CBitmap result;Make2xSmaller(CPoint(0,0),m_Size,result);Swap(result);
++}
++
++void CBitmap::Make2xSmaller(const Base::CPoint &lu,const Base::CPoint &size,CBitmap& destination) const {
++    if(!m_Data||size.x<=0||size.y<=0||!BitmapRect(lu.x,lu.y,size.x,size.y,m_Size.x,m_Size.y)||
++       (m_BytePP!=1&&m_BytePP!=3&&m_BytePP!=4))throw std::invalid_argument("bitmap downsample region");
++    const int w=std::max(1,size.x/2),h=std::max(1,size.y/2);CBitmap result;
++    if(m_Format==BMF_PALATE){result.CreatePalate(w,h,m_AddDataVal[0]);std::memcpy(result.m_AddData[0],m_AddData[0],m_AddDataVal[0]*4);}
++    else if(m_BytePP==1)result.CreateGrayscale(w,h);
++    else if(m_BytePP==3)result.CreateRGB(w,h);else result.CreateRGBA(w,h);
++    for(int y=0;y<h;++y)for(int x=0;x<w;++x)for(int c=0;c<m_BytePP;++c) {
++        const auto x0=lu.x+x*2,x1=std::min(x0+1,lu.x+size.x-1),y0=lu.y+y*2,y1=std::min(y0+1,lu.y+size.y-1);
++        const unsigned sum=Data()[y0*m_Pitch+x0*m_BytePP+c]+Data()[y0*m_Pitch+x1*m_BytePP+c]+
++            Data()[y1*m_Pitch+x0*m_BytePP+c]+Data()[y1*m_Pitch+x1*m_BytePP+c];
++        result.Data()[y*result.m_Pitch+x*m_BytePP+c]=uint8_t(sum/4);
++    }
++    destination.Swap(result);
+ }
+ #pragma warning(default : 4731)
+ 
+ void CBitmap::Tile(const Base::CPoint &pdes, const Base::CPoint &desize, const CBitmap &bmsou,
+                    const Base::CPoint &spsou, const Base::CPoint &szsou) {
++    if(desize.x<=0||desize.y<=0||szsou.x<=0||szsou.y<=0||szsou.x>desize.x||szsou.y>desize.y||
++       !BitmapRect(pdes.x,pdes.y,desize.x,desize.y,m_Size.x,m_Size.y)||
++       !BitmapRect(spsou.x,spsou.y,szsou.x,szsou.y,bmsou.m_Size.x,bmsou.m_Size.y))return;
+     Copy(pdes, szsou, bmsou, spsou);
+ 
+     // filling by x
+@@ -381,54 +234,24 @@
+     }
+ }
+ 
+-void CBitmap::Copy(const Base::CPoint &pdes, const Base::CPoint &size, const CBitmap &bmsou,
+-                   const Base::CPoint &spsou) {
+-    if (spsou.x < 0 || spsou.y < 0)
+-        return;
+-    if ((spsou.x + size.x) > bmsou.m_Size.x || (spsou.y + size.y) > bmsou.m_Size.y)
+-        return;
+-
+-    if (pdes.x < 0 || pdes.y < 0)
+-        return;
+-    if ((pdes.x + size.x) > m_Size.x || (pdes.y + size.y) > m_Size.y)
+-        return;
+-
+-    uint8_t *des = (uint8_t *)m_Data + m_BytePP * pdes.x + m_Pitch * pdes.y;
+-    uint8_t *sou = (uint8_t *)bmsou.m_Data + bmsou.m_BytePP * spsou.x + bmsou.m_Pitch * spsou.y;
+-
+-    if (bmsou.m_Format != m_Format)
+-        return;
+-    // if(bmsou.m_BytePP!=m_BytePP) return;
+-    // if(bmsou.m_BitPP!=m_BitPP) return;
+-
+-    if (bmsou.m_BytePP == m_BytePP) {
+-        int len = size.x * m_BytePP;
+-        for (int y = 0; y < size.y; y++, des += m_Pitch, sou += bmsou.m_Pitch) {
+-            memcpy(des, sou, len);
+-        }
+-    }
+-    else
+-    // fix this brunch for non 3 or 4 bytePP images
+-    {
+-        uint32_t alpha = bmsou.m_BytePP == 3 ? 0xFF000000 : 0;
+-        for (int y = 0; y < size.y; y++, des += m_Pitch, sou += bmsou.m_Pitch) {
+-            uint8_t *des1 = des;
+-            uint8_t *sou1 = sou;
+-            for (int i = 0; i < (size.x - 1); ++i, sou1 += bmsou.m_BytePP, des1 += m_BytePP) {
+-                uint32_t color = *((uint32_t *)sou1) | alpha;
+-                *((uint32_t *)des1) = color;
+-            }
+-            int c = std::min(bmsou.m_BytePP, m_BytePP);
+-            while (c--) {
+-                *des1++ = *sou1++;
+-            }
+-            if (alpha)
+-                *des1 = 0xFF;
+-        }
++void CBitmap::Copy(const Base::CPoint &pdes,const Base::CPoint &size,const CBitmap& source,const Base::CPoint &sp) {
++    if(!m_Data||!source.m_Data||size.x<=0||size.y<=0||m_Format!=source.m_Format||
++       !BitmapRect(pdes.x,pdes.y,size.x,size.y,m_Size.x,m_Size.y)||!BitmapRect(sp.x,sp.y,size.x,size.y,source.m_Size.x,source.m_Size.y))return;
++    if(m_BytePP!=source.m_BytePP&&!((m_BytePP==3||m_BytePP==4)&&(source.m_BytePP==3||source.m_BytePP==4)))throw std::invalid_argument("bitmap copy conversion");
++    const auto db=reinterpret_cast<uintptr_t>(m_Data),sb=reinterpret_cast<uintptr_t>(source.m_Data);
++    const bool overlap=db<=sb?sb-db<std::size_t(m_Pitch)*m_Size.y:db-sb<std::size_t(source.m_Pitch)*source.m_Size.y;
++    const auto row=std::size_t(size.x)*source.m_BytePP;std::vector<uint8_t> snapshot;
++    if(overlap){snapshot.resize(row*size.y);for(int y=0;y<size.y;++y)std::memcpy(snapshot.data()+row*y,source.Data()+std::size_t(sp.y+y)*source.m_Pitch+sp.x*source.m_BytePP,row);}
++    for(int y=0;y<size.y;++y) {
++        const auto* s=overlap?snapshot.data()+row*y:source.Data()+std::size_t(sp.y+y)*source.m_Pitch+sp.x*source.m_BytePP;
++        auto* d=Data()+std::size_t(pdes.y+y)*m_Pitch+pdes.x*m_BytePP;
++        if(m_BytePP==source.m_BytePP)std::memcpy(d,s,row);
++        else for(int x=0;x<size.x;++x){std::memcpy(d+x*m_BytePP,s+x*source.m_BytePP,3);if(m_BytePP==4)d[x*4+3]=255;}
+     }
+ }
+ 
+ void CBitmap::Fill(const Base::CPoint &pdes, const Base::CPoint &size, uint32_t color) {
++    if(!m_Data||size.x<=0||size.y<=0||!BitmapRect(pdes.x,pdes.y,size.x,size.y,m_Size.x,m_Size.y))return;
+     if (pdes.x < 0 || pdes.y < 0)
+         return;
+     if ((pdes.x + size.x) > m_Size.x || (pdes.y + size.y) > m_Size.y)
+@@ -448,14 +271,14 @@
+     else if (m_BytePP == 2) {
+         for (int y = 0; y < size.y; y++, des += desnl) {
+             for (int x = 0; x < size.x; x++, des += desnp) {
+-                *(uint16_t *)des = (uint16_t)color;
++                BitmapWrite<uint16_t>(des,(uint16_t)color);
+             }
+         }
+     }
+     else if (m_BytePP == 3) {
+         for (int y = 0; y < size.y; y++, des += desnl) {
+             for (int x = 0; x < size.x; x++, des += desnp) {
+-                *(uint16_t *)des = (uint16_t)color;
++                BitmapWrite<uint16_t>(des,(uint16_t)color);
+                 *(uint8_t *)(des + 2) = (uint8_t)(color >> 16);
+             }
+         }
+@@ -463,7 +286,7 @@
+     else if (m_BytePP == 4) {
+         for (int y = 0; y < size.y; y++, des += desnl) {
+             for (int x = 0; x < size.x; x++, des += desnp) {
+-                *(uint32_t *)des = color;
++                BitmapWrite<uint32_t>(des,color);
+             }
+         }
+     }
+@@ -472,6 +295,7 @@
+ void CBitmap::MergeByMask(const Base::CPoint &pdes, const Base::CPoint &size, const CBitmap &bm1,
+                           const Base::CPoint &sp1, const CBitmap &bm2, const Base::CPoint &sp2, const CBitmap &mask,
+                           const Base::CPoint &spm) {
++    if(!m_Data||!bm1.m_Data||!bm2.m_Data||!mask.m_Data||size.x<=0||size.y<=0||!BitmapRect(pdes.x,pdes.y,size.x,size.y,m_Size.x,m_Size.y)||!BitmapRect(sp1.x,sp1.y,size.x,size.y,bm1.m_Size.x,bm1.m_Size.y)||!BitmapRect(sp2.x,sp2.y,size.x,size.y,bm2.m_Size.x,bm2.m_Size.y)||!BitmapRect(spm.x,spm.y,size.x,size.y,mask.m_Size.x,mask.m_Size.y))return;
+     if (sp1.x < 0 || sp1.y < 0)
+         return;
+     if ((sp1.x + size.x) > bm1.m_Size.x || (sp1.y + size.y) > bm1.m_Size.y)
+@@ -535,6 +359,7 @@
+ }
+ 
+ void CBitmap::SwapByte(const Base::CPoint &pos, const Base::CPoint &size, int n1, int n2) {
++    if(!m_Data||size.x<=0||size.y<=0||!BitmapRect(pos.x,pos.y,size.x,size.y,m_Size.x,m_Size.y))return;
+     if (n1 == n2)
+         return;
+     if (n1 < 0 || n1 >= m_BytePP)
+@@ -561,6 +386,7 @@
+ 
+ void CBitmap::MergeWithAlpha(const Base::CPoint &pdes, const Base::CPoint &size, const CBitmap &bmsou,
+                              const Base::CPoint &spsou) {
++    if(!m_Data||!bmsou.m_Data||size.x<=0||size.y<=0||!BitmapRect(pdes.x,pdes.y,size.x,size.y,m_Size.x,m_Size.y)||!BitmapRect(spsou.x,spsou.y,size.x,size.y,bmsou.m_Size.x,bmsou.m_Size.y))return;
+     if (spsou.x < 0 || spsou.y < 0)
+         return;
+     if ((spsou.x + size.x) > bmsou.m_Size.x || (spsou.y + size.y) > bmsou.m_Size.y)
+@@ -594,8 +420,8 @@
+     if (m_BytePP == 3) {
+         for (int y = 0; y < size.y; y++, des += desnl, sou += sounl) {
+             for (int x = 0; x < size.x; x++, des += desnp, sou += sounp) {
+-                uint32_t color = *(uint32_t *)sou;
+-                uint32_t ocolor = uint32_t(*(uint16_t *)des) | (uint32_t(*((uint8_t *)des + 2)) << 16);
++                uint32_t color = BitmapRead<uint32_t>(sou);
++                uint32_t ocolor = uint32_t(BitmapRead<uint16_t>(des)) | (uint32_t(*((uint8_t *)des + 2)) << 16);
+ 
+                 uint8_t alpha = uint8_t(color >> 24);
+                 uint8_t R = uint8_t((color >> 16) & 0xFF);
+@@ -632,8 +458,8 @@
+     else {
+         for (int y = 0; y < size.y; y++, des += desnl, sou += sounl) {
+             for (int x = 0; x < size.x; x++, des += desnp, sou += sounp) {
+-                uint32_t color = *(uint32_t *)sou;
+-                uint32_t ocolor = *(uint32_t *)des;
++                uint32_t color = BitmapRead<uint32_t>(sou);
++                uint32_t ocolor = BitmapRead<uint32_t>(des);
+                 uint8_t alpha = uint8_t(color >> 24);
+                 uint8_t R = uint8_t((color >> 16) & 0xFF);
+                 uint8_t G = uint8_t((color >> 8) & 0xFF);
+@@ -676,7 +502,7 @@
+                     *(des + 2) = uint8_t(ocolor >> 16);
+                 }
+                 else {
+-                    *(uint32_t *)des = ocolor;
++                    BitmapWrite<uint32_t>(des,ocolor);
+                 }
+             }
+         }
+@@ -685,6 +511,7 @@
+ 
+ void CBitmap::FlipY()
+ {
++    if(!m_Data||m_Size.y<2)return;
+     auto data = (uint8_t*)m_Data;
+ 
+     size_t y_first = 0;
+@@ -701,6 +528,7 @@
+ 
+ void CBitmap::Create16(int lenx, int leny)
+ {
++    BitmapPitch(lenx,leny,2);
+     Clear();
+     m_Size.x = lenx;
+     m_Size.y = leny;
+@@ -714,101 +542,7 @@
+     AllocData();
+ }
+ 
+-void CBitmap::SaveInBMP(Base::CBuf &buf) const {
+-    BITMAPFILEHEADER bmFileHeader;
+-    BITMAPINFOHEADER bmInfoHeader;
+-
+-    if (m_Format != BMF_FLAT && m_Format != BMF_PALATE)
+-        return;
+-    if (m_Format == BMF_PALATE && m_BytePP != 1)
+-        return;
+-    if (m_BytePP != 1 && m_BytePP != 3 && m_BytePP != 4)
+-        return;
+-    if ((m_BitPP >> 3) != m_BytePP)
+-        return;
+-
+-    int lPitch = ((m_BytePP * m_Size.x - 1) / 4 + 1) * 4;
+-
+-    bmFileHeader.bfType = 0x4D42;
+-    bmFileHeader.bfSize = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) + lPitch * m_Size.y;
+-    if (m_Format == BMF_PALATE)
+-        bmFileHeader.bfSize += m_AddDataVal[0] * 4;
+-    bmFileHeader.bfOffBits = bmFileHeader.bfSize - lPitch * m_Size.y;
+-    buf.Add(&bmFileHeader, sizeof(BITMAPFILEHEADER));
+-
+-    memset(&bmInfoHeader, 0, sizeof(BITMAPINFOHEADER));
+-    bmInfoHeader.biSize = sizeof(BITMAPINFOHEADER);
+-    bmInfoHeader.biWidth = m_Size.x;
+-    bmInfoHeader.biHeight = m_Size.y;
+-    bmInfoHeader.biPlanes = 1;
+-    bmInfoHeader.biBitCount = (uint16_t)m_BitPP;
+-    bmInfoHeader.biCompression = 0;
+-    bmInfoHeader.biSizeImage = lPitch * m_Size.y;
+-    buf.Add(&bmInfoHeader, sizeof(BITMAPINFOHEADER));
+-
+-    if (m_Format == BMF_PALATE) {
+-        buf.Add(m_AddData[0], m_AddDataVal[0] * 4);
+-    }
+-
+-    uint8_t *sou = (uint8_t *)m_Data + (m_Size.y - 1) * m_Pitch;
+-
+-    // if((m_BytePP==3 || m_BytePP==4) && m_MColor[0]==0x0ff && m_MColor[1]==0x0ff00 && m_MColor[2]==0x0ff0000)
+-    // SwapByte(CPoint(0,0),m_Size,0,2);
+-
+-    int len = m_BytePP * m_Size.x;
+-    if (m_MColor[0] == 0x0ff && m_MColor[1] == 0x0ff00 && m_MColor[2] == 0x0ff0000) {
+-        if (m_BytePP == 3) {
+-            for (int y = 0; y < m_Size.y; y++, sou -= m_Pitch) {
+-                uint8_t *sb = (uint8_t *)sou;
+-                buf.Expand(len);
+-                uint8_t *db = ((uint8_t *)buf.Get()) + buf.Pointer();
+-                buf.Pointer(buf.Pointer() + len);
+-                uint8_t *de = db + len;
+-
+-                for (; db < de; db += 3, sb += 3) {
+-                    *(db + 2) = *(sb + 0);
+-                    *(db + 1) = *(sb + 1);
+-                    *(db + 0) = *(sb + 2);
+-                }
+-
+-                if (len < lPitch)
+-                    buf.ByteLoop(0, lPitch - len);
+-            }
+-        }
+-        else if (m_BytePP == 4) {
+-            for (int y = 0; y < m_Size.y; y++, sou -= m_Pitch) {
+-                uint8_t *sb = (uint8_t *)sou;
+-                buf.Expand(len);
+-                uint8_t *db = ((uint8_t *)buf.Get()) + buf.Pointer();
+-                buf.Pointer(buf.Pointer() + len);
+-                uint8_t *de = db + len;
+-
+-                for (; db < de; db += 4, sb += 4) {
+-                    *(db + 2) = *(sb + 0);
+-                    *(db + 1) = *(sb + 1);
+-                    *(db + 0) = *(sb + 2);
+-                    *(db + 3) = *(sb + 3);
+-                }
+-
+-                if (len < lPitch)
+-                    buf.ByteLoop(0, lPitch - len);
+-            }
+-        }
+-        else
+-            goto oformat;
+-    }
+-    else {
+-    oformat:
+-        for (int y = 0; y < m_Size.y; y++, sou -= m_Pitch) {
+-            buf.Add(sou, len);
+-            if (len < lPitch)
+-                buf.ByteLoop(0, lPitch - len);
+-        }
+-    }
+-
+-    // if((m_BytePP==3 || m_BytePP==4) && m_MColor[0]==0x0ff && m_MColor[1]==0x0ff00 && m_MColor[2]==0x0ff0000)
+-    // SwapByte(CPoint(0,0),m_Size,0,2);
+-}
++
+ 
+ void CBitmap::SaveInBMP(const std::wstring_view filename) const {
+     CBuf buf;
+@@ -816,130 +550,14 @@
+     buf.SaveInFile(std::wstring{filename});
+ }
+ 
+-void CBitmap::SaveInDDSUncompressed(Base::CBuf &buf) const
+-{
+-    if (m_BytePP != 3 && m_BytePP != 4)
+-    {
+-        ERROR_S(L"Unsupported format to convert");
+-    }
+-
+-    int sz = m_Size.x * m_Size.y * m_BytePP;
+-
+-    buf.Clear();
+-    buf.Expand(sz + sizeof(DDSURFACEDESC2) + sizeof(uint32_t));
+-
+-    uint32_t *dds = (uint32_t *)buf.Get();
+-    *dds = 0x20534444;  // "DDS "
+-
+-    DDSURFACEDESC2 *ddsp = (DDSURFACEDESC2 *)(dds + 1);
+-    memset(ddsp, 0, sizeof(DDSURFACEDESC2));
+-
+-    ddsp->dwSize = sizeof(DDSURFACEDESC2);
+-    ddsp->dwWidth = m_Size.x;
+-    ddsp->dwHeight = m_Size.y;
+-    ddsp->dwFlags = DDSD_PIXELFORMAT | DDSD_WIDTH | DDSD_HEIGHT | DDSD_CAPS | DDSD_LINEARSIZE;
+-
+-    ddsp->dwLinearSize = sz;
+-    ddsp->ddpfPixelFormat.dwSize = sizeof(DDPIXELFORMAT);
+-    ddsp->ddpfPixelFormat.dwFlags = DDPF_RGB | ((m_BytePP == 4) ? DDPF_ALPHAPIXELS : 0);
+-    ddsp->ddpfPixelFormat.dwRGBBitCount = m_BitPP;
+-    ddsp->ddpfPixelFormat.dwRBitMask = 0x00FF0000;
+-    ddsp->ddpfPixelFormat.dwGBitMask = 0x0000FF00;
+-    ddsp->ddpfPixelFormat.dwBBitMask = 0x000000FF;
+-    if (m_BytePP == 4)
+-        ddsp->ddpfPixelFormat.dwRGBAlphaBitMask = 0xFF000000;
+-
+-    ddsp->ddsCaps.dwCaps = DDSCAPS_TEXTURE;
+-
+-    int cnt = m_Size.x * m_Size.y;
+-    uint8_t *des = (uint8_t *)(ddsp + 1);
+-    uint8_t *sou = (uint8_t *)m_Data;
+-    if (m_BytePP == 3)
+-    {
+-        while (cnt-- > 0)
+-        {
+-            *(des + 0) = *(sou + 2);
+-            *(des + 1) = *(sou + 1);
+-            *(des + 2) = *(sou + 0);
+-            sou += 3;
+-            des += 3;
+-        }
+-    }
+-    else
+-    {
+-        while (cnt-- > 0)
+-        {
+-            *(des + 0) = *(sou + 2);
+-            *(des + 1) = *(sou + 1);
+-            *(des + 2) = *(sou + 0);
+-            *(des + 3) = *(sou + 3);
+-            sou += 4;
+-            des += 4;
+-        }
+-    }
+-}
+-
+-bool CBitmap::LoadFromPNG(void *buf, int buflen) {
+-    Clear();
+-
+-    uint32_t lenx, leny, countcolor, format;
+-
+-    uint32_t id = FilePNG::ReadStart_Buf(buf, buflen, &lenx, &leny, &countcolor, &format);
+-    if (id == 0)
+-        return false;
+-
+-    if (format == 1) {
+-        CreateGrayscale(lenx, leny);
+-    }
+-    else if (format == 2) {
+-        CreateRGB(lenx, leny);
+-    }
+-    else if (format == 3) {
+-        CreateRGBA(lenx, leny);
+-    }
+-    else if (format == 4) {
+-        CreatePalate(lenx, leny, countcolor);
+-    }
+-    else
+-        ERROR_E;
+-
+-    if (!FilePNG::Read(id, m_Data, m_Pitch, (uint32_t*)m_AddData[0])) {
+-        Clear();
+-        return false;
+-    }
+-
+-    return true;
+-}
+-
+-bool CBitmap::LoadFromPNG(const std::wstring_view filename) {
+-    CFile file(filename.data());
+-    file.OpenRead();
+-    int size = file.Size();
+-    if (size < 0)
+-        return false;
+-    void *buf;
+-    if (size <= 32768) {
+-        buf = _alloca(size);
+-    }
+-    else {
+-        buf = HAlloc(size, nullptr);
+-    }
+-    try {
+-        file.Read(buf, size);
+-        LoadFromPNG(buf, size);
+-        if (size > 32768)
+-            HFree(buf, nullptr);
+-        return true;
+-    }
+-    catch (...) {
+-        if (size > 32768)
+-            HFree(buf, nullptr);
+-        throw;
+-    }
+-}
++
++
++bool CBitmap::LoadFromPNG(void* bytes,int length){return LoadNativePNG(bytes,length,false);}
++
++bool CBitmap::LoadFromPNG(std::wstring_view filename){return LoadNativePNGFile(filename,false);}
+ 
+ int CBitmap::SaveInPNG(void *buf, int buflen) {
+-    if (m_Format != BMF_FLAT)
++    if (m_Format != BMF_FLAT || m_BytePP==2)
+         return 0;
+     if (m_Size.x <= 0 || m_Size.y <= 0)
+         return 0;
+@@ -947,17 +565,10 @@
+     return FilePNG::Write(buf, buflen, m_Data, m_Pitch, m_Size.x, m_Size.y, m_BytePP, 0);
+ }
+ 
+-bool CBitmap::SaveInPNG(CBuf &buf) {
+-    int len = m_Pitch * m_Size.y + 100;
+-    buf.Len(len);
+-    len = SaveInPNG(buf.Get(), buf.Len());
+-    if (len > buf.Len()) {
+-        buf.Len(len);
+-        len = SaveInPNG(buf.Get(), buf.Len());
+-    }
+-    else
+-        buf.Len(len);
+-    return len > 0;
++bool CBitmap::SaveInPNG(CBuf& buf) {
++    const int needed=SaveInPNG(nullptr,0);if(needed<=0){buf.Clear();return false;}
++    buf.Len(std::size_t(needed));const int written=SaveInPNG(buf.Get(),needed);
++    if(written!=needed){buf.Clear();return false;}return true;
+ }
+ 
+ bool CBitmap::SaveInPNG(const std::wstring_view filename) {
+@@ -965,7 +576,7 @@
+     if (!SaveInPNG(buf))
+         return false;
+ 
+-    CFile file(filename.data());
++    CFile file{std::wstring(filename)};
+     file.Create();
+     file.Write(buf.Get(), buf.Len());
+     file.Close();
+@@ -973,121 +584,77 @@
+     return true;
+ }
+ 
+-void WinBitmap::Clear()
+-{
+-    if (m_dc)
+-    {
+-        DeleteDC(m_dc);
+-        m_dc = nullptr;
+-    }
+-    if (m_handle)
+-    {
+-        DeleteObject(m_handle);
+-        m_handle = nullptr;
+-    }
+-}
+-
+-void WinBitmap::Init()
+-{
++
++// Real native extensions and portable file serialization for CBitmap.
++void CBitmap::Swap(CBitmap& other) noexcept {
++    using std::swap;
++    swap(m_Pos,other.m_Pos);swap(m_Size,other.m_Size);swap(m_Format,other.m_Format);
++    swap(m_BytePP,other.m_BytePP);swap(m_BitPP,other.m_BitPP);swap(m_Pitch,other.m_Pitch);
++    swap(m_Data,other.m_Data);swap(m_DataExt,other.m_DataExt);
++    for(int i=0;i<4;++i){swap(m_MColor[i],other.m_MColor[i]);swap(m_AddData[i],other.m_AddData[i]);swap(m_AddDataExt[i],other.m_AddDataExt[i]);swap(m_AddDataVal[i],other.m_AddDataVal[i]);}
++}
++CBitmap::CBitmap(CBitmap&& other) noexcept : CBitmap() {Swap(other);}
++CBitmap& CBitmap::operator=(CBitmap&& other) noexcept {if(this!=&other){Clear();Swap(other);}return *this;}
++bool CBitmap::LoadNativePNG(void* bytes,int length,bool rgba) {
+     Clear();
+-
+-    if (Format() != BMF_FLAT)
+-        return;
+-
+-    BITMAPV4HEADER bmi;
+-
+-    ZeroMemory(&bmi, sizeof(bmi));
+-    bmi.bV4Size = sizeof(bmi);
+-    bmi.bV4Width = SizeX();
+-    bmi.bV4Height = SizeY();
+-    bmi.bV4Planes = 1;
+-    bmi.bV4BitCount = (uint16_t)BitPP();
+-    if (BytePP() >= 3) {
+-        bmi.bV4V4Compression = BI_RGB;
+-        bmi.bV4SizeImage = 0;
+-    }
+-    else {
+-        bmi.bV4V4Compression = BI_BITFIELDS;
+-        bmi.bV4RedMask = 0x0000f800;
+-        bmi.bV4GreenMask = 0x000007e0;
+-        bmi.bV4BlueMask = 0x0000001f;
+-        bmi.bV4AlphaMask = 0;
+-        bmi.bV4SizeImage = SizeX() * SizeY() * BytePP();
+-    }
+-
+-    HDC tdc = ::GetDC(0);
+-
+-    void *pvBits;
+-
+-    m_handle = CreateDIBSection(tdc, (BITMAPINFO *)&bmi, DIB_RGB_COLORS, &pvBits, 0, 0);
+-    if (m_handle == 0)
+-        ERROR_E;
+-
+-    //  uint32_t lenLine=uint32_t(SizeX()*BytePP());
+-
+-    if ((BytePP() == 3 || BytePP() == 4) && ColorMask(0) == 0x0ff && ColorMask(1) == 0x0ff00 && ColorMask(2) == 0x0ff0000)
+-        SwapByte(CPoint(0, 0), this->Size(), 0, 2);
+-
+-    uint32_t ll = uint32_t(SizeX() * BytePP());
+-    uint32_t lls = (ll + 3) & (~3);
+-    uint8_t *bdes = (uint8_t *)(pvBits) + lls * uint32_t(SizeY() - 1);
+-    uint8_t *bsou = Data();
+-    for (int y = 0; y < SizeY(); y++) {
+-        CopyMemory(bdes, bsou, SizeX() * BytePP());
+-        bsou = bsou + ll;
+-        bdes = bdes - lls;
+-    }
+-
+-    if ((BytePP() == 3 || BytePP() == 4) && ColorMask(0) == 0x0ff && ColorMask(1) == 0x0ff00 && ColorMask(2) == 0x0ff0000)
+-        SwapByte(CPoint(0, 0), this->Size(), 0, 2);
+-
+-    m_dc = CreateCompatibleDC(tdc);
+-    if (m_dc == 0)
+-        ERROR_E;
+-
+-    if (SelectObject(m_dc, m_handle) == 0)
+-        ERROR_E;
+-
+-    ReleaseDC(0, tdc);
+-}
+-
+-void WinBitmap::Save(bool save16as32)
+-{
+-    if (!m_dc || !m_handle)
+-        return;
+-
+-    struct {
+-        struct {
+-            BITMAPV4HEADER bmiHeader;
+-        } bmi;
+-        uint32_t pal[256];
+-    } b;
+-
+-    ZeroMemory(&b, sizeof(b));
+-    b.bmi.bmiHeader.bV4Size = sizeof(BITMAPINFOHEADER);
+-    if (GetDIBits(m_dc, m_handle, 0, 0, NULL, (LPBITMAPINFO)&b.bmi, DIB_RGB_COLORS) == 0)
+-        return;
+-
+-    if (b.bmi.bmiHeader.bV4BitCount != 16 && b.bmi.bmiHeader.bV4BitCount != 24 && b.bmi.bmiHeader.bV4BitCount != 32)
+-        return;
+-
+-    if (save16as32 && b.bmi.bmiHeader.bV4BitCount == 16) {
+-        b.bmi.bmiHeader.bV4BitCount = 32;
+-    }
+-
+-    if (b.bmi.bmiHeader.bV4BitCount == 16)
+-        Create16(b.bmi.bmiHeader.bV4Width, b.bmi.bmiHeader.bV4Height);
+-    else if (b.bmi.bmiHeader.bV4BitCount == 24)
+-        CreateRGB(b.bmi.bmiHeader.bV4Width, b.bmi.bmiHeader.bV4Height);
+-    else if (b.bmi.bmiHeader.bV4BitCount == 32)
+-        CreateRGBA(b.bmi.bmiHeader.bV4Width, b.bmi.bmiHeader.bV4Height);
+-    Fill(CPoint(0, 0), Size(), 0);
+-
+-    if (GetDIBits(m_dc, m_handle, 0, b.bmi.bmiHeader.bV4Height, Data(), (LPBITMAPINFO)&b.bmi,
+-                  DIB_RGB_COLORS) == 0)
+-        return;
+-
+-    FlipY();
+-    if (b.bmi.bmiHeader.bV4BitCount == 24 || b.bmi.bmiHeader.bV4BitCount == 32)
+-        SwapByte(CPoint(0, 0), Size(), 0, 2);
+-}
++    if(!bytes||length<=0||std::size_t(length)>matrixgame::native::PngInputLimit)return false;
++    uint32_t w=0,h=0,colors=0,format=0;
++    struct Owner {uintptr_t id{};~Owner(){if(id)FilePNG::ReadCancel(id);}} owner;
++    owner.id=(rgba?FilePNG::ReadStart_RGBA:FilePNG::ReadStart_Buf)(bytes,uint32_t(length),&w,&h,&colors,&format);
++    if(!owner.id)return false;
++    try {
++        if(format==1)CreateGrayscale(int(w),int(h));
++        else if(format==2)CreateRGB(int(w),int(h));
++        else if(format==3)CreateRGBA(int(w),int(h));
++        else if(format==4)CreatePalate(int(w),int(h),int(colors));
++        else throw std::invalid_argument("PNG format");
++        const auto consuming=std::exchange(owner.id,uintptr_t(0));
++        if(!FilePNG::Read(consuming,m_Data,uint32_t(m_Pitch),static_cast<uint32_t*>(m_AddData[0]))){Clear();return false;}
++        return true;
++    }catch(...){Clear();throw;}
++}
++bool CBitmap::LoadNativePNGFile(std::wstring_view name,bool rgba) {
++    CFile file{std::wstring(name)};file.OpenRead();const auto size=file.Size();
++    if(size<=0||std::uint64_t(size)>matrixgame::native::PngInputLimit){Clear();return false;}
++    CBuf bytes;bytes.Len(std::size_t(size));file.Read(bytes.Get(),std::size_t(size));
++    return LoadNativePNG(bytes.Get(),int(size),rgba);
++}
++bool CBitmap::LoadRGBAFromPNG(void* bytes,int length){return LoadNativePNG(bytes,length,true);}
++bool CBitmap::LoadRGBAFromPNG(std::wstring_view name){return LoadNativePNGFile(name,true);}
++void CBitmap::SaveInBMP(Base::CBuf& buf) const {
++    if(!m_Data||!(m_BytePP==1||m_BytePP==3||m_BytePP==4))throw std::invalid_argument("BMP format");
++    const uint32_t pitch=(uint32_t(m_Size.x)*m_BytePP+3)&~3u;
++    const uint32_t colors=m_BytePP==1?(m_Format==BMF_PALATE?uint32_t(m_AddDataVal[0]):256u):0u;
++    const uint32_t offset=54+colors*4,size=offset+pitch*m_Size.y;
++    std::vector<uint8_t> file(size,0);
++    auto w16=[&](std::size_t at,uint16_t v){matrixgame::native::BitmapWrite(file.data()+at,v);};
++    auto w32=[&](std::size_t at,uint32_t v){matrixgame::native::BitmapWrite(file.data()+at,v);};
++    w16(0,0x4d42);w32(2,size);w32(10,offset);w32(14,40);w32(18,m_Size.x);w32(22,m_Size.y);
++    w16(26,1);w16(28,uint16_t(m_BitPP));w32(34,pitch*m_Size.y);w32(46,colors);
++    for(uint32_t i=0;i<colors;++i) {
++        const auto c=m_Format==BMF_PALATE?static_cast<const uint32_t*>(m_AddData[0])[i]:i*0x010101u;
++        w32(54+i*4,((c&0xff)<<16)|(c&0xff00)|((c>>16)&0xff));
++    }
++    for(int y=0;y<m_Size.y;++y) {
++        auto* dst=file.data()+offset+std::size_t(m_Size.y-1-y)*pitch;
++        const auto* src=Data()+std::size_t(y)*m_Pitch;
++        if(m_BytePP==1)std::memcpy(dst,src,m_Size.x);
++        else for(int x=0;x<m_Size.x;++x){dst[x*m_BytePP]=src[x*m_BytePP+2];dst[x*m_BytePP+1]=src[x*m_BytePP+1];dst[x*m_BytePP+2]=src[x*m_BytePP];if(m_BytePP==4)dst[x*4+3]=src[x*4+3];}
++    }
++    buf.Clear();buf.Add(file.data(),file.size());
++}
++void CBitmap::SaveInDDSUncompressed(Base::CBuf& buf) const {
++    if(!m_Data||(m_BytePP!=3&&m_BytePP!=4))throw std::invalid_argument("DDS format");
++    const auto bytes=uint32_t(m_Size.x)*m_Size.y*m_BytePP;
++    std::array<uint32_t,32> header{};
++    header[0]=0x20534444;header[1]=124;header[2]=0x81007;header[3]=m_Size.y;header[4]=m_Size.x;header[5]=bytes;
++    header[19]=32;header[20]=0x40|(m_BytePP==4?1:0);header[22]=m_BitPP;
++    header[23]=0xff0000;header[24]=0xff00;header[25]=0xff;header[26]=m_BytePP==4?0xff000000:0;header[27]=0x1000;
++    buf.Clear();buf.Add(header.data(),sizeof(header));
++    std::vector<uint8_t> row(std::size_t(m_Size.x)*m_BytePP);
++    for(int y=0;y<m_Size.y;++y) {
++        const auto* src=Data()+std::size_t(y)*m_Pitch;
++        for(int x=0;x<m_Size.x;++x){row[x*m_BytePP]=src[x*m_BytePP+2];row[x*m_BytePP+1]=src[x*m_BytePP+1];row[x*m_BytePP+2]=src[x*m_BytePP];if(m_BytePP==4)row[x*4+3]=src[x*4+3];}
++        buf.Add(row.data(),row.size());
++    }
++}
+--- a/CBitmap.hpp
++++ b/CBitmap.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_523D21E14C90A67D
++#define SRHD_MATRIXGAME_SOURCE_HEADER_523D21E14C90A67D
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -8,7 +10,7 @@
+ #include "BaseDef.hpp"
+ #include "CBuf.hpp"
+ 
+-#include <windows.h>
++#include <utility>
+ #include <string>
+ 
+ class CBitmap
+@@ -33,6 +35,14 @@
+ public:
+     CBitmap();
+     ~CBitmap();
++    CBitmap(const CBitmap&)=delete;
++    CBitmap& operator=(const CBitmap&)=delete;
++    CBitmap(CBitmap&&) noexcept;
++    CBitmap& operator=(CBitmap&&) noexcept;
++    void Swap(CBitmap&) noexcept;
++    bool LoadRGBAFromPNG(void*,int);
++    bool LoadRGBAFromPNG(std::wstring_view);
++
+ 
+     int Format() const { return m_Format; }
+     int SizeX() const { return m_Size.x; }
+@@ -75,6 +85,8 @@
+     void Create16(int lenx, int leny);
+ 
+ private:
++    bool LoadNativePNG(void*,int,bool);
++    bool LoadNativePNGFile(std::wstring_view,bool);
+     void Clear();
+     void AllocData();
+     void CreatePalate(int lenx, int leny, int palcnt);
+@@ -85,24 +97,7 @@
+     int SaveInPNG(void *buf, int buflen);
+ };
+ 
+-class WinBitmap : public CBitmap
+-{
+-public:
+-    WinBitmap() = default;
++// GDI capture has no native implementation yet.
++class WinBitmap;
+ 
+-    ~WinBitmap()
+-    {
+-        Clear();
+-    }
+-    void Clear();
+-    void Init();
+-    void Save(bool save16as32 = false);
+-    HBITMAP GetHandle() { return m_handle; }
+-    HDC GetDC() { return m_dc; }
+-    void SetHandle(HBITMAP bm) { m_handle = bm; }
+-    void SetDC(HDC hdc) { m_dc = hdc; }
+-
+-private:
+-    HBITMAP m_handle{nullptr};  // Windows-кий bitmap
+-    HDC m_dc{nullptr};          // Context windows-кого bitmap-а
+-};
+\ No newline at end of file
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_523D21E14C90A67D
+--- a/CBlockPar.cpp
++++ b/CBlockPar.cpp
+@@ -11,6 +11,9 @@
+ #include "CException.hpp"
+ 
+ #include <utils.hpp>
++#include "storage_limits.hpp"
++#include <bit>
++#include <climits>
+ 
+ namespace Base {
+ 
+@@ -36,53 +39,24 @@
+     return false;
+ }
+ 
+-int ParamParser::GetInt() const
+-{
+-    if (this->empty())
+-    {
+-        return 0;
+-    }
+-
+-    int value = 0;
+-    bool sign = false;
+-
+-    // the original algorithm skips all the non-digit chars and treats
+-    // '-' at any position as a number sign.
+-    // needless to say - it's a bullshit, but other code expects it
+-    // to work like this, so...
+-    for (const auto sym : *this)
+-    {
+-        wchar ch = sym - '0';
+-        if (ch < 10)
+-        {
+-            value = value * 10 + ch;
+-        }
+-
+-        if (sym == '-')
+-        {
+-            sign = true;
+-        }
+-
+-    }
+-
+-    return sign ? -value : value;
++int ParamParser::GetInt() const {
++    uint32_t value = 0;
++    bool negative = false;
++    for (auto unit : matrixgame::native::Utf16Units(*this)) {
++        const auto ch = uint16_t(unit - u'0');
++        if (ch < 10) value = value * 10 + ch;
++        if (unit == u'-') negative = true;
++    }
++    return std::bit_cast<int32_t>(negative ? uint32_t(0) - value : value);
+ }
+ 
+ uint32_t ParamParser::GetDword() const {
+-    int tlen = length();
+-    if (tlen < 1)
+-        return 0;
+-    const wchar *tstr = c_str();
+-
+-    uint32_t zn = 0;
+-    wchar ch;
+-    for (int i = 0; i < tlen; i++) {
+-        ch = tstr[i] - '0';
+-        if (ch < 10)
+-            zn = zn * 10 + ch;
+-    }
+-
+-    return zn;
++    uint32_t value = 0;
++    for (auto unit : matrixgame::native::Utf16Units(*this)) {
++        const auto ch = uint16_t(unit - u'0');
++        if (ch < 10) value = value * 10 + ch;
++    }
++    return value;
+ }
+ 
+ double ParamParser::GetDouble() const {
+@@ -121,24 +95,13 @@
+ }
+ 
+ uint32_t ParamParser::GetHexUnsigned(void) const {
+-    int tlen = length();
+-    if (tlen < 1)
+-        return 0;
+-    const wchar *tstr = c_str();
+-
+-    uint32_t zn = 0;
+-    int i;
+-
+-    wchar ch;
+-    for (i = 0; i < tlen; i++) {
+-        ch = tstr[i];
+-
+-        ch -= '0';
+-        if (ch > 9)
+-            ch = (tstr[i] & (~32)) - ('A' - 10);
+-        zn = (zn << 4) + ch;
+-    }
+-    return zn;
++    uint32_t value = 0;
++    for (auto unit : matrixgame::native::Utf16Units(*this)) {
++        auto ch = uint16_t(unit - u'0');
++        if (ch > 9) ch = uint16_t((uint32_t(unit) & ~uint32_t(32)) - ('A' - 10));
++        value = (value << 4) + ch;
++    }
++    return value;
+ }
+ 
+ bool ParamParser::IsOnlyInt() const {
+@@ -244,7 +207,7 @@
+ , m_Parent{nullptr}
+ , m_Type{type}
+ {
+-    DTRACE();
++    
+ 
+     if (isPar())
+         m_Par = new std::wstring{};
+@@ -253,7 +216,7 @@
+ }
+ 
+ CBlockParUnit::~CBlockParUnit() {
+-    DTRACE();
++    
+ 
+     if (isPar())
+     {
+@@ -275,7 +238,7 @@
+ {
+     // TODO: we don't check if unit has the same type here only because there
+     // is only one usage of this function. but to be updated...
+-    DTRACE();
++    
+     m_Name = that.m_Name;
+     m_Com = that.m_Com;
+     if (isPar())
+@@ -291,19 +254,19 @@
+ ////////////////////////////////////////////////////////////////////////////////
+ CBlockPar::CBlockPar() : CMain()
+ {
+-    DTRACE();
++    
+ 
+     m_CntPar = 0;
+     m_CntBlock = 0;
+ }
+ 
+ CBlockPar::~CBlockPar() {
+-    DTRACE();
++    
+     Clear();
+ }
+ 
+ void CBlockPar::Clear() {
+-    DTRACE();
++    
+ 
+     m_CntPar = 0;
+     m_CntBlock = 0;
+@@ -313,7 +276,7 @@
+ }
+ 
+ void CBlockPar::CopyFrom(CBlockPar &bp) {
+-    DTRACE();
++    
+     Clear();
+     for(auto& el : bp.m_Units)
+     {
+@@ -328,7 +291,7 @@
+ }
+ 
+ CBlockParUnit& CBlockPar::UnitAdd(CBlockParUnit::Type type) {
+-    DTRACE();
++    
+ 
+     m_Units.emplace_back(type);
+ 
+@@ -338,7 +301,7 @@
+ }
+ 
+ void CBlockPar::UnitDel(CBlockParUnit& el) {
+-    DTRACE();
++    
+ 
+     if (el.isPar())
+         m_CntPar--;
+@@ -355,7 +318,7 @@
+ 
+ CBlockParUnit& CBlockPar::UnitGet(const std::wstring &path)
+ {
+-    DTRACE();
++    
+     wchar ch;
+     int sme, smeend, no;
+     int name_sme, name_len, name_next;
+@@ -433,7 +396,7 @@
+ ////////////////////////////////////////////////////////////////////////////////
+ ////////////////////////////////////////////////////////////////////////////////
+ CBlockParUnit *CBlockPar::ParAdd(const std::wstring& name, const std::wstring& zn) {
+-    DTRACE();
++    
+     CBlockParUnit& el = UnitAdd(CBlockParUnit::Type::Par);
+     el.m_Name = name;
+     *(el.m_Par) = zn;
+@@ -445,7 +408,7 @@
+ 
+ void CBlockPar::ParSetAdd(const std::wstring& name, const std::wstring& zn)
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&name](const auto& u) { return u.isPar() && (u.m_Name == name); };
+     auto res = std::ranges::find_if(m_Units, pred);
+@@ -461,7 +424,7 @@
+ 
+ void CBlockPar::ParDelete(int no)
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&no](const auto& u) { return u.isPar() && (no-- == 0); };
+     auto res = std::ranges::find_if(m_Units, pred);
+@@ -476,7 +439,7 @@
+ 
+ ParamParser CBlockPar::ParGet(const std::wstring& name, int index) const
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&index, &name](const auto& u) { return u.isPar() && (u.m_Name == name) && (index-- == 0); };
+     auto res = std::ranges::find_if(m_Units, pred);
+@@ -491,7 +454,7 @@
+ 
+ ParamParser CBlockPar::ParGetNE(const std::wstring& name, int index) const
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&index, &name](const auto& u) { return u.isPar() && (u.m_Name == name) && (index-- == 0); };
+     auto res = std::ranges::find_if(m_Units, pred);
+@@ -506,7 +469,7 @@
+ 
+ int CBlockPar::ParCount(const std::wstring& name) const
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&name](const auto& u) { return u.isPar() && (u.m_Name == name); };
+     return std::ranges::count_if(m_Units, pred);
+@@ -514,7 +477,7 @@
+ 
+ ParamParser CBlockPar::ParGet(int no) const
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&no](const auto& u) { return u.isPar() && (no-- == 0); };
+     auto res = std::ranges::find_if(m_Units, pred);
+@@ -529,7 +492,7 @@
+ 
+ ParamParser CBlockPar::ParGetName(int no) const
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&no](const auto& u) { return u.isPar() && (no-- == 0); };
+     auto res = std::ranges::find_if(m_Units, pred);
+@@ -547,7 +510,7 @@
+ ////////////////////////////////////////////////////////////////////////////////
+ CBlockPar *CBlockPar::BlockAdd(const std::wstring& name)
+ {
+-    DTRACE();
++    
+     CBlockParUnit& el = UnitAdd(CBlockParUnit::Type::Block);
+     el.m_Name = name;
+     m_CntBlock++;
+@@ -557,7 +520,7 @@
+ 
+ CBlockPar *CBlockPar::BlockGetNE(const std::wstring& name)
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&name](const auto& u) { return u.isBlock() && (u.m_Name == name); };
+     auto res = std::ranges::find_if(m_Units, pred);
+@@ -589,7 +552,7 @@
+ 
+ void CBlockPar::BlockDelete(const std::wstring &name)
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&name](const auto& u) { return u.isBlock() && (u.m_Name == name); };
+     auto res = std::ranges::find_if(m_Units, pred);
+@@ -605,7 +568,7 @@
+ 
+ void CBlockPar::BlockDelete(int no)
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&no](const auto& u) { return u.isBlock() && (no-- == 0); };
+     auto res = std::ranges::find_if(m_Units, pred);
+@@ -620,7 +583,7 @@
+ 
+ int CBlockPar::BlockCount(const std::wstring& name) const
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&name](const auto& u) { return u.isBlock() && (u.m_Name == name); };
+     return std::ranges::count_if(m_Units, pred);
+@@ -628,7 +591,7 @@
+ 
+ CBlockPar* CBlockPar::BlockGet(int no)
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&no](const auto& u) { return u.isBlock() && (no-- == 0); };
+     auto res = std::ranges::find_if(m_Units, pred);
+@@ -643,7 +606,7 @@
+ 
+ const CBlockPar* CBlockPar::BlockGet(int no) const
+ {
+-    DTRACE();
++    
+ 
+     auto pred = [&no](const auto& u) { return u.isBlock() && (no-- == 0); };
+     auto res = std::ranges::find_if(m_Units, pred);
+@@ -657,7 +620,7 @@
+ }
+ 
+ ParamParser CBlockPar::BlockGetName(int no) const {
+-    DTRACE();
++    
+ 
+     auto pred = [&no](const auto& u) { return u.isBlock() && (no-- == 0); };
+     auto res = std::ranges::find_if(m_Units, pred);
+@@ -675,7 +638,7 @@
+ ////////////////////////////////////////////////////////////////////////////////
+ const std::wstring& CBlockPar::ParPathGet(const std::wstring &path)
+ {
+-    DTRACE();
++    
+     CBlockParUnit& el = UnitGet(path);
+     if (!el.isPar())
+     {
+@@ -686,7 +649,7 @@
+ 
+ void CBlockPar::ParPathAdd(const std::wstring &path, const std::wstring &zn)
+ {
+-    DTRACE();
++    
+     CBlockPar *cd;
+ 
+     ParamParser name{path};
+@@ -708,7 +671,7 @@
+ 
+ void CBlockPar::ParPathSet(const std::wstring &path, const std::wstring &zn)
+ {
+-    DTRACE();
++    
+     CBlockParUnit& te = UnitGet(path);
+     if (!te.isPar())
+         ERROR_E;
+@@ -717,7 +680,7 @@
+ 
+ void CBlockPar::ParPathSetAdd(const std::wstring &path, const std::wstring &zn)
+ {
+-    DTRACE();
++    
+     try {
+         CBlockParUnit& te = UnitGet(path);
+         if (!te.isPar())
+@@ -731,7 +694,7 @@
+ 
+ void CBlockPar::ParPathDelete(const std::wstring &path)
+ {
+-    DTRACE();
++    
+     CBlockParUnit& te = UnitGet(path);
+     if (!te.isPar())
+         ERROR_E;
+@@ -743,7 +706,7 @@
+ ////////////////////////////////////////////////////////////////////////////////
+ CBlockPar *CBlockPar::BlockPathGet(const std::wstring &path)
+ {
+-    DTRACE();
++    
+     CBlockParUnit& el = UnitGet(path);
+     if (!el.isBlock())
+         ERROR_E;
+@@ -752,7 +715,7 @@
+ 
+ CBlockPar *CBlockPar::BlockPathAdd(const std::wstring &path)
+ {
+-    DTRACE();
++    
+     CBlockPar *cd;
+ 
+     ParamParser name(path);
+@@ -773,7 +736,7 @@
+ 
+ CBlockPar *CBlockPar::BlockPathGetAdd(const std::wstring &path)
+ {
+-    DTRACE();
++    
+     try {
+         return BlockPathGet(path);
+     }
+@@ -813,7 +776,7 @@
+ 
+     bool IsSpace(wchar ch) { return ch == 0x20 || ch == 0x09; }
+     bool IsEqual(const wchar *str1, int str1len, const wchar *str2, const wchar *str3, int str23len) {
+-        DTRACE();
++        
+         if (str1len != str23len)
+             return false;
+         if (str1len <= 0)
+@@ -824,14 +787,14 @@
+         return true;
+     }
+     bool CalcEndLine(void) {
+-        DTRACE();
++        
+         m_LineEnd = m_Line;
+         while ((m_LineEnd < m_TextLen) && (m_Text[m_LineEnd] != 0xa) && (m_Text[m_LineEnd] != 0xd))
+             m_LineEnd++;
+         return m_LineEnd > m_Line;
+     }
+     bool CalcNextLine(void) {
+-        DTRACE();
++        
+         m_Line = m_LineEnd;
+         while ((m_Line < m_TextLen) && (m_Text[m_Line] != 0xa))
+             m_Line++;
+@@ -843,12 +806,12 @@
+             return false;
+     }
+     void CalcSkipSpace() {
+-        DTRACE();
++        
+         while ((m_Line < m_TextLen) && IsSpace(m_Text[m_Line]))
+             m_Line++;
+     }
+     void FindCom() {
+-        DTRACE();
++        
+         m_Com = m_Line;
+         while ((m_Com + 1 < m_LineEnd) && ((m_Text[m_Com] != '/') || (m_Text[m_Com + 1] != '/')))
+             m_Com++;
+@@ -863,7 +826,7 @@
+         m_ComSpace++;
+     }
+     bool FindBlock() {
+-        DTRACE();
++        
+         m_Block = m_Line;
+         while ((m_Block < m_ComSpace) && (m_Text[m_Block] != '{'))
+             m_Block++;
+@@ -874,7 +837,7 @@
+         return true;
+     }
+     bool FindPar() {
+-        DTRACE();
++        
+         m_Par = m_Line;
+         while ((m_Par < m_ComSpace) && (m_Text[m_Par] != '='))
+             m_Par++;
+@@ -885,7 +848,7 @@
+         return true;
+     }
+     int ParNameSize() {
+-        DTRACE();
++        
+         int sme = m_Par - 1;
+         while ((sme >= m_Line) && IsSpace(m_Text[sme]))
+             sme--;
+@@ -893,7 +856,7 @@
+         return sme - m_Line;
+     }
+     bool WordFindBlockName() {
+-        DTRACE();
++        
+         while ((m_WordBegin < m_WordSearchEnd) && IsSpace(m_Text[m_WordBegin]))
+             m_WordBegin++;
+         m_WordEnd = m_WordBegin;
+@@ -906,7 +869,7 @@
+         return m_WordBegin < m_WordEnd;
+     }
+     bool WordFindOption() {
+-        DTRACE();
++        
+         while ((m_WordBegin < m_WordSearchEnd) && IsSpace(m_Text[m_WordBegin]))
+             m_WordBegin++;
+         m_WordEnd = m_WordBegin;
+@@ -915,7 +878,7 @@
+         return m_WordBegin < m_WordEnd;
+     }
+     bool IsEmptyBlock() {
+-        DTRACE();
++        
+         int sme = m_Block + 1;
+         while ((sme < m_ComSpace) && IsSpace(m_Text[sme]))
+             sme++;
+@@ -928,7 +891,7 @@
+     }
+ 
+     int Run(void) {
+-        DTRACE();
++        
+         m_Line = 0;
+         CalcSkipSpace();
+         //			if(!CalcEndLine()) return m_Line;
+@@ -1045,7 +1008,10 @@
+ };
+ 
+ int CBlockPar::LoadFromText(const std::wstring &text) {
+-    DTRACE();
++    if (text.size() > matrixgame::native::StorageLimit / sizeof(wchar_t)) ERROR_E;
++    static thread_local unsigned depth = 0;
++    matrixgame::native::ConfigDepthGuard guard(depth);
++    
+     Clear();
+ 
+     BPCompiler co(this, text.c_str(), text.length());
+@@ -1053,40 +1019,24 @@
+ }
+ 
+ void CBlockPar::LoadFromTextFile(const std::wstring &filename) {
+-    DTRACE();
+-    CFile fi(filename);
+-    fi.OpenRead();
+-
+-    word zn;
+-    bool fansi = true;
+-    int fs = fi.Size();
+-    if ((fs >= 2) && !(fs & 1)) {
+-        fi.Read(&zn, 2);
+-        fansi = zn != 0x0feff;
+-        if (fansi)
+-            fi.Pointer(0);
+-    }
+-    fs -= fi.Pointer();
+-    if (fs > 0) {
+-        if (fansi) {
+-            std::string astr;
+-            astr.resize(fs);
+-            fi.Read(&astr[0], fs);
+-            LoadFromText(utils::to_wstring(astr.c_str()));
+-        }
+-        else {
+-            std::wstring wstr;
+-            wstr.resize(fs / 2);
+-            fi.Read(&wstr[0], fs);
+-            LoadFromText(wstr);
+-        }
+-    }
+-
+-    fi.Close();
++    CFile file(filename); file.OpenRead();
++    const auto size = file.SizeFull();
++    if (size < 0 || uint64_t(size) > matrixgame::native::StorageLimit) ERROR_E;
++    if (!size) return; // Original empty-file behavior leaves existing parameters intact.
++    std::string bytes(size_t(size), '\0');
++    file.Read(bytes.data(), bytes.size());
++    if (bytes.size() >= 2 && uint8_t(bytes[0]) == 0xff && uint8_t(bytes[1]) == 0xfe) {
++        if (bytes.size() == 2) return; // Original BOM-only file leaves old parameters intact.
++        const auto* first = reinterpret_cast<const uint8_t*>(bytes.data()) + 2;
++        LoadFromText(matrixgame::native::DecodeUtf16LE(std::span<const uint8_t>(first, bytes.size() - 2)));
++    } else {
++        LoadFromText(utils::to_wstring(bytes.c_str()));
++    }
+ }
+ 
+ void CBlockPar::SaveInText(CBuf &buf, bool ansi, int level) {
+-    DTRACE();
++    if (level < 0 || level >= 128) ERROR_E;
++    
+ 
+ #define SaveLevel                      \
+     {                                  \
+@@ -1188,7 +1138,7 @@
+ 
+ void CBlockPar::SaveInTextFile(const std::wstring &filename, bool ansi)
+ {
+-    DTRACE();
++    
+ 
+     CBuf buf;
+     if (!ansi)
+--- a/CBlockPar.hpp
++++ b/CBlockPar.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_2617D895C5A4752F
++#define SRHD_MATRIXGAME_SOURCE_HEADER_2617D895C5A4752F
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -12,7 +14,7 @@
+ #include "CHeap.hpp"
+ #include "CException.hpp"
+ #include "CBuf.hpp"
+-#include "Tracer.hpp"
++#include "utils.hpp"
+ 
+ namespace Base {
+ 
+@@ -204,4 +206,5 @@
+     void SaveInTextFile(const std::wstring &filename, bool ansi = false);
+ };
+ 
+-}  // namespace Base
+\ No newline at end of file
++}  // namespace Base
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_2617D895C5A4752F
+--- a/CBuf.cpp
++++ b/CBuf.cpp
+@@ -5,8 +5,6 @@
+ 
+ #include "CBuf.hpp"
+ #include "CException.hpp"
+-#include "Mem.hpp"
+-#include "CFile.hpp"
+ 
+ namespace Base {
+ 
+@@ -36,14 +34,7 @@
+     return 0;
+ }
+ 
+-size_t CBuf::WStrLen(void) {
+-    size_t len = 0;
+-    for (size_t i = m_Pointer; i + 1 < m_Buf.size(); i += 2, len++) {
+-        if (*(wchar *)(m_Buf.data() + i) == 0)
+-            return len;
+-    }
+-    return 0;
+-}
++
+ 
+ size_t CBuf::StrTextLen(void) {
+     size_t len = 0;
+@@ -55,32 +46,6 @@
+     return len;
+ }
+ 
+-size_t CBuf::WStrTextLen(void) {
+-    size_t len = 0;
+-    for (size_t i = m_Pointer; i + 1 < m_Buf.size(); i += 2, len++) {
+-        wchar ch = *(wchar *)(m_Buf.data() + i);
+-        if (ch == 0 || ch == 0x0d || ch == 0x0a)
+-            return len;
+-    }
+-    return len;
+-}
+ 
+-void CBuf::LoadFromFile(const std::wstring &filename)
+-{
+-    Clear();
+-    CFile file(filename.c_str(), filename.length());
+-    file.OpenRead();
+-    Len(file.Size());
+-    file.Read(m_Buf.data(), m_Buf.size());
+-    file.Close();
+-}
+-
+-void CBuf::SaveInFile(const std::wstring &filename) const
+-{
+-    CFile file(filename.c_str(), filename.length());
+-    file.Create();
+-    file.Write(const_cast<uint8_t*>(m_Buf.data()), m_Buf.size());
+-    file.Close();
+-}
+ 
+ }  // namespace Base
+\ No newline at end of file
+--- a/CBuf.hpp
++++ b/CBuf.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_1596DA431F0050C1
++#define SRHD_MATRIXGAME_SOURCE_HEADER_1596DA431F0050C1
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -8,6 +10,8 @@
+ #include "CException.hpp"
+ 
+ #include <vector>
++#include <type_traits>
++#include <utility>
+ #include <cstdint>
+ #include <cstring> // for memset
+ 
+@@ -21,6 +25,16 @@
+ public:
+     CBuf() = default;
+     ~CBuf() = default;
++    CBuf(const CBuf&) = default;
++    CBuf& operator=(const CBuf&) = default;
++    CBuf(CBuf&& other) noexcept
++      : m_Pointer(std::exchange(other.m_Pointer, 0)), m_Buf(std::move(other.m_Buf)) {}
++    CBuf& operator=(CBuf&& other) noexcept {
++        if (this != &other) {
++            m_Pointer = std::exchange(other.m_Pointer, 0); m_Buf = std::move(other.m_Buf);
++        }
++        return *this;
++    }
+ 
+     void Clear(void);
+ 
+@@ -34,6 +48,7 @@
+         return (D *)(m_Buf.data() + m_Buf.size());
+     }
+     size_t Len(void) const { return m_Buf.size(); }
++    size_t Capacity(void) const { return m_Buf.capacity(); }
+     void Len(size_t zn);
+     void SetLenNoShrink(size_t len)
+     {
+@@ -41,8 +56,8 @@
+         m_Buf.resize(len);
+     }
+ 
+-    void Expand(size_t sz)
+-    {
++    void Expand(size_t sz) {
++        if (sz > m_Buf.max_size() - m_Buf.size()) { ERROR_E; }
+         m_Buf.resize(m_Buf.size() + sz);
+     }
+ 
+@@ -60,7 +75,10 @@
+     {
+         TestGet(sizeof(D));
+         m_Pointer += sizeof(D);
+-        return *(D *)(m_Buf.data() + m_Pointer - sizeof(D));
++        static_assert(std::is_trivially_copyable_v<D>);
++        D value;
++        memcpy(&value, m_Buf.data() + m_Pointer - sizeof(D), sizeof(D));
++        return value;
+     }
+ 
+     void Get(void *buf, size_t len)
+@@ -77,7 +95,8 @@
+     template <class D>
+     void Add(D zn) {
+         TestAdd(sizeof(D));
+-        *(D*)(m_Buf.data() + m_Pointer) = zn;
++        static_assert(std::is_trivially_copyable_v<D>);
++        memcpy(m_Buf.data() + m_Pointer, &zn, sizeof(D));
+         m_Pointer += sizeof(D);
+     }
+ 
+@@ -99,11 +118,11 @@
+         m_Pointer += cnt;
+     }
+     void WordLoop(uint16_t zn, size_t cnt) {
+-        if (cnt == 0)
+-            return;
++        if (cnt == 0) return;
++        if (cnt > m_Buf.max_size() / 2) { ERROR_E; }
+         TestAdd(cnt * 2);
+-        for (size_t i = 0; i < cnt; i++, m_Pointer += 2)
+-            *(uint16_t *)(m_Buf.data() + m_Pointer) = zn;
++        for (size_t i = 0; i < cnt; ++i, m_Pointer += 2)
++            memcpy(m_Buf.data() + m_Pointer, &zn, sizeof(zn));
+     }
+ 
+     std::string Str(void) {
+@@ -129,27 +148,9 @@
+             Add(str.c_str(), str.length());
+     }
+ 
+-    std::wstring WStr(void) {
+-        size_t len = WStrLen();
+-        wchar *abuf = (wchar *)(m_Buf.data() + m_Pointer);
+-        m_Pointer += ((len + 1) << 1);
+-        if (m_Pointer > m_Buf.size())
+-            m_Pointer = m_Buf.size();
+-        if (len > 0)
+-            return std::wstring(abuf, len);
+-        else
+-            return {};
+-    }
+-    void WStr(const std::wstring &str) {
+-        if (!str.empty())
+-            Add(str.c_str(), (str.length() + 1) * 2);
+-        else
+-            Add<uint16_t>(0);
+-    }
+-    void WStrNZ(const std::wstring &str) {
+-        if (!str.empty())
+-            Add(str.c_str(), str.length() * 2);
+-    }
++    std::wstring WStr(void);
++    void WStr(const std::wstring &str);
++    void WStrNZ(const std::wstring &str);
+ 
+     std::string StrText(void) {
+         char ch;
+@@ -177,31 +178,8 @@
+         Add<uint16_t>(0x0a0d);
+     }
+ 
+-    std::wstring WStrText(void) {
+-        wchar ch;
+-        size_t len = WStrTextLen();
+-        wchar *abuf = (wchar *)(m_Buf.data() + m_Pointer);
+-        m_Pointer += len << 1;
+-        if (m_Pointer + 1 < m_Buf.size()) {
+-            ch = *(wchar *)(m_Buf.data() + m_Pointer);
+-            if (ch == 0 || ch == 0x0d || ch == 0x0a)
+-                m_Pointer += 2;
+-            if (m_Pointer + 1 < m_Buf.size()) {
+-                ch = *(wchar *)(m_Buf.data() + m_Pointer);
+-                if (ch == 0 || ch == 0x0d || ch == 0x0a)
+-                    m_Pointer += 2;
+-            }
+-        }
+-        if (len > 0)
+-            return std::wstring(abuf, len);
+-        else
+-            return {};
+-    }
+-    void WStrText(const std::wstring& str)
+-    {
+-        WStrNZ(str);
+-        Add<uint32_t>(0x000a000d);
+-    }
++    std::wstring WStrText(void);
++    void WStrText(const std::wstring& str);
+ 
+     void LoadFromFile(const std::wstring &filename);
+     void SaveInFile(const std::wstring &filename) const;
+@@ -212,20 +190,18 @@
+     size_t StrTextLen(void);
+     size_t WStrTextLen(void);
+ 
+-    inline void TestGet(size_t len)
+-    {
+-        if (m_Pointer + len > m_Buf.size())
+-        {
+-            ERROR_E;
++    inline void TestGet(size_t len) {
++        if (m_Pointer > m_Buf.size() || len > m_Buf.size() - m_Pointer) { ERROR_E; }
++    }
++    void TestAdd(size_t len) {
++        if (m_Pointer > m_Buf.size() || len > m_Buf.max_size() - m_Pointer) { ERROR_E; }
++        if (len > m_Buf.size() - m_Pointer) {
++            if (len > m_Buf.max_size() - m_Buf.size()) { ERROR_E; }
++            m_Buf.resize(m_Buf.size() + len); // Preserve original growth semantics.
+         }
+     }
+-    void TestAdd(size_t len)
+-    {
+-        if (m_Pointer + len > m_Buf.size())
+-        {
+-            m_Buf.resize(m_Buf.size() + len);
+-        }
+-    }
+ };
+ 
+ }  // namespace Base
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_1596DA431F0050C1
+--- /dev/null
++++ b/CBuf_file.cpp
+@@ -0,0 +1,27 @@
++// MatrixGame - SR2 Planetary battles engine
++// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
++// Licensed under GPLv2 or any later version
++// Refer to the LICENSE file included
++
++#include "CBuf.hpp"
++#include "CFile.hpp"
++namespace Base {
++void CBuf::LoadFromFile(const std::wstring &filename)
++{
++    Clear();
++    CFile file(filename.c_str(), filename.length());
++    file.OpenRead();
++    Len(file.Size());
++    file.Read(m_Buf.data(), m_Buf.size());
++    file.Close();
++}
++
++void CBuf::SaveInFile(const std::wstring &filename) const
++{
++    CFile file(filename.c_str(), filename.length());
++    file.Create();
++    file.Write(const_cast<uint8_t*>(m_Buf.data()), m_Buf.size());
++    file.Close();
++}
++
++} // namespace Base
+--- a/CException.hpp
++++ b/CException.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_D29B84143A5BAAB5
++#define SRHD_MATRIXGAME_SOURCE_HEADER_D29B84143A5BAAB5
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -63,3 +65,5 @@
+ };
+ // lint +e1712
+ }  // namespace Base
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_D29B84143A5BAAB5
+--- a/CFile.hpp
++++ b/CFile.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_0FB3816B4B841947
++#define SRHD_MATRIXGAME_SOURCE_HEADER_0FB3816B4B841947
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -7,28 +9,24 @@
+ 
+ #include "CMain.hpp"
+ 
+-#include <windows.h>
++#include <cstdint>
++#include <memory>
+ #include <string>
+ 
+ namespace Base {
++inline constexpr dword FileShareRead = 1u;
++inline constexpr int FileBegin = 0, FileCurrent = 1, FileEnd = 2;
++
+ 
+ #ifndef MAXEXP_EXPORTS
+ class CPackCollection;
+ #endif
+ 
+-typedef void (*ENUM_FILES)(const std::wstring &name, DWORD user);
++typedef void (*ENUM_FILES)(const std::wstring &name, dword user);
+ 
+ class BASE_API CFile : public CMain {
+-#ifndef MAXEXP_EXPORTS
+-    static CPackCollection *m_Packs;
+-    static int m_PacksRef;
+-
+-    DWORD m_PackHandle;
+-#endif
+-
+-    HANDLE m_Handle;   // Handle файла
+-    std::wstring m_FileName;  // Имя файла
+-    int m_Open;        // Кол-во вызовов Open
++    struct Impl;
++    std::unique_ptr<Impl> impl_;
+ 
+ public:
+     CFile();
+@@ -37,12 +35,7 @@
+     CFile(const wchar *filename, int len);
+     ~CFile();
+ 
+-    static void StaticInit(void) {
+-#ifndef MAXEXP_EXPORTS
+-        m_Packs = NULL;
+-        m_PacksRef = 0;
+-#endif
+-    }
++    static void StaticInit(void);
+ 
+ #ifndef MAXEXP_EXPORTS
+     static void AddPackFile(const wchar *name);
+@@ -50,37 +43,38 @@
+     static void ReleasePackFiles(void);
+ #endif
+ 
+-    static void FindFiles(const std::wstring &folderfrom, const wchar *files, ENUM_FILES ef, DWORD user);
++    static void FindFiles(const std::wstring &folderfrom, const wchar *files, ENUM_FILES ef, dword user);
+ 
+     void Clear(void);
+ 
+     void Init(const wchar *filename, int len);
+-    void Init(const wchar *filename) { Init(filename, std::wcslen(filename)); }
+-    void Init(const std::wstring &filename) { Init(filename.c_str(), filename.length()); }
++    void Init(const wchar *filename);
++    void Init(const std::wstring &filename);
+ 
+-    bool IsOpen(void) { return m_Open > 0; }
++    bool IsOpen(void);
+ 
+-    void Open(DWORD shareMode = 0);                    // FILE_SHARE_DELETE FILE_SHARE_READ FILE_SHARE_WRITE
+-    void OpenRead(DWORD shareMode = FILE_SHARE_READ);  // FILE_SHARE_DELETE FILE_SHARE_READ FILE_SHARE_WRITE
+-    bool OpenReadNE(DWORD shareMode = FILE_SHARE_READ);
+-    void Create(DWORD shareMode = 0);
+-    bool CreateNE(DWORD shareMode = 0);
++    void Open(dword shareMode = 0);                    // FILE_SHARE_DELETE FILE_SHARE_READ FILE_SHARE_WRITE
++    void OpenRead(dword shareMode = FileShareRead);  // FILE_SHARE_DELETE FILE_SHARE_READ FILE_SHARE_WRITE
++    bool OpenReadNE(dword shareMode = FileShareRead);
++    void Create(dword shareMode = 0);
++    bool CreateNE(dword shareMode = 0);
+ 
+     void Close(void);
+ 
+-    DWORD Size(void) const;
+-    __int64 SizeFull(void) const;
++    dword Size(void) const;
++    std::int64_t SizeFull(void) const;
+ 
+-    __int64 PointerFull(void) const;
+-    void PointerFull(__int64 zn, int from = FILE_BEGIN) const;  // FILE_BEGIN FILE_CURRENT FILE_END
++    std::int64_t PointerFull(void) const;
++    void PointerFull(std::int64_t zn, int from = FileBegin) const;  // FILE_BEGIN FILE_CURRENT FILE_END
+ 
+-    DWORD Pointer(void) const;
+-    void Pointer(DWORD zn, int from = FILE_BEGIN) const;  // FILE_BEGIN FILE_CURRENT FILE_END
++    dword Pointer(void) const;
++    void Pointer(dword zn, int from = FileBegin) const;  // FILE_BEGIN FILE_CURRENT FILE_END
+ 
+-    void Read(void *buf, DWORD kolbyte);
+-    void Write(void *buf, DWORD kolbyte);
++    void Read(void *buf, dword kolbyte);
++    void Write(void *buf, dword kolbyte);
+ 
+     static bool FileExist(std::wstring &outname, const wchar *mname, const wchar *exts = NULL, bool withpar = false);
+ };
+ 
+-}  // namespace Base
+\ No newline at end of file
++}  // namespace Base
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_0FB3816B4B841947
+--- a/CHeap.hpp
++++ b/CHeap.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_1AAC2FC13B79899A
++#define SRHD_MATRIXGAME_SOURCE_HEADER_1AAC2FC13B79899A
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -5,15 +7,15 @@
+ 
+ #pragma once
+ 
+-#include "Tracer.hpp"
++#include <cstdlib>
++#include <cstddef>
+ #include "BaseDef.hpp"
+ 
+ #include <cstring> // for std::memset
+ #include <cstdint>
+ 
+-#if (defined _DEBUG) || (defined FORCE_ENABLE_MEM_SPY)
+-#define MEM_SPY_ENABLE
+-//#define DEAD_PTR_SPY_ENABLE
++#if defined(FORCE_ENABLE_MEM_SPY) || defined(MEM_SPY_ENABLE)
++#error Native CHeap uses sanitizers; Win32 memory spy is not ported
+ #endif
+ 
+ #ifdef DEAD_PTR_SPY_ENABLE
+@@ -141,7 +143,7 @@
+     static void StaticDeInit(void);
+ #endif
+ 
+-    static void AllocationError(int zn);
++    static void AllocationError(size_t zn);
+ 
+ #ifdef MEM_SPY_ENABLE
+     static void *Alloc(uint32_t size, const char *file, int line);
+@@ -340,3 +342,5 @@
+ #endif
+ 
+ }  // namespace Base
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_1AAC2FC13B79899A
+--- a/CList.hpp
++++ b/CList.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_F494E41B3F73AF7E
++#define SRHD_MATRIXGAME_SOURCE_HEADER_F494E41B3F73AF7E
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -5,6 +7,7 @@
+ 
+ #ifndef CLIST_HPP
+ #define CLIST_HPP
++#include <cstddef>
+ 
+ class CList {
+ protected:
+@@ -70,7 +73,7 @@
+ 
+     //-------------------------------------------------------//
+ 
+-    inline T *ListSub(T *item) throw() { return static_cast<T *>(this->sub(item)); }
++    inline T *ListSub(T *item) throw() { return static_cast<T *>(this->Sub(item)); }
+ 
+     //-------------------------------------------------------//
+ 
+@@ -78,7 +81,7 @@
+ 
+     //-------------------------------------------------------//
+ 
+-    inline T *ListInsert(T *head, T *to_item) throw() { return static_cast<T *>(this->Insert(item, to_item)); }
++    inline T *ListInsert(T *head, T *to_item) throw() { return static_cast<T *>(this->Insert(head, to_item)); }
+ 
+     //-------------------------------------------------------//
+ 
+@@ -104,3 +107,5 @@
+ };
+ 
+ #endif  //  #ifndef CLIST_HPP  //
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_F494E41B3F73AF7E
+--- a/CMain.cpp
++++ b/CMain.cpp
+@@ -8,7 +8,9 @@
+ #include "CFile.hpp"
+ 
+ #include "CReminder.hpp"
+-#include "Tracer.hpp"
++#if defined(_DEBUG) || defined(_TRACE) || defined(MEM_SPY_ENABLE)
++#error Native lifecycle requires the original release path; Windows debug tracer is not ported.
++#endif
+ 
+ namespace Base {
+ 
+--- a/CMain.hpp
++++ b/CMain.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_DF56D66F4989CF3E
++#define SRHD_MATRIXGAME_SOURCE_HEADER_DF56D66F4989CF3E
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -44,3 +46,5 @@
+ };
+ 
+ }  // namespace Base
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_DF56D66F4989CF3E
+--- a/CRC32.hpp
++++ b/CRC32.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_310DAA271764B21B
++#define SRHD_MATRIXGAME_SOURCE_HEADER_310DAA271764B21B
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -15,3 +17,5 @@
+ dword CalcCRC32_End(dword crc);
+ 
+ }  // namespace Base
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_310DAA271764B21B
+--- a/CReminder.cpp
++++ b/CReminder.cpp
+@@ -6,38 +6,57 @@
+ #include "CReminder.hpp"
+ 
+ namespace Base {
++namespace {
++bool ticking=false;
++SRemindCore* dispatch_owner=nullptr;
++bool owner_unlinked=false;
++struct TickGuard {
++    TickGuard(){ticking=true;}
++    ~TickGuard(){dispatch_owner=nullptr;owner_unlinked=false;ticking=false;}
++};
++}
++void SRemindCore::NotifyDown(SRemindCore* core) noexcept {
++    if(core==dispatch_owner) owner_unlinked=true;
++}
++bool SRemindCore::IsIdle() noexcept {return !ticking;}
++
+ 
+ SRemindCore *SRemindCore::first;
+ SRemindCore *SRemindCore::last;
+ SRemindCore *SRemindCore::current;
+-int SRemindCore::gtime;
+-int SRemindCore::ctime;
++std::int64_t SRemindCore::gtime;
++std::int64_t SRemindCore::ctime;
+ 
+ void SRemindCore::Takt(int ms) {
+-    if (first == nullptr)
+-        return;
+-    if (current == nullptr)
+-        current = first;
+-
+-    gtime += ms;
+-    while (gtime > ctime) {
+-        int checks = ms / CHECK_TIME;
+-        if (checks == 0)
+-            checks = 1;
+-        ctime += checks * CHECK_TIME;
+-
+-        while (checks-- > 0) {
+-            current = current->next;
+-            if (current == nullptr)
+-                current = first;
+-            if (gtime > current->time) {
+-                if (!current->handler(current->param)) {
+-                    current->Down();
+-                }
+-                if (current == nullptr)
+-                    current = first;
+-                if (current == nullptr)
+-                    return;
++    if(ticking) throw std::logic_error("recursive MatrixGame resource tick");
++    if(ms<0 || gtime<0 || ctime<0) throw std::invalid_argument("invalid resource tick time");
++    if(first==nullptr) return; // Preserve original idle-clock behavior.
++    if(gtime>std::numeric_limits<std::int64_t>::max()-ms)
++        throw std::overflow_error("resource tick time");
++    TickGuard guard;
++    if(current==nullptr) current=first;
++    gtime+=ms;
++    while(gtime>ctime) {
++        int checks=ms/CHECK_TIME;
++        if(checks==0) checks=1;
++        const auto advance=std::int64_t(checks)*CHECK_TIME;
++        if(ctime>std::numeric_limits<std::int64_t>::max()-advance)
++            throw std::overflow_error("resource check time");
++        ctime+=advance;
++        while(checks-->0) {
++            current=current->next;
++            if(current==nullptr) current=first;
++            if(gtime>current->time) {
++                auto* target=current;
++                dispatch_owner=target;owner_unlinked=false;
++                const bool dead=target->handler(target->param);
++                const bool was_unlinked=owner_unlinked;
++                dispatch_owner=nullptr;owner_unlinked=false;
++                // Down/destruction may have advanced current, freed target or
++                // reused its address. Never unlink that next/new owner.
++                if(!dead && !was_unlinked) target->Down();
++                if(current==nullptr) current=first;
++                if(current==nullptr) return;
+             }
+         }
+     }
+--- a/CReminder.hpp
++++ b/CReminder.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_F32F1789821AAF49
++#define SRHD_MATRIXGAME_SOURCE_HEADER_F32F1789821AAF49
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -6,6 +8,8 @@
+ #pragma once
+ 
+ #include <cstdint>
++#include <limits>
++#include <stdexcept>
+ #include "BaseDef.hpp"
+ 
+ namespace Base {
+@@ -27,19 +31,25 @@
+  * It seems like it does not give you a good guarantee as of exact timing of the callback execution.
+  *
+  * REMIND_HANDLER handler is pointer to the callback function which should take void* as a parameter and returns bool:
+- *                  false if the scheduler has to be deleted or true otherwise.
++ *                  false requests unlinking the still-registered owner; true leaves unlinking to the callback.
+  */
+ struct SRemindCore {
++    // Single engine/render thread. Callbacks may unlink/delete resources;
++    // recursively ticking or resetting a live scheduler is rejected.
++    static void NotifyDown(SRemindCore*) noexcept;
++    static bool IsIdle() noexcept;
++    SRemindCore(const SRemindCore&)=delete;
++    SRemindCore& operator=(const SRemindCore&)=delete;
+     static SRemindCore *first;
+     static SRemindCore *last;
+     static SRemindCore *current;
+ 
+-    static int gtime; // Global time
+-    static int ctime; // Checking time (increases in steps)
++    static std::int64_t gtime; // Global time
++    static std::int64_t ctime; // Checking time (increases in steps)
+ 
+     SRemindCore *next;
+     SRemindCore *prev;
+-    int time;
++    std::int64_t time;
+     REMIND_HANDLER handler;
+     uintptr_t param;
+ 
+@@ -47,6 +57,7 @@
+     ~SRemindCore(void) { Down(); }
+ 
+     static void StaticInit(void) {
++        if(first || !IsIdle()) throw std::logic_error("reset of live MatrixGame resource scheduler");
+         first = nullptr;
+         last = nullptr;
+         current = nullptr;
+@@ -55,6 +66,7 @@
+     }
+ 
+     void Down(void) {
++        NotifyDown(this);
+         if (current == this)
+             current = this->next;
+         LIST_DEL_CLEAR(this, first, last, prev, next);
+@@ -66,6 +78,9 @@
+      * @param nexttime time until callback is called in ms. Can be overridden by another Use().
+      */
+     void Use(int nexttime) {
++        if(!handler || nexttime<0) throw std::invalid_argument("invalid resource reminder");
++        if(gtime<0 || gtime>std::numeric_limits<std::int64_t>::max()-nexttime)
++            throw std::overflow_error("resource reminder time");
+         if (first != nullptr) {
+             if ((((uintptr_t)next) | ((uintptr_t)prev)) == 0 && (this != first)) {
+                 LIST_ADD(this, first, last, prev, next);
+@@ -158,3 +173,5 @@
+ //};
+ //
+ }  // namespace Base
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_F32F1789821AAF49
+--- a/CStorage.cpp
++++ b/CStorage.cpp
+@@ -7,96 +7,124 @@
+ 
+ #include "CStorage.hpp"
+ #include "CRC32.hpp"
+-
+-#undef ZEXPORT
+-#define ZEXPORT __cdecl
++#include "utf16.hpp"
++#include "CFile.hpp"
++#include "storage_limits.hpp"
++#include <algorithm>
++#include <climits>
++#include <span>
++#include <utility>
++#include <vector>
++
+ 
+ #include "zlib.h"
+ 
+ namespace Base {
+ 
+-static int ZL03_UnCompress(CBuf &out, BYTE *in, int inlen) {
++// Bounded native implementation of the original ZL03 block framing.
++static int ZL03_UnCompress(CBuf& out, byte* input, int input_size, size_t decoded_limit = matrixgame::native::StorageLimit) {
++    using matrixgame::native::StorageLimit;
++    out = CBuf{};
++    if (decoded_limit > StorageLimit || input_size < 8 || !input || memcmp(input, "ZL03", 4) != 0) return 0;
++    const auto read32 = [](const byte* p) {
++        return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
++    };
++    const auto blocks = read32(input + 4);
++    if (!blocks || blocks > (decoded_limit + 64999) / 65000) return 0;
++    // Check the complete frame before reserving the advertised decoded capacity.
++    // A truncated header with a plausible large block count must not trigger that allocation.
++    size_t frame = 8;
++    for (uint32_t block = 0; block < blocks; ++block) {
++        if (frame > size_t(input_size) || size_t(input_size) - frame < 4) return 0;
++        const auto packed = read32(input + frame); frame += 4;
++        if (!packed || packed > compressBound(65000) || packed > size_t(input_size) - frame) return 0;
++        frame += packed;
++    }
++    if (frame != size_t(input_size)) return 0;
++    // Allocate once: repeated vector growth can retain nearly twice the decoded bytes.
++    out.Len(std::min(size_t(blocks) * 65000, decoded_limit));
++    if (out.Capacity() > decoded_limit) { out = CBuf{}; return 0; }
++    size_t cursor = 8, written = 0;
++    for (uint32_t block = 0; block < blocks; ++block) {
++        if (cursor > size_t(input_size) || size_t(input_size) - cursor < 4) { out.Clear(); return 0; }
++        const auto packed = read32(input + cursor); cursor += 4;
++        if (!packed || packed > compressBound(65000) || packed > size_t(input_size) - cursor) { out.Clear(); return 0; }
++        const auto before = written;
++        if (before >= out.Len()) { out.Clear(); return 0; }
++        const auto room = std::min(size_t(65000), out.Len() - before);
++        uLongf decoded = room;
++        uLong consumed = packed;
++        const auto result = uncompress2(out.Buff<byte>() + before, &decoded, input + cursor, &consumed);
++        if (result != Z_OK || consumed != packed || !decoded || (block + 1 < blocks && decoded != 65000)) {
++            out.Clear(); return 0;
++        }
++        written += decoded; cursor += packed;
++    }
++    if (cursor != size_t(input_size)) { out.Clear(); return 0; }
++    out.Len(written); out.Pointer(0);
++    return static_cast<int>(out.Len());
++}
++static void ZL03_Compression(CBuf& out, byte* input, int input_size) {
++    using matrixgame::native::StorageLimit;
++    if (input_size < 0 || size_t(input_size) > StorageLimit || (!input && input_size)) ERROR_E;
+     out.Clear();
+-
+-    if (inlen < 8)
+-        return 0;
+-    if (*(in + 0) != 'Z' || *(in + 1) != 'L' || *(in + 2) != '0' || *(in + 3) != '3')
+-        return 0;
+-
+-    int cnt = *(int *)(in + 4);
+-
+-    int optr = 0;
+-    int iptr = 8;
+-
+-    for (; cnt > 0; --cnt) {
+-        out.Pointer(optr);
+-        out.Expand(65000);
+-
+-        DWORD len = out.Len() - optr;
+-        int szb = *(DWORD *)(in + iptr);
+-        if (uncompress(out.Buff<BYTE>() + optr, &len, in + iptr + 4, szb) != Z_OK) {
+-            out.Clear();
+-            return 0;
+-        }
+-
+-        iptr += szb + 4;
+-        optr += len;
+-        out.SetLenNoShrink(optr);
+-    }
+-
+-    out.SetLenNoShrink(optr);
+-    return optr;
+-}
+-
+-static void ZL03_Compression(CBuf &out, BYTE *in, int inlen) {
+-    out.Clear();
+-    out.Add<uint8_t>('Z');
+-    out.Add<uint8_t>('L');
+-    out.Add<uint8_t>('0');
+-    out.Add<uint8_t>('3');
+-    out.Add<uint32_t>(0);  // will be updated. blocks count
+-
+-    int cnt = 0;
+-
+-    int ptro = out.Pointer();
+-    int ptri = 0;
+-
+-    int szi = inlen;
+-
+-    while (szi >= 65000) {
+-        out.Pointer(ptro);
+-        out.Expand(65536 * 2);
+-
+-        DWORD len = out.Len() - ptro + 4;
+-        int res = compress2(out.Buff<BYTE>() + ptro + 4, &len, in + ptri, 65000, Z_BEST_COMPRESSION);
+-        if (res != Z_OK) {
+-            debugbreak();
+-        }
+-        ptri += 65000;
+-
+-        *(DWORD *)(out.Buff<BYTE>() + ptro) = len;
+-        ptro += len + 4;
+-        out.SetLenNoShrink(ptro);
+-
+-        szi -= 65000;
+-        ++cnt;
+-    }
+-
+-    if (szi > 0) {
+-        out.Pointer(ptro);
+-        out.Expand(szi * 2);
+-
+-        DWORD len = szi;
+-        compress2(out.Buff<BYTE>() + ptro + 4, &len, in + ptri, szi, Z_BEST_COMPRESSION);
+-
+-        *(DWORD *)(out.Buff<BYTE>() + ptro) = len;
+-        ptro += len + 4;
+-
+-        ++cnt;
+-    }
+-
+-    out.SetLenNoShrink(ptro);
+-    *(DWORD *)(out.Buff<BYTE>() + 4) = cnt;
++    const uint32_t blocks = (uint32_t(input_size) + 64999) / 65000;
++    out.Add("ZL03", 4); out.Add<uint32_t>(blocks);
++    for (size_t cursor = 0; cursor < size_t(input_size); cursor += 65000) {
++        const auto count = std::min(size_t(65000), size_t(input_size) - cursor);
++        std::vector<byte> packed(compressBound(count));
++        uLongf size = packed.size();
++        if (compress2(packed.data(), &size, input + cursor, count, Z_BEST_COMPRESSION) != Z_OK) ERROR_E;
++        if (size > StorageLimit - 4 || out.Len() > StorageLimit - size - 4) ERROR_E;
++        out.Add<uint32_t>(static_cast<uint32_t>(size)); out.Add(packed.data(), size);
++    }
++}
++
++// Validate and budget the whole decoded STRG body before allocating records.
++static bool StoragePreflight(std::span<const byte> data, size_t retained_input) {
++    constexpr auto limit = matrixgame::native::StorageLimit;
++    size_t at = 0, budget = retained_input;
++    const auto add = [&](size_t count, size_t size) {
++        if (size && count > (limit - std::min(limit, budget)) / size) return false;
++        budget += count * size; return budget <= limit;
++    };
++    const auto u32 = [&](uint32_t& value) {
++        if (at > data.size() || data.size() - at < 4) return false;
++        value = uint32_t(data[at]) | uint32_t(data[at + 1]) << 8 |
++            uint32_t(data[at + 2]) << 16 | uint32_t(data[at + 3]) << 24;
++        at += 4; return true;
++    };
++    const auto name = [&]() {
++        size_t units = 0;
++        while (at <= data.size() && data.size() - at >= 2) {
++            const auto ch = matrixgame::native::Utf16Unit(data.data() + at); at += 2;
++            if (!ch) return add(units * 2 + 1, sizeof(wchar_t)); // Allow geometric wstring growth.
++            ++units;
++        }
++        return false;
++    };
++    uint32_t records;
++    if (!u32(records) || records > INT_MAX || !add(records, sizeof(CStorageRecord))) return false;
++    for (uint32_t record = 0; record < records; ++record) {
++        uint32_t items;
++        if (!name() || !u32(items) || items > INT_MAX || !add(items, sizeof(CStorageRecordItem))) return false;
++        for (uint32_t item = 0; item < items; ++item) {
++            uint32_t type, bytes;
++            if (!name() || !u32(type) || (type & ~uint32_t(ST_COMPRESSED)) > uint32_t(ST_WCHAR) ||
++                !u32(bytes) || bytes > data.size() - at || !add(1, sizeof(CDataBuf))) return false;
++            size_t decoded = bytes;
++            if (type & uint32_t(ST_COMPRESSED)) {
++                if (bytes < 8 || memcmp(data.data() + at, "ZL03", 4)) return false;
++                const auto p = data.data() + at + 4;
++                const auto count = uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
++                if (!count || count > (limit + 64999) / 65000) return false;
++                decoded = size_t(count) * 65000; // Conservative final-block budget.
++            }
++            if (!add(std::max(decoded, size_t(24)), 1)) return false;
++            at += bytes;
++        }
++    }
++    return at == data.size();
+ }
+ 
+ CStorageRecordItem::~CStorageRecordItem() {}
+@@ -112,8 +140,9 @@
+     }
+ }
+ 
+-DWORD CStorageRecordItem::CalcUniqID(DWORD xi) {
+-    DWORD x = CalcCRC32_Buf(xi, m_Name.c_str(), m_Name.length() * sizeof(wchar));
++dword CStorageRecordItem::CalcUniqID(dword xi) {
++    const auto name = matrixgame::native::EncodeUtf16LE(m_Name);
++    dword x = CalcCRC32_Buf(xi, name.data(), int(name.size()));
+     x = CalcCRC32_Buf(x, m_Buf->Get(), m_Buf->Len());
+     x = CalcCRC32_Buf(x, &m_Type, sizeof(m_Type));
+     return x;
+@@ -121,13 +150,14 @@
+ 
+ void CStorageRecordItem::Save(CBuf &buf, bool compression) {
+     ASSERT(m_Buf);
++    m_Buf->ValidateSerialized(m_Type);
+     m_Buf->Compact();
+     buf.WStr(m_Name);
+ 
+     if (compression) {
+         buf.Add<uint32_t>(m_Type | ST_COMPRESSED);
+         CBuf cb;
+-        ZL03_Compression(cb, (BYTE *)m_Buf->Get(), m_Buf->Len());
++        ZL03_Compression(cb, (byte *)m_Buf->Get(), m_Buf->Len());
+ 
+         buf.Add<uint32_t>(cb.Len());
+         buf.Add(cb.Get(), cb.Len());
+@@ -139,23 +169,24 @@
+     }
+ }
+ bool CStorageRecordItem::Load(CBuf &buf) {
+-    ASSERT(m_Buf);
+-
+-    m_Name = buf.WStr();
+-    m_Type = (EStorageType)buf.Get<DWORD>();
+-    DWORD sz = buf.Get<DWORD>();
+-
+-    if (m_Type & ST_COMPRESSED) {
+-        m_Type = (EStorageType)(m_Type & ST_COMPRESSED);
+-        if (0 == ZL03_UnCompress(*m_Buf, buf.Buff<BYTE>() + buf.Pointer(), sz))
+-            return false;
+-    }
+-    else {
+-        m_Buf->Clear();
+-        m_Buf->Expand(sz);
+-        buf.Get(m_Buf->Get(), sz);
+-    }
+-
++    auto name = buf.WStr();
++    const auto raw_type = buf.Get<dword>();
++    const auto type = EStorageType(raw_type & ~uint32_t(ST_COMPRESSED));
++    if (uint32_t(type) > uint32_t(ST_WCHAR)) return false;
++    const auto size = buf.Get<dword>();
++    if (buf.Pointer() > buf.Len() || size > buf.Len() - buf.Pointer() ||
++        size > matrixgame::native::StorageLimit) return false;
++    CDataBuf candidate(nullptr, type);
++    if (raw_type & uint32_t(ST_COMPRESSED)) {
++        if (!ZL03_UnCompress(candidate, buf.Buff<byte>() + buf.Pointer(), int(size))) return false;
++        buf.Pointer(buf.Pointer() + size);
++    } else {
++        candidate.Len(size); buf.Get(candidate.Get(), size);
++    }
++    candidate.ValidateSerialized(type);
++    if (!m_Buf) ERROR_E;
++    *m_Buf = std::move(candidate);
++    m_Name = std::move(name); m_Type = type;
+     return true;
+ }
+ 
+@@ -170,18 +201,28 @@
+ }
+ 
+ void CStorageRecord::AddItem(const CStorageRecordItem &item) {
+-    ++m_ItemsCount;
+-    m_Items = (CStorageRecordItem *)HAllocEx(m_Items, sizeof(CStorageRecordItem) * m_ItemsCount, m_Heap);
+-    new(&m_Items[m_ItemsCount - 1]) CStorageRecordItem(item);
+-    // m_Items[m_ItemsCount-1].InitBuf(m_Heap);
+-}
+-
+-CStorageRecord::CStorageRecord(const CStorageRecord &rec) : m_Heap(rec.m_Heap), m_Name{rec.m_Name} {
+-    m_ItemsCount = rec.m_ItemsCount;
+-    m_Items = (CStorageRecordItem *)HAlloc(sizeof(CStorageRecordItem) * m_ItemsCount, m_Heap);
++    if (m_ItemsCount < 0 || size_t(m_ItemsCount) >= matrixgame::native::StorageLimit / sizeof(CStorageRecordItem)) ERROR_E;
++    auto* items = static_cast<CStorageRecordItem*>(HAlloc(sizeof(CStorageRecordItem) * size_t(m_ItemsCount + 1), m_Heap));
++    try { new(items + m_ItemsCount) CStorageRecordItem(item); } catch (...) { HFree(items, m_Heap); throw; }
+     for (int i = 0; i < m_ItemsCount; ++i) {
+-        new(&m_Items[i]) CStorageRecordItem(rec.m_Items[i]);
+-        m_Items[i].InitBuf(m_Heap);
++        new(items + i) CStorageRecordItem(std::move(m_Items[i])); m_Items[i].~CStorageRecordItem();
++    }
++    HFree(m_Items, m_Heap); m_Items = items; ++m_ItemsCount;
++}
++
++CStorageRecord::CStorageRecord(const CStorageRecord &rec)
++    : m_Heap(rec.m_Heap), m_Name(rec.m_Name), m_Items(nullptr), m_ItemsCount(0) {
++    if (rec.m_ItemsCount < 0 || size_t(rec.m_ItemsCount) > matrixgame::native::StorageLimit / sizeof(CStorageRecordItem)) ERROR_E;
++    if (!rec.m_ItemsCount) return;
++    m_Items = static_cast<CStorageRecordItem*>(HAlloc(sizeof(CStorageRecordItem) * size_t(rec.m_ItemsCount), m_Heap));
++    try {
++        for (int i = 0; i < rec.m_ItemsCount; ++i) {
++            new(m_Items + i) CStorageRecordItem(rec.m_Items[i]); ++m_ItemsCount;
++            m_Items[i].InitBuf(m_Heap);
++        }
++    } catch (...) {
++        for (int i = 0; i < m_ItemsCount; ++i) { m_Items[i].ReleaseBuf(m_Heap); m_Items[i].~CStorageRecordItem(); }
++        HFree(m_Items, m_Heap); throw;
+     }
+ }
+ 
+@@ -201,8 +242,9 @@
+     }
+ }
+ 
+-DWORD CStorageRecord::CalcUniqID(DWORD xi) {
+-    DWORD x = CalcCRC32_Buf(xi, m_Name.c_str(), m_Name.length() * sizeof(wchar));
++dword CStorageRecord::CalcUniqID(dword xi) {
++    const auto name = matrixgame::native::EncodeUtf16LE(m_Name);
++    dword x = CalcCRC32_Buf(xi, name.data(), int(name.size()));
+     for (int i = 0; i < m_ItemsCount; ++i) {
+         x = m_Items[i].CalcUniqID(x);
+     }
+@@ -210,34 +252,17 @@
+ }
+ 
+ bool CStorageRecord::Load(CBuf &buf) {
+-    if (m_Items) {
+-        for (int i = 0; i < m_ItemsCount; ++i) {
+-            m_Items[i].ReleaseBuf(m_Heap);
+-            m_Items[i].~CStorageRecordItem();
+-        }
+-        HFree(m_Items, m_Heap);
+-        m_Items = NULL;
+-    }
+-
+-    m_Name = buf.WStr();
+-    m_ItemsCount = buf.Get<DWORD>();
+-    if (m_ItemsCount == 0)
+-        return true;
+-
+-    m_Items = (CStorageRecordItem *)HAlloc(sizeof(CStorageRecordItem) * m_ItemsCount, m_Heap);
+-    for (int i = 0; i < m_ItemsCount; ++i) {
+-        new(&m_Items[i]) CStorageRecordItem(m_Heap);
+-        if (!m_Items[i].Load(buf)) {
+-            for (int j = 0; j <= i; ++j) {
+-                m_Items[j].ReleaseBuf(m_Heap);
+-                m_Items[j].~CStorageRecordItem();
+-            }
+-            HFree(m_Items, m_Heap);
+-            m_Items = NULL;
+-            m_ItemsCount = 0;
+-            return false;
+-        }
+-    }
++    CStorageRecord loaded(m_Heap);
++    loaded.m_Name = buf.WStr();
++    const auto count = buf.Get<dword>();
++    if (count > INT_MAX || count > (buf.Len() - buf.Pointer()) / 10 ||
++        count > matrixgame::native::StorageLimit / sizeof(CStorageRecordItem)) return false;
++    if (count) loaded.m_Items = static_cast<CStorageRecordItem*>(HAlloc(sizeof(CStorageRecordItem) * size_t(count), m_Heap));
++    for (dword i = 0; i < count; ++i) {
++        new(loaded.m_Items + i) CStorageRecordItem(m_Heap); ++loaded.m_ItemsCount;
++        if (!loaded.m_Items[i].Load(buf)) return false;
++    }
++    std::swap(m_Items, loaded.m_Items); std::swap(m_ItemsCount, loaded.m_ItemsCount); m_Name.swap(loaded.m_Name);
+     return true;
+ }
+ 
+@@ -260,21 +285,23 @@
+ }
+ 
+ void CStorage::AddRecord(const CStorageRecord &sr) {
+-    ++m_RecordsCnt;
+-    m_Records = (CStorageRecord *)HAllocEx(m_Records, sizeof(CStorageRecord) * m_RecordsCnt, m_Heap);
+-    new(&m_Records[m_RecordsCnt - 1]) CStorageRecord(sr);
++    if (m_RecordsCnt < 0 || size_t(m_RecordsCnt) >= matrixgame::native::StorageLimit / sizeof(CStorageRecord)) ERROR_E;
++    auto* records = static_cast<CStorageRecord*>(HAlloc(sizeof(CStorageRecord) * size_t(m_RecordsCnt + 1), m_Heap));
++    try { new(records + m_RecordsCnt) CStorageRecord(sr); } catch (...) { HFree(records, m_Heap); throw; }
++    for (int i = 0; i < m_RecordsCnt; ++i) {
++        new(records + i) CStorageRecord(std::move(m_Records[i])); m_Records[i].~CStorageRecord();
++    }
++    HFree(m_Records, m_Heap); m_Records = records; ++m_RecordsCnt;
+ }
+ 
+ void CStorage::DelRecord(const wchar *table) {
+-    for (int i = 0; i < m_RecordsCnt; ++i) {
+-        if (m_Records[i].GetName() == table) {
+-            m_Records[i].~CStorageRecord();
+-            --m_RecordsCnt;
+-            if (m_RecordsCnt != i)
+-                memcpy(m_Records + i, m_Records + m_RecordsCnt, sizeof(CStorageRecord));
+-
+-            break;
+-        }
++    for (int i = 0; i < m_RecordsCnt; ++i) if (m_Records[i].GetName() == table) {
++        m_Records[i].~CStorageRecord(); --m_RecordsCnt;
++        if (i != m_RecordsCnt) {
++            new(m_Records + i) CStorageRecord(std::move(m_Records[m_RecordsCnt]));
++            m_Records[m_RecordsCnt].~CStorageRecord();
++        }
++        return;
+     }
+ }
+ 
+@@ -296,8 +323,8 @@
+     return NULL;
+ }
+ 
+-DWORD CStorage::CalcUniqID(void) {
+-    DWORD x = 0xFFFFFFFF;
++dword CStorage::CalcUniqID(void) {
++    dword x = 0xFFFFFFFF;
+     for (int i = 0; i < m_RecordsCnt; ++i) {
+         x = m_Records[i].CalcUniqID(x);
+     }
+@@ -320,8 +347,13 @@
+ }
+ 
+ bool CStorage::Load(const wchar *fname) {
+-    CBuf buf;
+-    buf.LoadFromFile(fname);
++    if (!fname) return false;
++    CFile file(fname, std::wstring(fname).size());
++    file.OpenRead();
++    const auto size = file.SizeFull();
++    if (size < 12 || uint64_t(size) > matrixgame::native::StorageLimit) return false;
++    CBuf buf; buf.Len(size_t(size));
++    file.Read(buf.Get(), size_t(size));
+     return Load(buf);
+ }
+ 
+@@ -337,119 +369,37 @@
+ 
+     if (compression) {
+         CBuf buf2;
+-        ZL03_Compression(buf2, buf.Buff<BYTE>() + 8, buf.Len() - 8);
++        ZL03_Compression(buf2, buf.Buff<byte>() + 8, buf.Len() - 8);
+         buf.SetLenNoShrink(8);
+         buf.Expand(buf2.Len());
+         buf.SetLenNoShrink(8 + buf2.Len());
+-        memcpy(buf.Buff<BYTE>() + 8, buf2.Get(), buf2.Len());
++        memcpy(buf.Buff<byte>() + 8, buf2.Get(), buf2.Len());
+     }
+ }
+ 
+ bool CStorage::Load(CBuf &buf_in) {
++    if (buf_in.Len() < 12 || buf_in.Capacity() > matrixgame::native::StorageLimit) return false;
+     buf_in.Pointer(0);
+-    DWORD tag = buf_in.Get<DWORD>();
+-    if (tag != 0x47525453)
+-        return false;
+-    DWORD ver = buf_in.Get<DWORD>();
+-
+-    if (ver > 1)
+-        return false;
+-
+-    CBuf buf2;
+-    CBuf *buf = &buf_in;
+-
+-    if (ver == 1) {
+-        // compression!
+-        ZL03_UnCompress(buf2, buf_in.Buff<BYTE>() + 8, buf_in.Len() - 8);
+-        buf = &buf2;
+-        buf2.Pointer(0);
+-    }
+-
+-    if (m_Records) {
+-        for (int i = 0; i < m_RecordsCnt; ++i) {
+-            m_Records[i].~CStorageRecord();
+-        }
+-        HFree(m_Records, m_Heap);
+-        m_Records = NULL;
+-    }
+-
+-    m_RecordsCnt = buf->Get<DWORD>();
+-    if (m_RecordsCnt == 0)
+-        return true;
+-
+-    m_Records = (CStorageRecord *)HAlloc(sizeof(CStorageRecord) * m_RecordsCnt, m_Heap);
+-    for (int i = 0; i < m_RecordsCnt; ++i) {
+-        new(&m_Records[i]) CStorageRecord(m_Heap);
+-        if (!m_Records[i].Load(*buf)) {
+-            for (int j = 0; j <= i; ++j) {
+-                m_Records[j].~CStorageRecord();
+-            }
+-            HFree(m_Records, m_Heap);
+-            m_Records = NULL;
+-            m_RecordsCnt = 0;
+-            return false;
+-        }
+-    }
++    if (buf_in.Get<dword>() != 0x47525453) return false;
++    const auto version = buf_in.Get<dword>();
++    if (version > 1) return false;
++    CBuf decoded; CBuf* body = &buf_in;
++    size_t retained = buf_in.Capacity();
++    if (version == 1) {
++        if (!ZL03_UnCompress(decoded, buf_in.Buff<byte>() + 8, int(buf_in.Len() - 8), matrixgame::native::StorageLimit - retained)) return false;
++        body = &decoded; retained += decoded.Capacity();
++    }
++    if (!StoragePreflight(std::span<const byte>(body->Buff<byte>() + body->Pointer(), body->Len() - body->Pointer()), retained)) return false;
++    CStorage loaded(m_Heap);
++    const auto count = body->Get<dword>();
++    if (count) loaded.m_Records = static_cast<CStorageRecord*>(HAlloc(sizeof(CStorageRecord) * size_t(count), m_Heap));
++    for (dword i = 0; i < count; ++i) {
++        new(loaded.m_Records + i) CStorageRecord(m_Heap); ++loaded.m_RecordsCnt;
++        if (!loaded.m_Records[i].Load(*body)) return false;
++    }
++    if (body->Pointer() != body->Len()) return false;
++    std::swap(m_Records, loaded.m_Records); std::swap(m_RecordsCnt, loaded.m_RecordsCnt);
+     return true;
+ }
+ 
+-void CStorage::StoreBlockPar(const wchar *root, const CBlockPar &bp) {
+-    DTRACE();
+-
+-    std::wstring root_name(root);
+-
+-    CStorageRecord sr(root_name, m_Heap);
+-    sr.AddItem(CStorageRecordItem(L"0", ST_WCHAR));
+-    sr.AddItem(CStorageRecordItem(L"1", ST_WCHAR));
+-    sr.AddItem(CStorageRecordItem(L"2", ST_WCHAR));
+-    sr.AddItem(CStorageRecordItem(L"3", ST_WCHAR));
+-    AddRecord(sr);
+-
+-    CDataBuf *propkey = GetBuf(root, L"0", ST_WCHAR);
+-    CDataBuf *propval = GetBuf(root, L"1", ST_WCHAR);
+-
+-    int cnt = bp.ParCount();
+-    for (int i = 0; i < cnt; ++i) {
+-        propkey->AddWStr(bp.ParGetName(i));
+-        propval->AddWStr(bp.ParGet(i));
+-    }
+-
+-    int uniq = 0;
+-
+-    propkey = GetBuf(root, L"2", ST_WCHAR);
+-    propval = GetBuf(root, L"3", ST_WCHAR);
+-    cnt = bp.BlockCount();
+-
+-    std::wstring uniq_s;
+-    for (int i = 0; i < cnt; ++i) {
+-        propkey->AddWStr(bp.BlockGetName(i));
+-
+-        do {
+-            uniq_s = utils::format(L"%d", uniq);
+-            uniq++;
+-        }
+-        while (IsTablePresent(uniq_s.c_str()));
+-
+-        propval->AddWStr(uniq_s);
+-        StoreBlockPar(uniq_s.c_str(), *bp.BlockGet(i));
+-    }
+-}
+-
+-void CStorage::RestoreBlockPar(const wchar *root, CBlockPar &bp) {
+-    CDataBuf *propkey = GetBuf(root, L"0", ST_WCHAR);
+-    CDataBuf *propval = GetBuf(root, L"1", ST_WCHAR);
+-
+-    for (DWORD i = 0; i < propkey->GetArraysCount(); ++i) {
+-        bp.ParAdd(propkey->GetAsWStr(i), propval->GetAsWStr(i));
+-    }
+-
+-    propkey = GetBuf(root, L"2", ST_WCHAR);
+-    propval = GetBuf(root, L"3", ST_WCHAR);
+-
+-    for (DWORD i = 0; i < propkey->GetArraysCount(); ++i) {
+-        CBlockPar *bp1 = bp.BlockAdd(propkey->GetAsWStr(i));
+-        RestoreBlockPar(propval->GetAsWStr(i).c_str(), *bp1);
+-    }
+-}
+-
+ }  // namespace Base
+--- a/CStorage.hpp
++++ b/CStorage.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_90A4ACD79379588C
++#define SRHD_MATRIXGAME_SOURCE_HEADER_90A4ACD79379588C
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -6,13 +8,22 @@
+ #ifndef STORAGE_INCLUDE
+ #define STORAGE_INCLUDE
+ 
+-#include <windows.h>
++#include <algorithm>
++#include <bit>
++#include <climits>
++#include <span>
++#include <utility>
++#include "utf16.hpp"
++#include "storage_limits.hpp"
+ 
+ #include "CHeap.hpp"
+ #include "CException.hpp"
+ #include "CBlockPar.hpp"
+ 
+ namespace Base {
++static_assert(std::endian::native == std::endian::little);
++static_assert(sizeof(dword) == 4);
++
+ 
+ enum EStorageType {
+     ST_INT32,
+@@ -30,41 +41,69 @@
+ }
+ 
+ class CDataBuf : public CBuf {
++    #pragma pack(push, 1)
+     struct SDataBufHeader {
+-        DWORD alloc_table_disp;
+-        DWORD arrays_count;
++        dword alloc_table_disp;
++        dword arrays_count;
+         int element_type_size;
+     };
+ 
+     struct SDataBufAllocTableEntry {
+-        DWORD disp;
+-        DWORD count;
+-        DWORD allocated_count;
++        dword disp;
++        dword count;
++        dword allocated_count;
+     };
+-
++    #pragma pack(pop)
++    static_assert(sizeof(SDataBufHeader) == 12 && sizeof(SDataBufAllocTableEntry) == 12);
++
++    SDataBufHeader* CheckedHeader() {
++        if (Len() < sizeof(SDataBufHeader) || Len() > matrixgame::native::StorageLimit) ERROR_E;
++        auto* header = Buff<SDataBufHeader>();
++        if (header->element_type_size != 1 && header->element_type_size != 2 &&
++            header->element_type_size != 4 && header->element_type_size != 8) ERROR_E;
++        if (header->arrays_count > INT_MAX || header->alloc_table_disp < sizeof(SDataBufHeader) ||
++            header->alloc_table_disp > Len() || header->arrays_count >
++            (Len() - header->alloc_table_disp) / sizeof(SDataBufAllocTableEntry)) ERROR_E;
++        return header;
++    }
++    void ValidateEntry(const SDataBufAllocTableEntry& entry) {
++        const auto* header = CheckedHeader();
++        if (entry.count > entry.allocated_count || entry.disp < sizeof(SDataBufHeader) ||
++            entry.disp > header->alloc_table_disp || entry.allocated_count >
++            (header->alloc_table_disp - entry.disp) / size_t(header->element_type_size)) ERROR_E;
++    }
+     SDataBufAllocTableEntry *TableEntry(int i) {
+-        SDataBufHeader *header = Buff<SDataBufHeader>();
+-        return (SDataBufAllocTableEntry *)(Buff<BYTE>() + header->alloc_table_disp +
+-                                           i * sizeof(SDataBufAllocTableEntry));
++        const auto* header = CheckedHeader();
++        if (i < 0 || dword(i) >= header->arrays_count) ERROR_E;
++        auto* entry = reinterpret_cast<SDataBufAllocTableEntry*>(Buff<byte>() + header->alloc_table_disp +
++            size_t(i) * sizeof(SDataBufAllocTableEntry));
++        ValidateEntry(*entry); return entry;
+     }
+ 
+     template <class D>
+     D *GetFirstElement(SDataBufAllocTableEntry *te) {
+-        return (D *)(Buff<BYTE>() + te->disp);
++        ValidateEntry(*te);
++        auto* address = Buff<byte>() + te->disp;
++        if (reinterpret_cast<uintptr_t>(address) % alignof(D)) ERROR_E;
++        return reinterpret_cast<D*>(address);
+     }
+     template <class D>
+     D *GetEndElement(SDataBufAllocTableEntry *te) {
+-        return ((D *)(Buff<BYTE>() + te->disp)) + te->count;
+-    }
+-
+-    void ExpandArray(DWORD i, DWORD sz) {
++        auto* begin = GetFirstElement<D>(te);
++        if (te->count > (Len() - te->disp) / sizeof(D)) ERROR_E;
++        return begin + te->count;
++    }
++
++    void ExpandArray(dword i, dword sz) {
++        CheckedHeader();
++        if (sz > matrixgame::native::StorageLimit - Len()) ERROR_E;
+         Expand(sz);
+         SDataBufHeader *header = Buff<SDataBufHeader>();
+         ++i;
+ 
+-        BYTE *data0 = (header->arrays_count <= i) ? (Buff<BYTE>() + header->alloc_table_disp)
+-                                                  : GetFirstElement<BYTE>(TableEntry(i));
+-        BYTE *data1 = BuffEnd<BYTE>() - sz;
++        byte *data0 = (header->arrays_count <= i) ? (Buff<byte>() + header->alloc_table_disp)
++                                                  : GetFirstElement<byte>(TableEntry(i));
++        byte *data1 = BuffEnd<byte>() - sz;
+ 
+         for (; i < header->arrays_count; ++i) {
+             TableEntry(i)->disp += sz;
+@@ -76,6 +115,7 @@
+ public:
+     CDataBuf(CHeap*, EStorageType st)
+     {
++        if (uint32_t(st) > uint32_t(ST_WCHAR)) ERROR_E;
+         int ets = StorageTypeSize(st);
+         Expand(sizeof(SDataBufHeader));
+         SDataBufHeader *header = Buff<SDataBufHeader>();
+@@ -85,41 +125,44 @@
+     }
+ 
+     template <class D>
+-    void AddToArray(DWORD i, D d) {
+-        SDataBufHeader *header = Buff<SDataBufHeader>();
+-        ASSERT(sizeof(D) == header->element_type_size);
+-        ASSERT(i < header->arrays_count);
++    void AddToArray(dword i, D d) {
++        SDataBufHeader *header = CheckedHeader();
++        if (sizeof(D) != size_t(header->element_type_size)) ERROR_E;
++        if (i >= header->arrays_count) ERROR_E;
+         SDataBufAllocTableEntry *te = TableEntry(i);
++        if (te->count >= matrixgame::native::StorageLimit / sizeof(D) - 16) ERROR_E;
+         if (te->count >= te->allocated_count) {
+             ExpandArray(i, sizeof(D) * 16);
+             te = TableEntry(i);
+             te->allocated_count += 16;
+         }
+-        *GetEndElement<D>(te) = d;
++        memcpy(GetFirstElement<byte>(te) + size_t(te->count) * sizeof(D), &d, sizeof(D));
+         ++te->count;
+     }
+ 
+     template <class D>
+-    void AddToArray(DWORD i, const D *d, int count) {
+-        SDataBufHeader *header = Buff<SDataBufHeader>();
+-        ASSERT(sizeof(D) == header->element_type_size);
+-        ASSERT(i < header->arrays_count);
++    void AddToArray(dword i, const D *d, int count) {
++        SDataBufHeader *header = CheckedHeader();
++        if (sizeof(D) != size_t(header->element_type_size)) ERROR_E;
++        if (i >= header->arrays_count) ERROR_E;
+         SDataBufAllocTableEntry *te = TableEntry(i);
++        if (count < 0 || (count && !d) || te->count > matrixgame::native::StorageLimit / sizeof(D) - 16 || size_t(count) > matrixgame::native::StorageLimit / sizeof(D) - 16 - te->count) ERROR_E;
+         if ((te->count + count) > te->allocated_count) {
+             ExpandArray(i, sizeof(D) * (count + 16));
+             te = TableEntry(i);
+             te->allocated_count += (count + 16);
+         }
+-        memcpy(GetEndElement<D>(te), d, sizeof(D) * count);
++        if (count) memcpy(GetFirstElement<byte>(te) + size_t(te->count) * sizeof(D), d, sizeof(D) * count);
+         te->count += count;
+     }
+ 
+     template <class D>
+-    void SetArrayLength(DWORD i, int newlen) {
+-        SDataBufHeader *header = Buff<SDataBufHeader>();
+-        ASSERT(sizeof(D) == header->element_type_size);
+-        ASSERT(i < header->arrays_count);
++    void SetArrayLength(dword i, int newlen) {
++        SDataBufHeader *header = CheckedHeader();
++        if (sizeof(D) != size_t(header->element_type_size)) ERROR_E;
++        if (i >= header->arrays_count) ERROR_E;
+         SDataBufAllocTableEntry *te = TableEntry(i);
++        if (newlen < 0 || size_t(newlen) > matrixgame::native::StorageLimit / sizeof(D) - 16) ERROR_E;
+         if (newlen > (int)te->allocated_count) {
+             ExpandArray(i, sizeof(D) * (newlen - te->allocated_count + 16));
+             te = TableEntry(i);
+@@ -129,33 +172,31 @@
+     }
+ 
+     template <class D>
+-    void SetArray(DWORD i, const D *d, int count) {
++    void SetArray(dword i, const D *d, int count) {
++        if (count < 0 || (count && !d)) ERROR_E;
+         SetArrayLength<D>(i, count);
+-        memcpy(GetFirst<D>(i), d, count * sizeof(D));
++        if (count) memcpy(GetFirst<byte>(i), d, size_t(count) * sizeof(D));
+     }
+ 
+     int AddArray(void) {
+-        SDataBufHeader *header = Buff<SDataBufHeader>();
+-        int sz = header->element_type_size * 16 + sizeof(SDataBufAllocTableEntry);
+-        Expand(sz);
+-        header = Buff<SDataBufHeader>();
+-
+-        BYTE *data0 = Buff<BYTE>() + header->alloc_table_disp;
+-        BYTE *data1 = BuffEnd<BYTE>() - sz;
+-        memmove(data0 + header->element_type_size * 16, data0, data1 - data0);
+-
+-        header->alloc_table_disp += header->element_type_size * 16;
+-
+-        SDataBufAllocTableEntry *te = TableEntry(header->arrays_count);
+-        te->allocated_count = 16;
+-        te->count = 0;
+-        te->disp = header->alloc_table_disp - header->element_type_size * 16;
+-        ++header->arrays_count;
+-        return header->arrays_count - 1;
+-    }
+-
+-    DWORD GetArrayLength(int i) { return TableEntry(i)->count; }
+-    DWORD GetArraysCount(void) { return Buff<SDataBufHeader>()->arrays_count; }
++        auto* header = CheckedHeader();
++        const size_t data_size = size_t(header->element_type_size) * 16;
++        const size_t extra = data_size + sizeof(SDataBufAllocTableEntry);
++        if (header->arrays_count == INT_MAX || extra > matrixgame::native::StorageLimit - Len()) ERROR_E;
++        const auto count = header->arrays_count;
++        const auto old_table = header->alloc_table_disp;
++        Expand(extra); header = Buff<SDataBufHeader>();
++        memmove(Buff<byte>() + old_table + data_size, Buff<byte>() + old_table, Len() - extra - old_table);
++        header->alloc_table_disp += dword(data_size);
++        auto* entry = reinterpret_cast<SDataBufAllocTableEntry*>(Buff<byte>() + header->alloc_table_disp +
++            size_t(count) * sizeof(SDataBufAllocTableEntry));
++        entry->allocated_count = 16; entry->count = 0;
++        entry->disp = old_table; ++header->arrays_count;
++        return int(count);
++    }
++
++    dword GetArrayLength(int i) { return TableEntry(i)->count; }
++    dword GetArraysCount(void) { return CheckedHeader()->arrays_count; }
+ 
+     template <class D>
+     D *GetFirst(int i) {
+@@ -166,56 +207,85 @@
+         return GetEndElement<D>(TableEntry(i));
+     }
+ 
+-    void SetWStr(DWORD idx, const std::wstring &str) { SetArray<wchar>(idx, str.c_str(), str.length()); }
++    void SetWStr(dword idx, const std::wstring &str) {
++        const auto bytes = matrixgame::native::EncodeUtf16LE(str);
++        if (bytes.size() / 2 > INT_MAX) ERROR_E;
++        SetArrayLength<uint16_t>(idx, int(bytes.size() / 2));
++        if (!bytes.empty()) memcpy(GetFirst<byte>(idx), bytes.data(), bytes.size());
++    }
+ 
+     int AddWStr(const std::wstring &str) {
+-        int r = AddArray();
+-        AddToArray<wchar>(r, str.c_str(), str.length());
+-        return r;
++        const auto bytes = matrixgame::native::EncodeUtf16LE(str);
++        if (bytes.size() / 2 > INT_MAX) ERROR_E;
++        std::vector<uint16_t> units(bytes.size() / 2);
++        if (!bytes.empty()) memcpy(units.data(), bytes.data(), bytes.size());
++        const int index = AddArray();
++        AddToArray<uint16_t>(index, units.data(), int(units.size()));
++        return index;
+     }
+ 
+     std::wstring GetAsWStr(int i) {
+-        DTRACE();
+-        wchar *str = GetFirst<wchar>(i);
+-        int l = GetArrayLength(i);
+-
+-        return std::wstring{str, static_cast<size_t>(l)};
+-    }
+-
+-    ParamParser GetAsParamParser(int i)
+-    {
+-        DTRACE();
+-        wchar *str = GetFirst<wchar>(i);
+-        int l = GetArrayLength(i);
+-
+-        return std::wstring{str, static_cast<size_t>(l)};
+-    }
++        const auto* header = CheckedHeader();
++        if (header->element_type_size != 2) ERROR_E;
++        const auto* entry = TableEntry(i);
++        return matrixgame::native::DecodeUtf16LE(std::span<const byte>(GetFirst<byte>(i), size_t(entry->count) * 2));
++    }
++
++    ParamParser GetAsParamParser(int i) { return GetAsWStr(i); }
+ 
+     int FindAsWStr(const wchar *val, int len) {
+-        SDataBufHeader *header = Buff<SDataBufHeader>();
+-        for (DWORD i = 0; i < header->arrays_count; ++i) {
+-            wchar *str = GetFirst<wchar>(i);
+-            if (GetArrayLength(i) == len) {
+-                if (0 == memcmp(val, str, len * sizeof(wchar)))
+-                    return i;
+-            }
++        if (len < 0 || (!val && len)) ERROR_E;
++        const auto bytes = matrixgame::native::EncodeUtf16LE(len ? std::wstring_view(val, size_t(len)) : std::wstring_view{});
++        const auto* header = CheckedHeader();
++        if (header->element_type_size != 2) ERROR_E;
++        for (dword i = 0; i < header->arrays_count; ++i) {
++            if (GetArrayLength(i) == bytes.size() / 2 &&
++                (bytes.empty() || memcmp(bytes.data(), GetFirst<byte>(i), bytes.size()) == 0)) return int(i);
+         }
+         return -1;
+     }
+     int FindAsWStr(const std::wstring &val) { return FindAsWStr(val.c_str(), val.length()); }
+     int FindAsWStr(const wchar *val) { return FindAsWStr(val, std::wcslen(val)); }
+ 
++    void ValidateSerialized() {
++        const auto* header = CheckedHeader();
++        size_t previous = sizeof(SDataBufHeader);
++        for (dword i = 0; i < header->arrays_count; ++i) {
++            const auto* entry = TableEntry(int(i));
++            if (entry->disp < previous) ERROR_E;
++            previous = entry->disp + size_t(entry->allocated_count) * header->element_type_size;
++        }
++    }
++    void ValidateSerialized(EStorageType type) {
++        ValidateSerialized();
++        if (CheckedHeader()->element_type_size != StorageTypeSize(type)) ERROR_E;
++    }
++    template<class D> D GetValue(int array, dword index) {
++        static_assert(std::is_trivially_copyable_v<D>);
++        const auto* entry = TableEntry(array);
++        if (sizeof(D) != size_t(CheckedHeader()->element_type_size) || index >= entry->count) ERROR_E;
++        D result; memcpy(&result, Buff<byte>() + entry->disp + size_t(index) * sizeof(D), sizeof(D));
++        return result;
++    }
++    template<class D> void SetValue(int array, dword index, D value) {
++        static_assert(std::is_trivially_copyable_v<D>);
++        const auto* entry = TableEntry(array);
++        if (sizeof(D) != size_t(CheckedHeader()->element_type_size) || index >= entry->count) ERROR_E;
++        memcpy(Buff<byte>() + entry->disp + size_t(index) * sizeof(D), &value, sizeof(D));
++    }
++
+     void Compact(void) {
+-        SDataBufHeader *header = Buff<SDataBufHeader>();
+-        DWORD saved = 0;
+-        for (DWORD i = 0; i < header->arrays_count; ++i) {
++        ValidateSerialized();
++        SDataBufHeader *header = CheckedHeader();
++        dword saved = 0;
++        for (dword i = 0; i < header->arrays_count; ++i) {
+             SDataBufAllocTableEntry *te = TableEntry(i);
+             if (saved) {
+                 // there are some bytes saved
+                 // its need to move data
+-                BYTE *data0 = GetFirstElement<BYTE>(te);
+-                BYTE *data1 = data0 + te->count * header->element_type_size;
+-                memcpy(data0 - saved, data0, data1 - data0);
++                byte *data0 = GetFirstElement<byte>(te);
++                byte *data1 = data0 + te->count * header->element_type_size;
++                memmove(data0 - saved, data0, data1 - data0);
+                 te->disp -= saved;
+             }
+             if (te->count < te->allocated_count) {
+@@ -225,7 +295,7 @@
+         }
+         if (saved) {
+             // copy table
+-            memcpy(Buff<BYTE>() + (header->alloc_table_disp - saved), Buff<BYTE>() + header->alloc_table_disp,
++            memmove(Buff<byte>() + (header->alloc_table_disp - saved), Buff<byte>() + header->alloc_table_disp,
+                    sizeof(SDataBufAllocTableEntry) * header->arrays_count);
+             SetLenNoShrink(Len() - saved);
+             header->alloc_table_disp -= saved;
+@@ -244,7 +314,9 @@
+       : m_Name(item.m_Name), m_Type(item.m_Type), m_Buf(NULL) {}
+     CStorageRecordItem(const std::wstring &name, EStorageType type)
+       : m_Name(name), m_Type(type), m_Buf(NULL) {}
+-    CStorageRecordItem(CHeap *heap) : m_Name{}, m_Buf(NULL) { InitBuf(heap); }
++    CStorageRecordItem(CHeap *heap) : m_Name{}, m_Type(ST_INT32), m_Buf(NULL) { InitBuf(heap); }
++    CStorageRecordItem(CStorageRecordItem&& item) noexcept
++      : m_Name(std::move(item.m_Name)), m_Type(item.m_Type), m_Buf(std::exchange(item.m_Buf, nullptr)) {}
+     ~CStorageRecordItem();
+ 
+     void InitBuf(CHeap *heap);
+@@ -253,7 +325,7 @@
+ 
+     CDataBuf *GetBuf(EStorageType st) { return (st == m_Type) ? m_Buf : NULL; }
+ 
+-    DWORD CalcUniqID(DWORD x);
++    dword CalcUniqID(dword x);
+ 
+     void Save(CBuf &buf, bool compression);
+     bool Load(CBuf &buf);
+@@ -271,6 +343,9 @@
+     CStorageRecord(std::wstring name, CHeap *heap = NULL)
+       : m_Heap(heap), m_Name(name), m_Items(NULL), m_ItemsCount(0) {}
+     CStorageRecord(CHeap *heap) : m_Heap(heap), m_Name{}, m_Items(NULL), m_ItemsCount(0) {}
++    CStorageRecord(CStorageRecord&& record) noexcept
++      : m_Heap(record.m_Heap), m_Name(std::move(record.m_Name)),
++        m_Items(std::exchange(record.m_Items, nullptr)), m_ItemsCount(std::exchange(record.m_ItemsCount, 0)) {}
+     ~CStorageRecord();
+ 
+     const std::wstring &GetName(void) const { return m_Name; }
+@@ -278,7 +353,7 @@
+     void AddItem(const CStorageRecordItem &item);
+     CDataBuf *GetBuf(const wchar *column, EStorageType st);
+ 
+-    DWORD CalcUniqID(DWORD x);
++    dword CalcUniqID(dword x);
+ 
+     void Save(CBuf &buf, bool compression);
+     bool Load(CBuf &buf);
+@@ -292,6 +367,8 @@
+ 
+ public:
+     CStorage(CHeap *heap = NULL);
++    CStorage(const CStorage&) = delete;
++    CStorage& operator=(const CStorage&) = delete;
+     ~CStorage();
+ 
+     void Clear(void);
+@@ -302,7 +379,7 @@
+     CDataBuf *GetBuf(const wchar *table, const wchar *column, EStorageType st);
+     bool IsTablePresent(const wchar *table);
+ 
+-    DWORD CalcUniqID(void);
++    dword CalcUniqID(void);
+ 
+     void Save(const wchar *fname, bool compression = false);
+     bool Load(const wchar *fname);
+@@ -316,4 +393,5 @@
+ 
+ }  // namespace Base
+ 
+-#endif
+\ No newline at end of file
++#endif
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_90A4ACD79379588C
+--- /dev/null
++++ b/CStorage_blockpar.cpp
+@@ -0,0 +1,76 @@
++// MatrixGame - SR2 Planetary battles engine
++// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
++// Licensed under GPLv2 or any later version
++// Refer to the LICENSE file included
++
++#include "CStorage.hpp"
++#include "utils.hpp"
++namespace Base {
++void CStorage::StoreBlockPar(const wchar *root, const CBlockPar &bp) {
++    if (!root) ERROR_E;
++    static thread_local unsigned depth = 0;
++    matrixgame::native::ConfigDepthGuard guard(depth);
++    
++
++    std::wstring root_name(root);
++
++    CStorageRecord sr(root_name, m_Heap);
++    sr.AddItem(CStorageRecordItem(L"0", ST_WCHAR));
++    sr.AddItem(CStorageRecordItem(L"1", ST_WCHAR));
++    sr.AddItem(CStorageRecordItem(L"2", ST_WCHAR));
++    sr.AddItem(CStorageRecordItem(L"3", ST_WCHAR));
++    AddRecord(sr);
++
++    CDataBuf *propkey = GetBuf(root, L"0", ST_WCHAR);
++    CDataBuf *propval = GetBuf(root, L"1", ST_WCHAR);
++
++    int cnt = bp.ParCount();
++    for (int i = 0; i < cnt; ++i) {
++        propkey->AddWStr(bp.ParGetName(i));
++        propval->AddWStr(bp.ParGet(i));
++    }
++
++    int uniq = 0;
++
++    propkey = GetBuf(root, L"2", ST_WCHAR);
++    propval = GetBuf(root, L"3", ST_WCHAR);
++    cnt = bp.BlockCount();
++
++    std::wstring uniq_s;
++    for (int i = 0; i < cnt; ++i) {
++        propkey->AddWStr(bp.BlockGetName(i));
++
++        do {
++            uniq_s = utils::format(L"%d", uniq);
++            uniq++;
++        }
++        while (IsTablePresent(uniq_s.c_str()));
++
++        propval->AddWStr(uniq_s);
++        StoreBlockPar(uniq_s.c_str(), *bp.BlockGet(i));
++    }
++}
++
++void CStorage::RestoreBlockPar(const wchar *root, CBlockPar &bp) {
++    if (!root) ERROR_E;
++    static thread_local unsigned depth = 0;
++    matrixgame::native::ConfigDepthGuard guard(depth);
++    CDataBuf *propkey = GetBuf(root, L"0", ST_WCHAR);
++    CDataBuf *propval = GetBuf(root, L"1", ST_WCHAR);
++
++    if (!propkey || !propval || propkey->GetArraysCount() != propval->GetArraysCount()) ERROR_E;
++    for (dword i = 0; i < propkey->GetArraysCount(); ++i) {
++        bp.ParAdd(propkey->GetAsWStr(i), propval->GetAsWStr(i));
++    }
++
++    propkey = GetBuf(root, L"2", ST_WCHAR);
++    propval = GetBuf(root, L"3", ST_WCHAR);
++
++    if (!propkey || !propval || propkey->GetArraysCount() != propval->GetArraysCount()) ERROR_E;
++    for (dword i = 0; i < propkey->GetArraysCount(); ++i) {
++        CBlockPar *bp1 = bp.BlockAdd(propkey->GetAsWStr(i));
++        RestoreBlockPar(propval->GetAsWStr(i).c_str(), *bp1);
++    }
++}
++
++}
+--- a/random.cpp
++++ b/random.cpp
+@@ -1,16 +1,22 @@
++#include "random.hpp"
++#include "CException.hpp"
++#include <algorithm>
+ #include <cmath>
++#include <cstdint>
++#include <limits>
+ 
+-namespace random
++namespace matrixgame_random
+ {
++static_assert(sizeof(unsigned int)==4);
++// Match the observed UCRT per-thread contract; no host libc state is modified.
++static thread_local uint32_t rng_state=1;
+ 
+-void seed(unsigned int val)
+-{
+-    srand(val);
+-}
+ 
+-int Rnd()
+-{
+-    return rand();
++void seed(unsigned int val) { rng_state=val; }
++
++int Rnd() {
++    rng_state=rng_state*214013u+2531011u;
++    return int((rng_state>>16)&32767u);
+ }
+ 
+ double RndFloat()
+@@ -18,12 +24,10 @@
+     return float(Rnd()) / float(2147483647 - 2);
+ }
+ 
+-int Rnd(int zmin, int zmax)
+-{
+-    if (zmin <= zmax)
+-        return zmin + (Rnd() % (zmax - zmin + 1));
+-    else
+-        return zmax + (Rnd() % (zmin - zmax + 1));
++int Rnd(int zmin, int zmax) {
++    const int64_t low=std::min(zmin,zmax),high=std::max(zmin,zmax);
++    const uint64_t span=uint64_t(high-low)+1;
++    return int(low+int64_t(uint64_t(Rnd())%span));
+ }
+ 
+ double RndFloat(double zmin, double zmax)
+@@ -35,7 +39,7 @@
+ 
+ double RND(int from, int to)
+ {
+-    return ((double)random::Rnd() * (1.0 / (RAND_MAX)) * (fabs(double((to) - (from)))) + (from));
++    return ((double)matrixgame_random::Rnd() * (1.0 / 32767.0) * (std::fabs(double(to)-double(from))) + (from));
+ }
+ 
+ float FRND(int x)
+@@ -43,12 +47,16 @@
+     return ((float)(RND(0, (x))));
+ }
+ 
+-float FSRND(int x)
+-{
+-    return (FRND(2.0f * (x)) - float(x));
++float FSRND(int x) {
++    const float scaled=2.0f*float(x);
++    if (double(scaled)<double(std::numeric_limits<int>::min()) ||
++        double(scaled)>double(std::numeric_limits<int>::max())) ERROR_S(L"FSRND argument exceeds int conversion");
++    return FRND(int(scaled))-float(x);
+ }
+ 
+-int IRND(int n)
+-{
+-    return static_cast<int>(std::round(RND(0, double(n) - 0.55)));
++int IRND(int n) {
++    const double value=std::round(RND(0,int(double(n)-0.55)));
++    if (value<double(std::numeric_limits<int>::min()) || value>double(std::numeric_limits<int>::max()))
++        ERROR_S(L"IRND result exceeds int conversion");
++    return int(value);
+ }
+\ No newline at end of file
+--- a/random.hpp
++++ b/random.hpp
+@@ -1,6 +1,8 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_3F77E855AF640B91
++#define SRHD_MATRIXGAME_SOURCE_HEADER_3F77E855AF640B91
+ #pragma once
+ 
+-namespace random
++namespace matrixgame_random
+ {
+ 
+ void seed(unsigned int val);
+@@ -10,9 +12,10 @@
+ int Rnd(int zmin, int zmax);
+ double RndFloat(double zmin, double zmax);
+ 
+-} // namespace random
++} // namespace matrixgame_random
+ 
+ double RND(int from, int to);
+ float FRND(int x);
+ float FSRND(int x);
+-int IRND(int n);
+\ No newline at end of file
++int IRND(int n);
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_3F77E855AF640B91
+--- a/utils.hpp
++++ b/utils.hpp
+@@ -1,10 +1,12 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_7712E8B23E03DAF0
++#define SRHD_MATRIXGAME_SOURCE_HEADER_7712E8B23E03DAF0
+ #pragma once
+ 
+ #include <string>
+ #include <cstdio>
+ #include <stdexcept>
+ #include <locale>
+-#include <codecvt>
++#include "config_unicode.hpp"
+ #include <cwchar>
+ 
+ namespace utils {
+@@ -22,27 +24,24 @@
+ }
+ 
+ template<typename... Args>
+-inline std::wstring format(const wchar_t* format, Args... args)
+-{
+-    // TODO: replace with std::format/fmt::format
+-    wchar_t buf[10240];
+-    if (std::swprintf(buf, sizeof(buf), format, args...) < 0)
+-    {
+-        throw std::runtime_error("swprintf() failed");
++inline std::wstring format(const wchar_t* format, Args... args) {
++    // Keep the original intended 10240-character bound, off the Switch stack.
++    size_t capacity = 128;
++    for (;;) {
++        std::vector<wchar_t> buffer(capacity);
++        const auto length = std::swprintf(buffer.data(), buffer.size(), format, args...);
++        if (length >= 0 && size_t(length) < buffer.size()) return std::wstring(buffer.data(), size_t(length));
++        if (capacity == 10240) throw std::runtime_error("swprintf() failed");
++        capacity = capacity > 5120 ? 10240 : capacity * 2;
+     }
+-    return std::wstring{buf};
+ }
+ 
+-inline std::string from_wstring(std::wstring_view wstr)
+-{
+-    std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
+-    return converter.to_bytes(std::wstring{wstr});
++inline std::string from_wstring(std::wstring_view wstr) {
++    return matrixgame::native::ConfigUtf8(wstr);
+ }
+ 
+-inline std::wstring to_wstring(std::string_view str)
+-{
+-    std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
+-    return converter.from_bytes(std::string{str});
++inline std::wstring to_wstring(std::string_view str) {
++    return matrixgame::native::ConfigWide(str);
+ }
+ 
+ // TODO: replace with string::starts_with from C++20
+@@ -90,4 +89,5 @@
+     return str;
+ }
+ 
+-} // namespace utils
+\ No newline at end of file
++} // namespace utils
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_7712E8B23E03DAF0

@@ -7,9 +7,35 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
-#include "e2e_clock.hpp"
+#include "clock.hpp"
 
 namespace srhd_awa::platform::e2e5_stage_profiler {
+
+#if defined(SRHD_RANGERS_DISABLE_LEGACY_PROFILING)
+inline constexpr bool Enabled = false;
+inline constexpr void QueueRect(std::int32_t, std::int32_t, std::int32_t, std::int32_t) {}
+inline constexpr void PresentFrame(std::int32_t, std::int32_t) {}
+inline constexpr void SetScreen(std::int32_t) {}
+
+struct Window {
+    explicit constexpr Window(const char* = "loop") {}
+    constexpr void Measure(std::uint32_t, std::uint64_t) {}
+    constexpr void Enter(std::uint32_t) {}
+    constexpr void Stop() {}
+    constexpr void Flush() {}
+};
+
+inline Window detail_window{"detail"};
+struct Scope {
+    constexpr Scope(Window&, std::uint32_t, bool = true) {}
+};
+
+inline constexpr void IntroDraw(std::int32_t) {}
+inline constexpr void IntroApplied() {}
+inline constexpr void ControlVisit() {}
+inline constexpr void RootDraw() {}
+#else
+inline constexpr bool Enabled = true;
 
 struct UiWork {
     std::uint64_t queued_rects{};
@@ -27,6 +53,15 @@ inline UiWork ui_work{};
 inline std::int32_t current_screen{-1};
 inline std::int32_t intro_position{-1}, intro_presented_position{-1};
 inline bool intro_pending{};
+
+inline void IntroDraw(std::int32_t position) {
+    ++ui_work.intro_draws;
+    intro_position = position;
+    intro_pending = true;
+}
+inline void IntroApplied() { ++ui_work.intro_applied; }
+inline void ControlVisit() { ++ui_work.control_visits; }
+inline void RootDraw() { ++ui_work.root_draw_calls; }
 
 inline void QueueRect(std::int32_t left, std::int32_t top,
                       std::int32_t right, std::int32_t bottom) {
@@ -95,7 +130,7 @@ public:
     struct Clock {
         using duration=std::chrono::microseconds;
         using time_point=std::chrono::time_point<Clock,duration>;
-        static time_point now(){return time_point(duration(e2e_clock::Microseconds()));}
+        static time_point now(){return time_point(duration(clock::Microseconds()));}
     };
     static constexpr std::size_t kStages = 48;
     static constexpr std::size_t kSamples = 128;
@@ -104,14 +139,14 @@ public:
     ~Window() { Stop(); Flush(); }
 
     void Measure(std::uint32_t stage, std::uint64_t microseconds) {
-#if defined(E2E515_PERF_DIAGNOSTICS) && E2E515_PERF_DIAGNOSTICS
-        if(!perf515::Mode())return;
+#if defined(SRHD_PERFORMANCE_DIAGNOSTICS) && SRHD_PERFORMANCE_DIAGNOSTICS
+        if(!performance_diagnostics::Mode())return;
         if(std::strcmp(domain_,"present")==0) {
             static constexpr const char* names[]={"prepare","upload","copy","present","presentation_total","frame_interval"};
-            if(stage>=40&&stage<=45)perf515::Record(names[stage-40],microseconds);
+            if(stage>=40&&stage<=45)performance_diagnostics::Record(names[stage-40],microseconds);
         }
         if(std::strcmp(domain_,"arcade-phase")==0&&stage==2)
-            perf515::Record("advance_total",microseconds);
+            performance_diagnostics::Record("advance_total",microseconds);
 #endif
         if (screen_ != current_screen) {
             Flush();
@@ -127,8 +162,8 @@ public:
     }
 
     void Enter(std::uint32_t next) {
-#if defined(E2E515_PERF_DIAGNOSTICS) && E2E515_PERF_DIAGNOSTICS
-        if(!perf515::Mode())return;
+#if defined(SRHD_PERFORMANCE_DIAGNOSTICS) && SRHD_PERFORMANCE_DIAGNOSTICS
+        if(!performance_diagnostics::Mode())return;
 #endif
         const auto now = Clock::now();
         if (active_ < kStages) {
@@ -140,8 +175,8 @@ public:
             screen_ = current_screen;
         }
         active_ = next;
-#if defined(E2E515_PERF_DIAGNOSTICS) && E2E515_PERF_DIAGNOSTICS
-        perf515::MarkThread(perf515::ThreadRole::Main,domain_,next,
+#if defined(SRHD_PERFORMANCE_DIAGNOSTICS) && SRHD_PERFORMANCE_DIAGNOSTICS
+        performance_diagnostics::MarkThread(performance_diagnostics::ThreadRole::Main,domain_,next,
             static_cast<std::uint64_t>(now.time_since_epoch().count()));
 #endif
         if (now - window_start_ >= std::chrono::seconds(5)) {
@@ -246,5 +281,6 @@ struct Scope {
             Window::Clock::now() - start).count());
     }
 };
+#endif
 
 }  // namespace srhd_awa::platform::e2e5_stage_profiler

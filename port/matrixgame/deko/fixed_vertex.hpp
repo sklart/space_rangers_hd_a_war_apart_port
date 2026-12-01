@@ -28,9 +28,11 @@ public:
     FixedVertexState();
     void Layout(std::uint32_t);
     std::uint32_t Layout()const noexcept{return fvf_;}
+    bool PackableLayout()const noexcept{return packable_layout_;}
     std::uint32_t Stride()const noexcept{return stride_;}
     void Transform(std::uint32_t,const Matrix&); // VIEW=2,PROJECTION=3,WORLD=256,TEXTURE=16..23
     Matrix Transform(std::uint32_t)const;
+    const Matrix& Projection()const noexcept{return projection_;}
     void Stage(std::uint32_t,std::uint32_t,std::uint32_t);
     std::uint32_t Stage(std::uint32_t,std::uint32_t)const;
     void Material(const platform3g::VideoMaterial&);
@@ -43,6 +45,8 @@ public:
     std::uint32_t Render(std::uint32_t)const;
     void Viewport(const platform3g::VideoViewport&);
     platform3g::VideoViewport Viewport()const noexcept;
+    const Color& RasterViewport()const noexcept{return raster_viewport_;}
+    const std::array<unsigned,4>& RasterScissor()const noexcept{return raster_scissor_;}
     std::vector<Vertex> Decode(std::span<const std::byte>,std::uint32_t stride)const;
     void ValidateDecode(std::span<const std::byte>,std::uint32_t stride)const;
     void DecodeInto(std::span<Vertex>,std::span<const std::byte>,std::uint32_t stride)const;
@@ -52,17 +56,31 @@ public:
     // Destination must not overlap input; on failure it may be partially written.
     // Callers must discard it on failure and must not publish a failed draw.
     void DecodeTo(Vertex&,std::span<const std::byte>,std::uint32_t stride)const;
-    VertexUniforms Prepare(bool reuse_derived=false)const;
+    // Caller has checked the layout stride and byte extent of this record.
+    // Floating-point fields still go through the ordinary decoder checks.
+    void DecodeValidated(Vertex& vertex,const std::byte* record)const {
+        if(vertex_decoder_)vertex_decoder_(vertex,record);
+        else DecodeGeneric(vertex,record);
+    }
+    VertexUniforms Prepare(bool reuse_derived=false,bool reuse_lights=false)const;
 private:
+    void DecodeGeneric(Vertex&,const std::byte*)const;
+    void PrepareLights(std::array<VertexLight,8>&)const;
+    using VertexDecoder=void(*)(Vertex&,const std::byte*);
     std::uint32_t fvf_{2},stride_{12};
+    bool packable_layout_{true};
+    VertexDecoder vertex_decoder_{};
     std::array<unsigned,8> dimensions_{};
     Matrix world_,view_,projection_;
     mutable Matrix prepared_camera_{},prepared_clip_{},prepared_normal_{};
     mutable bool derived_valid_{},normal_valid_{};
-    VertexUniforms values_;
+    mutable VertexUniforms values_;
+    Color raster_viewport_{.5f,.5f,1,1};
+    std::array<unsigned,4> raster_scissor_{0,0,1,1};
     platform3g::VideoMaterial material_{};
     std::array<platform3g::VideoLight,8> lights_{};
     std::array<bool,8> enabled_{};
+    mutable bool lights_valid_{};
 };
 VertexResult EvaluateVertex(const VertexUniforms&,const Vertex&);
 }

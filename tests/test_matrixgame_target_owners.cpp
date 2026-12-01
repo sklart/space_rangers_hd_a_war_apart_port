@@ -5,6 +5,7 @@
 #include <vector>
 
 using srhd_awa::matrixgame::platform3g::ReserveTargetOwners;
+using srhd_awa::matrixgame::platform3g::NativePrimaryTargetBinding;
 
 struct Pressure {
     std::size_t size() const { return 16; }
@@ -19,6 +20,21 @@ struct Pressure {
 };
 
 int main(){
+    NativePrimaryTargetBinding binding;
+    auto color=std::make_shared<unsigned>(1),depth=std::make_shared<unsigned>(2);
+    const auto* color_id=color.get();
+    const auto* depth_id=depth.get();
+    assert(!binding.Matches(color_id,depth_id,0));
+    std::vector<std::shared_ptr<unsigned>> list{color,depth};
+    binding.Bound(color_id,depth_id,0);
+    color.reset();depth.reset();
+    assert(binding.Matches(color_id,depth_id,0));
+    assert(!binding.Matches(color_id,depth_id,1));
+    assert(!binding.Matches(color_id,nullptr,0));
+    assert(!binding.Matches(depth_id,color_id,0));
+    binding.Invalidate();
+    assert(!binding.Matches(color_id,depth_id,0));
+    list.clear();
     auto measure=[](bool growth){
         unsigned allocations=0;
         std::vector<std::shared_ptr<unsigned>> owners;

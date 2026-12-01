@@ -10,7 +10,8 @@ def main():
  global BASE
  ap=argparse.ArgumentParser();ap.add_argument('kind',choices=['windows','host','arm64','sdk']);ap.add_argument('--output',type=Path,default=BASE);ap.add_argument('--selection',action='store_true');ap.add_argument('--selection-source',type=Path);ap.add_argument('--input-source',type=Path);ap.add_argument('--reuse-compiled',action='store_true');ap.add_argument('--resource-root',type=Path);ap.add_argument('--robot-source',type=Path);ap.add_argument('--diagnostic-source',type=Path);args=ap.parse_args();kind=args.kind;BASE=args.output.resolve()
  out=BASE/kind;out.mkdir(parents=True,exist_ok=True);j={'status':'INCOMPLETE','commands':[],'Switch_hardware':'NOT RUN / HARDWARE_PENDING'}
- paths=['tests/'+n for n in ('matrixgame_actual_draw_state.hpp','matrixgame_actual_draw_audit.hpp','matrixgame_actual_draw_windows.cpp','test_matrixgame_actual_draw_replay.cpp')]
+ paths=['tests/'+n for n in ('matrixgame_actual_draw_state.hpp','matrixgame_actual_draw_audit.hpp','matrixgame_actual_draw_windows.cpp')]
+ paths+=['tests/rendering/test_matrixgame_actual_draw_replay.cpp']
  paths+=['port/matrixgame/native-engine/'+n for n in ('platform_win32.hpp','map_device_backend.cpp','shadow_texture_backend.cpp','debug_font_backend.cpp','native_device_state.cpp','native_device_state.hpp')]
  paths+=['port/matrixgame/deko/'+n for n in ('fixed_vertex.cpp','fixed_vertex.hpp','material_combiner.cpp','material_combiner.hpp','stencil_state.hpp','pixel_fog.hpp')]
  if args.robot_source:paths+=['tools/matrixgame_actor_overrides.py',str(args.robot_source.resolve().relative_to(ROOT))]
@@ -87,7 +88,7 @@ def main():
    assert j['stdout'].count('ACTUAL_MAP_NATIVE_STATE')==2 and j['stdout'].count('REAL_FORM_LOOP draws=8 elapsed=125')==2
   elif kind in ('host','arm64'):
    paths+=['port/matrixgame/native-core/buffer_resources.cpp']
-   sources=[ROOT/p for p in ('tests/test_matrixgame_actual_draw_replay.cpp','port/matrixgame/native-engine/native_device_state.cpp','port/matrixgame/native-core/buffer_resources.cpp','port/matrixgame/deko/fixed_vertex.cpp','port/matrixgame/deko/material_combiner.cpp')]
+   sources=[ROOT/p for p in ('tests/rendering/test_matrixgame_actual_draw_replay.cpp','port/matrixgame/native-engine/native_device_state.cpp','port/matrixgame/native-core/buffer_resources.cpp','port/matrixgame/deko/fixed_vertex.cpp','port/matrixgame/deko/material_combiner.cpp')]
    original=ROOT/'build/matrixgame/e2e535-standalone-input/sdk/source';includes=[ROOT/p for p in ('tests','port/matrixgame/native-engine','port/matrixgame/native-core','port/matrixgame/deko')]+[original/'portable-core',original/'MatrixLib/Base',Path('/mnt/c/devkitPro/libnx/include')]
    flags=['-std=c++20','-O1','-g','-UNDEBUG','-ffunction-sections','-fdata-sections','-Wl,--gc-sections','-fno-pie','-no-pie','-pthread']
    if kind=='host':flags+=['-fsanitize=address,undefined','-fno-omit-frame-pointer']

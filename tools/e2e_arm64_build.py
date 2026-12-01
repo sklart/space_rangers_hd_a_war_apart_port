@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import hashlib
 import os
@@ -12,13 +13,11 @@ import shutil
 import subprocess
 import sys
 
-from e2e_source_overrides import FUNCTIONS, generated_source
-from e2e4_audio_on_overrides import AUDIO_ON_FUNCTIONS
+from compile_cache import compile_object, dependency_paths, object_current
 from e2e_runtime_overrides import prepare_runtime_overlay
-from e2e4_script_width_overrides import prepare_script_source_overlay
-from e2e5_ui_width_overrides import apply as apply_ui_width_overrides
-from e2e5_cachegi_trace import apply as apply_cachegi_trace
 from e2e5_okgf_rescale_override import prepare as prepare_fast_rescale_source
+
+from switch_okgf_build import build_okgf_archives
 
 ROOT = Path(__file__).resolve().parents[1]
 SWITCH = ROOT / "port/switch"
@@ -68,32 +67,6 @@ def run(command: list[str]) -> tuple[int, str]:
     return result.returncode, (result.stdout + result.stderr).strip()
 
 
-def dependency_paths(depfile: Path) -> list[Path] | None:
-    """Read GCC -MMD output; missing or malformed state forces recompilation."""
-    if not depfile.is_file():
-        return None
-    content = depfile.read_text(encoding="utf-8", errors="replace")
-    content = content.replace("\\\r\n", " ").replace("\\\n", " ")
-    marker = content.find(": ")
-    if marker < 0:
-        return None
-    # GCC escapes spaces in prerequisites; drive-letter colons are not markers.
-    names = re.split(r"(?<!\\)\s+", content[marker + 2:].strip())
-    paths = [Path(name.replace("\\ ", " ")) for name in names if name]
-    return paths or None
-
-
-def object_current(obj: Path, depfile: Path, sources: list[Path], flags_stamp: Path) -> bool:
-    if not obj.is_file() or not depfile.is_file():
-        return False
-    deps = dependency_paths(depfile)
-    if deps is None:
-        return False
-    threshold = obj.stat().st_mtime_ns
-    return all(path.is_file() and path.stat().st_mtime_ns <= threshold
-               for path in [*sources, flags_stamp, *deps])
-
-
 def prepare_patched_sources() -> dict[str, Path]:
     """Apply existing portability patches only inside a disposable build tree."""
     patch_root = BUILD / "patched-upstream"
@@ -127,64 +100,21 @@ def prepare_patched_sources() -> dict[str, Path]:
     return {name: patch_root / "src" / name for name in names}
 
 
-def build_okgf(fast_rescale: bool = False, profile: str = "release") -> tuple[Path, Path]:
+def build_okgf(fast_rescale: bool = False, profile: str = "release",
+               native_ninja: bool = False) -> tuple[Path, Path]:
     """Build the existing no-TLS Switch OKGF backend in the disposable tree."""
     build = BUILD / ("okgf-fast24-no-tls" if fast_rescale else "okgf-no-tls")
     source = (prepare_fast_rescale_source(ROOT / "upstream/okgf",
               BUILD / "okgf-fast24-source") if fast_rescale else ROOT / "upstream/okgf")
-    library = build / "libokgf.a"
-    softfloat = build / "vendor/softfloat/libokgf_softfloat.a"
-    configuration = {
-        "profile": "Release" if profile == "release" else "Debug",
-        "c_flags": "-D_Thread_local= -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fno-strict-aliasing",
-        "release_flags": "-O2 -g1 -DNDEBUG",
-        "debug_flags": "-O0 -g1",
-    }
-    stamp = build / "e2e-configuration.json"
-    expected = json.dumps(configuration, sort_keys=True, indent=2) + "\n"
-    if (not library.is_file() or not softfloat.is_file() or not stamp.is_file()
-            or stamp.read_text(encoding="utf-8") != expected):
-        command = ["cmake", "-S", cmake_path(source),
-                   "-B", cmake_path(build), "-G", "Unix Makefiles",
-                   "-DCMAKE_SYSTEM_NAME=Generic",
-                   "-DCMAKE_C_COMPILER=" + cmake_path(DEVKITA64 / "bin/aarch64-none-elf-gcc"),
-                   "-DCMAKE_BUILD_TYPE=" + configuration["profile"],
-                   "-DCMAKE_C_FLAGS=" + configuration["c_flags"],
-                   "-DCMAKE_C_FLAGS_RELEASE=" + configuration["release_flags"],
-                   "-DCMAKE_C_FLAGS_DEBUG=" + configuration["debug_flags"],
-                   "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY",
-                   "-DCMAKE_FIND_ROOT_PATH=" + cmake_path(PORTLIBS),
-                   "-DCMAKE_PREFIX_PATH=" + cmake_path(PORTLIBS),
-                   "-DOKGF_MATH_BACKEND=COMPATIBLE", "-DOKGF_PORTABLE_MATH=ON"]
-        code, output = run(command)
-        if code:
-            raise RuntimeError("OKGF CMake configure failed: " + output)
-        stamp.write_text(expected, encoding="utf-8")
-    # Recheck archive freshness on every build so a changed disposable source
-    # override cannot silently reuse an earlier OKGF library.
-    # Native GCC emits drive paths in .d files; MSYS CMake treats them as
-    # relative paths and writes invalid make rules containing an unescaped ':'.
-    # Normalize the original depfiles and regenerate the derived cache, keeping
-    # header dependency tracking intact on incremental builds.
-    if MSYS or os.name == "nt":
-        for depfile in build.rglob("*.obj.d"):
-            original = depfile.read_text(encoding="utf-8")
-            normalized = re.sub(r"(?<!\S)([A-Za-z]):/",
-                                lambda m: "/" + m[1].lower() + "/", original)
-            if normalized != original:
-                depfile.write_text(normalized, encoding="utf-8")
-        for generated_make in build.glob("**/CMakeFiles/*.dir/build.make"):
-            (generated_make.parent / "compiler_depend.make").write_text(
-                "# Regenerate from normalized GCC depfiles.\n", encoding="utf-8")
-            (generated_make.parent / "compiler_depend.internal").unlink(missing_ok=True)
-    code, output = run(["cmake", "--build", cmake_path(build), "--parallel", "2"])
-    if code:
-        raise RuntimeError("OKGF ARM64 build failed: " + output)
-    readelf = DEVKITA64 / "bin" / ("aarch64-none-elf-readelf.exe" if os.name == "nt" else "aarch64-none-elf-readelf")
-    code, symbols = run([str(readelf), "-sW", native_path(library), native_path(softfloat)])
-    if code or any(" TLS " in line for line in symbols.splitlines()):
-        raise RuntimeError("Switch OKGF libraries contain TLS symbols or could not be inspected")
-    return library, softfloat
+    return build_okgf_archives(
+        source, build, profile, repository=ROOT, generated_root=BUILD,
+        devkita64=DEVKITA64, portlibs=PORTLIBS,
+        cmake=os.environ.get("SRHD_CMAKE", "cmake") if native_ninja else "cmake",
+        ninja=os.environ.get("SRHD_NINJA"), native_ninja=native_ninja,
+        normalize_make_paths=not native_ninja and (MSYS or os.name == "nt"),
+        render_path=native_path if native_ninja else cmake_path,
+        native_tool_path=native_path, run=run, stamp_name="e2e-configuration.json",
+    )
 
 
 def main() -> int:
@@ -208,7 +138,32 @@ def main() -> int:
                         help="generate effective sources and check manifests before compilation")
     parser.add_argument("--link-only", action="store_true",
                         help="compile, link and audit ELF without packaging a runnable NRO")
+    parser.add_argument("--build-dir", type=Path,
+                        help="independent workspace build directory for generated files and objects")
+    parser.add_argument("--objects-only", action="store_true",
+                        help="build the original game objects for the integrated link")
+    parser.add_argument("--jobs", type=int, default=1, help="parallel object compilations")
+    parser.add_argument("--product", action="store_true",
+                        help="build Rangers objects for the integrated Switch application")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    if args.product:
+        if (args.experimental_quicksave or args.experimental_audio_on or args.performance_diagnostics
+                or not args.build_dir or args.link_only):
+            parser.error("--product requires an explicit build directory and its own configuration")
+        from build_switch_rangers import build_rangers
+        build_rangers(args.build_dir, args.profile, args.jobs, DEVKITPRO,
+                      os.environ.get("SRHD_CMAKE", "cmake"), os.environ.get("SRHD_NINJA"),
+                      preflight_only=args.preflight_only)
+        return 0
+    if args.objects_only and (not args.build_dir or args.link_only):
+        parser.error("the object build requires an explicit --build-dir and selects its own output")
+    from e2e_source_overrides import FUNCTIONS, generated_source
+    from e2e4_audio_on_overrides import AUDIO_ON_FUNCTIONS
+    from e2e4_script_width_overrides import prepare_script_source_overlay
+    from e2e5_ui_width_overrides import apply as apply_ui_width_overrides
+    from e2e5_cachegi_trace import apply as apply_cachegi_trace
     if args.enable_experimental_saves and not args.experimental_e2e4_combined:
         parser.error("--enable-experimental-saves requires --experimental-e2e4-combined")
     if args.experimental_e2e4_combined:
@@ -234,8 +189,15 @@ def main() -> int:
             parser.error("performance diagnostics requires Save ON combined and --no-e2e3-trace")
         BUILD = SWITCH / "build/e2e-game-perf515"
         REPORT = BUILD / "build-report.json"
-    sources = sorted((GAME / "src").glob("*.cpp"))
-    sources.append(GAME / "runtime/runtime.cpp")
+    if args.build_dir:
+        output = args.build_dir.resolve()
+        build_root = (ROOT / "build").resolve()
+        if output == build_root or not output.is_relative_to(build_root):
+            parser.error("--build-dir must be a dedicated subdirectory of the repository build directory")
+        BUILD = output
+        REPORT = BUILD / ("preflight-report.json" if args.preflight_only else "build-report.json")
+    from prepare_rangers_sources import PORTABLE_REPLACEMENTS, original_units
+    sources = original_units(GAME, include_entrypoint=True)
     report = {
         "target": "switch-e2e-game",
         "build_profile": args.profile,
@@ -317,9 +279,7 @@ def main() -> int:
         "windows_imports_portable.cpp",
     }
     report["diagnostic_shims_not_linked"] = sorted(diagnostic_shims)
-    replaced_upstream = {
-        "EC_HsFile.cpp": "original EC_HsFile API backed by portable ec_file_adapter.cpp",
-    }
+    replaced_upstream = PORTABLE_REPLACEMENTS
     for name, expected in (("cpp", "57fa689c630193a66fdea6ca4c79a188814991cd"),
                            ("okgf", "c01aa7a168a6f1772541501074b7bba1b96550ef")):
         submodule = ROOT / "upstream" / name
@@ -361,6 +321,11 @@ def main() -> int:
                             else "win32-effective-import-manifest.json")
     if args.performance_diagnostics:
         manifest_path = BUILD / "effective-import-manifest.json"
+    generate_manifest = bool(args.performance_diagnostics and args.build_dir)
+    if generate_manifest and not manifest_path.exists():
+        # Seed the constants in the standalone entry point. Regenerate and
+        # verify the actual import graph after writing the effective sources.
+        manifest_path = ROOT / "win32-effective-save-test-import-manifest.json"
     if not manifest_path.is_file():
         report["first_failure"] = {"phase": "Win32 manifest stamp",
                                    "exact_error": "effective manifest is missing"}
@@ -412,7 +377,10 @@ def main() -> int:
                     ui_source.write_text(repaired, encoding="utf-8")
                 compile_source = ui_source
         if args.performance_diagnostics:
-            from e2e515_perf_overrides import apply as apply_perf
+            if args.objects_only:
+                from rangers_integrated_sources import instrument_integrated_unit as apply_perf
+            else:
+                from e2e515_perf_overrides import apply as apply_perf
             before = compile_source.read_text(encoding="utf-8")
             observed = apply_perf(source.name, before)
             if observed != before:
@@ -421,6 +389,16 @@ def main() -> int:
                 if not target.is_file() or target.read_text(encoding="utf-8") != observed:
                     target.write_text(observed,encoding="utf-8")
                 compile_source=target
+        if args.objects_only:
+            from rangers_integrated_sources import apply as integrate
+            previous = compile_source.read_text(encoding="utf-8")
+            integrated = integrate(source.name, previous)
+            if integrated != previous:
+                target = BUILD / "integrated" / source.name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if not target.is_file() or target.read_text(encoding="utf-8") != integrated:
+                    target.write_text(integrated, encoding="utf-8")
+                compile_source = target
         effective_sources[source] = compile_source
         source_map[source.relative_to(ROOT).as_posix()] = compile_source.relative_to(ROOT).as_posix()
     map_path = BUILD / "effective-source-map.json"
@@ -431,9 +409,38 @@ def main() -> int:
         save(report)
         return 1
     map_path.write_text(json.dumps(source_map, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    if generate_manifest:
+        manifest_path = BUILD / "effective-import-manifest.json"
     audit_command = [sys.executable, python_path(ROOT / "tools/audit_win32_surface.py"),
                      "--effective", "--build-root", python_path(BUILD),
-                     "--manifest", python_path(manifest_path), "--check"]
+                     "--manifest", python_path(manifest_path)]
+    audit_command.append("--check")
+    if generate_manifest:
+        code, audit_output = run(audit_command[:-1])
+        if not code:
+            manifest_bytes = manifest_path.read_bytes()
+            counts = json.loads(manifest_bytes)["classification_counts"]
+            manifest_stamp = {
+                "sha256": hashlib.sha256(manifest_bytes).hexdigest().upper(),
+                "portable": counts.get("PORTABLE", 0),
+                "optional": counts.get("OPTIONAL_DISABLED", 0),
+                "unknown": counts.get("UNKNOWN", 0),
+            }
+            program = GAME / "src/program.cpp"
+            source = generated_source(patched_sources.get(program.name, script_source_root / program.name),
+                                      BUILD / "generated" / program.name, build_id, manifest_stamp,
+                                      audio_on=args.experimental_audio_on,
+                                      e2e5_profile=args.experimental_e2e4_combined,
+                                      script_width=script_width_enabled)
+            final = apply_perf(program.name, source.read_text(encoding="utf-8"))
+            program_output = effective_sources[program]
+            if program_output.read_text(encoding="utf-8") != final:
+                program_output.write_text(final, encoding="utf-8")
+        elif code:
+            report["first_failure"] = {"phase": "generate Win32 effective manifest", "exact_error": audit_output}
+            save(report)
+            print(audit_output, file=sys.stderr)
+            return 1
     code, audit_output = run(audit_command)
     if code:
         report["first_failure"] = {"phase": "preflight Win32 effective manifest",
@@ -443,12 +450,13 @@ def main() -> int:
         return 1
     if args.experimental_e2e4_combined:
         try:
-            prepare_fast_rescale_source(ROOT / "upstream/okgf",
-                                        BUILD / "okgf-fast24-source")
-        except (OSError, RuntimeError) as failure:
+            prepare_fast_rescale_source(ROOT / "upstream/okgf", BUILD / "okgf-fast24-source")
+        except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as failure:
+            detail = (failure.stderr or "").strip() if isinstance(failure, subprocess.CalledProcessError) else ""
             report["first_failure"] = {"phase": "preflight OKGF override",
-                                       "exact_error": str(failure)}
+                                       "exact_error": detail or str(failure)}
             save(report)
+            print(detail or str(failure), file=sys.stderr)
             return 1
         report["okgf_fast_rescale_source"] = "PASS"
     report["preflight"] = "PASS"
@@ -463,15 +471,15 @@ def main() -> int:
         flags += ["-O2", "-fno-strict-aliasing", "-DE2E_DIAGNOSTICS=0"]
     else:
         flags += ["-O0", "-DE2E_DIAGNOSTICS=1"]
-    flags += ["-DE2E3_TRACE=" + str(int(args.e2e3_trace))]
+    flags += ["-DSRHD_STAGE_TRACE=" + str(int(args.e2e3_trace))]
     if args.performance_diagnostics:
-        flags += ["-DE2E515_PERF_DIAGNOSTICS=1"]
+        flags += ["-DSRHD_PERFORMANCE_DIAGNOSTICS=1"]
     if args.experimental_quicksave:
-        flags += ["-DE2E4_QUICKSAVE_EXPERIMENT=1"]
+        flags += ["-DSRHD_QUICKSAVE=1"]
     if args.experimental_e2e4_combined and not args.enable_experimental_saves:
         flags += ["-DE2E5_DISABLE_DISK_SAVE=1"]
     if args.experimental_audio_on:
-        flags += ["-DE2E4_AUDIO_ON=1"]
+        flags += ["-DSRHD_GAME_AUDIO=1"]
     include_roots = [DEVKITPRO / "libnx/include", PORTLIBS / "include",
                      runtime_overlay, SWITCH / "platform"]
     if script_source_root:
@@ -479,6 +487,9 @@ def main() -> int:
     include_roots += [GAME / "src", GAME / "runtime", ROOT / "upstream/okgf/include"]
     flags += ["-I" + str(p) for p in include_roots]
     flags = [flag if not flag.startswith("-I") else "-I" + native_path(Path(flag[2:])) for flag in flags]
+    if args.objects_only:
+        for path in dict.fromkeys((native_path(BUILD), BUILD.as_posix())):
+            flags.append("-ffile-prefix-map=" + path + "=generated/rangers")
     compiler_code, compiler_version = run([str(CXX), "--version"])
     if compiler_code:
         report["first_failure"] = {"phase": "toolchain", "exact_error": compiler_version}
@@ -538,25 +549,46 @@ def main() -> int:
     platform_sources = sorted((SWITCH / "platform").glob("*.cpp"))
     if not args.experimental_quicksave:
         platform_sources = [source for source in platform_sources
-                            if source.name != "e2e4_quicksave_transaction.cpp"]
+                            if source.name != "quicksave_transaction.cpp"]
     if not args.experimental_audio_on:
         platform_sources = [source for source in platform_sources
                             if source.name != "e2e4_game_audio_bridge.cpp"]
-    for source in sources + platform_sources:
+    def compile_unit(source):
         category = "upstream" if source in sources else "platform"
         if category == "platform" and source.name in diagnostic_shims:
-            continue
+            return None
         obj = BUILD / category / (source.stem + ".o")
         obj.parent.mkdir(parents=True, exist_ok=True)
         compile_source = effective_sources[source] if category == "upstream" else source
         depfile = obj.with_suffix(".d")
         if object_current(obj, depfile, [compile_source], flags_stamp):
             code, output = 0, ""
-            reused_objects += 1
+            reused = True
         else:
-            code, output = run([str(CXX), *flags, "-MMD", "-MF", native_path(depfile),
-                                "-c", native_path(compile_source), "-o", native_path(obj)])
-            compiled_objects += 1
+            def invoke(command):
+                result, message = run(command)
+                if result:
+                    raise RuntimeError(message)
+
+            try:
+                compile_object(str(CXX), flags, compile_source, obj, invoke, native_path)
+                code, output = 0, ""
+            except (OSError, RuntimeError) as error:
+                code, output = 1, str(error)
+            reused = False
+        return source, category, obj, reused, code, output
+
+    pool = ThreadPoolExecutor(max_workers=args.jobs)
+    try:
+        results = list(pool.map(compile_unit, sources + platform_sources))
+    finally:
+        pool.shutdown()
+    for result in results:
+        if result is None:
+            continue
+        source, category, obj, reused, code, output = result
+        reused_objects += reused
+        compiled_objects += not reused
         if code:
             report["first_failure"] = {
                 "phase": "compiler", "file": source.relative_to(ROOT).as_posix(),
@@ -579,7 +611,8 @@ def main() -> int:
         obj.stem for obj in objects if obj.parent.name == "platform"
     ]
     try:
-        okgf_library, okgf_softfloat = build_okgf(args.experimental_e2e4_combined, args.profile)
+        okgf_library, okgf_softfloat = build_okgf(args.experimental_e2e4_combined, args.profile,
+                                                  native_ninja=args.objects_only)
     except RuntimeError as error:
         report["first_failure"] = {"phase": "OKGF ARM64 build", "exact_error": str(error)}
         save(report)
@@ -596,6 +629,29 @@ def main() -> int:
         artifact_stem = "SpaceRangersHD-perf515-v168"
     elf = BUILD / f"{artifact_stem}.elf"
     response_file = BUILD / "link-objects.rsp"
+    if args.objects_only:
+        response_file.write_text("\n".join(f'"{obj.as_posix()}"' for obj in objects) + "\n",
+                                 encoding="utf-8")
+        report["packaging"] = "SKIPPED (objects only)"
+        report["object_inputs"] = {
+            "response_file": response_file.relative_to(ROOT).as_posix(),
+            "effective_source_map": map_path.relative_to(ROOT).as_posix(),
+            "okgf_archive": okgf_library.relative_to(ROOT).as_posix(),
+            "softfloat_archive": okgf_softfloat.relative_to(ROOT).as_posix(),
+        }
+        report["effective_sources_sha256"] = {
+            original: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+            for original, path in source_map.items()
+        }
+        report["effective_source_map_sha256"] = hashlib.sha256(map_path.read_bytes()).hexdigest()
+        report["effective_overlay_headers_sha256"] = {
+            path.relative_to(BUILD).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for overlay in (script_source_root, runtime_overlay) if overlay is not None
+            for path in sorted(overlay.rglob("*")) if path.is_file() and path.suffix in {".h", ".hpp"}
+        }
+        save(report)
+        print(f"Compiled {compiled_objects} objects, reused {reused_objects}; integrated link inputs ready")
+        return 0
     response_file.write_text("\n".join('"' + native_path(obj) + '"' for obj in objects) + "\n", encoding="utf-8")
     code, output = run([str(CXX), "@" + native_path(response_file),
         "-specs=" + native_path(DEVKITPRO / "libnx/switch.specs"),

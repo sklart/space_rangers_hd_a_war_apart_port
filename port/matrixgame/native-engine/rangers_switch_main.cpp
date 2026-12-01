@@ -2,7 +2,7 @@
 // Integrated application entry. Runtime reload and hardware acceptance remain
 // open; do not publish this build as a completed port.
 #include "rangers_integrated_session.hpp"
-#include "platform_switch.hpp"
+#include "switch_services.hpp"
 #include "ec_file_adapter.hpp"
 #include "user_root.hpp"
 #include "rangers_session_log.hpp"
@@ -14,15 +14,7 @@ int main() {
     namespace mg=srhd_awa::matrixgame;
     namespace p=mg::platform3g;
     try {
-        if(appletGetAppletType()!=AppletType_Application && appletGetAppletType()!=AppletType_SystemApplication)
-            throw p::Unsupported("integrated game requires application mode");
-        if(!serviceIsActive(hidGetServiceSession()) || !hidGetSharedmemAddr())
-            throw p::Unsupported("integrated game requires libnx HID");
-        hidInitializeNpad();
-        const HidNpadIdType ids[]{HidNpadIdType_No1,HidNpadIdType_Handheld};
-        p::CheckDeviceResult(static_cast<p::DeviceResult>(hidSetSupportedNpadIdType(ids,2)),"Npad player IDs");
-        p::CheckDeviceResult(static_cast<p::DeviceResult>(hidSetSupportedNpadStyleSet(HidNpadStyleSet_NpadFullCtrl)),"Npad controller styles");
-        p::CheckDeviceResult(static_cast<p::DeviceResult>(appletSetAppletWindowVisibility(true)),"applet visibility");
+        srhd_awa::app::InitializeSwitchServices();
         constexpr auto game="sdmc:/switch/space-rangers-hd-a-war-apart/game";
 #ifdef MATRIXGAME_ISOLATED_TEST
         constexpr auto user="sdmc:/switch/space-rangers-hd-a-war-apart/integrated-test";
@@ -44,9 +36,9 @@ int main() {
         constexpr auto game_log="sdmc:/switch/space-rangers-hd-a-war-apart/logs/game.log";
 #endif
         mg::InitializeRangersLog(game_log);
-        p::SwitchDisplay display;
-        p::SwitchWindow window(display.NativeWindow(),true,&display);
-        p::DekoDevice device(window);
+        srhd_awa::app::SwitchPresentation presentation;
+        auto& window=presentation.window;
+        auto& device=presentation.device;
         mg::NativeGameOptions options{window,device};
         options.draw_sink=&device;
         options.resource_root=L"sdmc:/switch/space-rangers-hd-a-war-apart/game";

@@ -6,11 +6,23 @@ ROOT=Path(__file__).resolve().parents[1];BASE=ROOT/'build/matrixgame/e2e531-sten
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def linux(p):return str(p).replace('\\','/').replace('D:/','/mnt/d/')
 def main():
- ap=argparse.ArgumentParser();ap.add_argument('kind',choices=['windows','host','arm64','sdk']);kind=ap.parse_args().kind;out=BASE/kind;out.mkdir(parents=True,exist_ok=True);j={'status':'INCOMPLETE','commands':[],'Switch_hardware':'HARDWARE_PENDING'}
+ ap=argparse.ArgumentParser()
+ ap.add_argument('kind',choices=['windows','host','arm64','sdk'])
+ ap.add_argument('--output',type=Path,help='write new evidence under build without replacing an earlier run')
+ args=ap.parse_args()
+ kind=args.kind
+ out=args.output.resolve() if args.output else BASE/kind
+ if args.output and ((ROOT/'build').resolve() not in out.parents or out.exists()):
+  ap.error('--output must be a new directory under build')
+ out.mkdir(parents=True,exist_ok=not args.output)
+ j={'status':'INCOMPLETE','commands':[],'Switch_hardware':'HARDWARE_PENDING'}
  paths=['port/matrixgame/deko/'+n for n in ('stencil_state.hpp','stencil_deko.hpp','material.vert.glsl','material.frag.glsl','material_program.hpp','material_program.cpp','legacy_raster_viewport.hpp','pixel_fog.hpp')]+['port/matrixgame/native-engine/'+n for n in ('native_device_state.cpp','native_device_state.hpp','native_map_queries.hpp','map_device_backend.cpp','platform_switch.cpp','platform_switch.hpp')]+['tests/matrixgame_stencil_windows.cpp','tests/matrixgame_fog_windows.cpp','tests/matrixgame_material_gl_reference.hpp','tools/matrixgame_stencil_checks.py']
  paths+=['tests/test_matrixgame_stencil.cpp','tests/test_matrixgame_stored_state.cpp']
  original=ROOT/'build/matrixgame/e2e530-fog/sdk/source'
  sources=['tests/test_matrixgame_stencil.cpp']+['port/matrixgame/native-engine/'+n for n in ('native_device_state.cpp','native_stored_state.cpp','map_device_backend.cpp','platform_3g.cpp')]+['port/matrixgame/native-core/buffer_resources.cpp','port/matrixgame/deko/fixed_vertex.cpp','port/matrixgame/deko/material_combiner.cpp',str((original/'MatrixLib/3G/DeviceState.cpp').relative_to(ROOT))]
+ if kind=='windows':
+  paths+=['port/matrixgame/deko/'+n for n in ('fixed_vertex.cpp','fixed_vertex.hpp','material_combiner.cpp','material_combiner.hpp','packed_vertex.hpp','quantized_argb.hpp','alpha_target.hpp','fragment_uniforms.hpp','raster_state.hpp')]
+  paths+=['port/matrixgame/native-engine/video_types.hpp']
  if kind in ('host','arm64'):paths+=sources+['port/matrixgame/native-engine/native_stored_state.hpp','port/matrixgame/native-engine/native_state_layout.hpp']
  before={p:sha(ROOT/p) for p in paths}
  def run(cmd,label,env=None):

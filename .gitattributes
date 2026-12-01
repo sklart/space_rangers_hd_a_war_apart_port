@@ -1,4 +1,9 @@
-*.patch whitespace=-blank-at-eol
+*.patch whitespace=-blank-at-eol,-blank-at-eof
+patches/rangers/*.patch text eol=lf
+patches/matrixgame/*.patch text eol=lf
+patches/okgf/*.patch text eol=lf
+patches/matrixlib-core/*.patch text eol=lf
+patches/rangers-runtime/*.patch text eol=lf
 tools/e2e5_original_graphbuf_host.sh text eol=lf
 tools/matrixgame_file_arm64.sh text eol=lf
 

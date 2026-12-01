@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "host-fast",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/checks/${presetName}"
+    },
+    {
+      "name": "host-sanitizers",
+      "inherits": "host-fast",
+      "cacheVariables": {
+        "SRHD_SANITIZERS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {"name": "host-fast", "configurePreset": "host-fast"},
+    {"name": "host-sanitizers", "configurePreset": "host-sanitizers"}
+  ],
+  "testPresets": [
+    {"name": "host-fast", "configurePreset": "host-fast", "output": {"outputOnFailure": true}},
+    {"name": "host-sanitizers", "configurePreset": "host-sanitizers", "output": {"outputOnFailure": true}}
+  ]
+}

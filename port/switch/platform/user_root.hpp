@@ -4,7 +4,9 @@
 
 namespace srhd_awa::platform::user_root {
 
+enum class Layout { Legacy, Product };
 void SetRoot(const std::string& root);
+void SetRoot(const std::string& root, Layout layout);
 std::string ConfigDirectory();
 std::string ResolveConfigPath(const std::string& path);
 std::string ResolveConfigPath(const char16_t* path);

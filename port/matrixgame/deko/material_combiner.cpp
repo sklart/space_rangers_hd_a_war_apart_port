@@ -58,9 +58,14 @@ void Combiner::Bind(std::uint32_t stage,bool present){
     auto& bound=bound_.at(stage);
     if(bound!=present){bound=present;prepared_.reset();}
 }
-void Combiner::Factor(std::uint32_t value)noexcept{
+void Combiner::Factor(std::uint32_t value,bool retain_prepared)noexcept{
     const Color factor{float((value>>16)&255)/255,float((value>>8)&255)/255,float(value&255)/255,float(value>>24)/255};
-    if(state_.factor!=factor){state_.factor=factor;prepared_.reset();}
+    if(state_.factor!=factor){
+        state_.factor=factor;
+        // Factor changes the uniform values without changing how stages are routed.
+        if(!retain_prepared)prepared_.reset();
+        else if(prepared_)prepared_->factor=factor;
+    }
 }
 Uniforms Combiner::Prepare(bool reuse)const{
     if(reuse && prepared_)return *prepared_;

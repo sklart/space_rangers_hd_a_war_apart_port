@@ -5,7 +5,7 @@
 Дополнение о CPU/GPU/RAM принято как ТЗ. Отдельная диагностическая Release
 Save ON подготовлена, первоначальный аппаратный комплект сохранён.
 [Подготовка, хэши и открытая аппаратная приёмка](e2e515-performance-preparation.md),
-[инструкция A/B/C](../../docs/e2e515-performance-diagnostics.md).
+[инструкция A/B/C](../../docs/archive/integration/e2e515-performance-diagnostics.md).
 
 Корректировка: физическая Nintendo Switch доступна. Подготовлены текущий
 основной Release Save ON и отдельный real VO GPU smoke. Новую разработку

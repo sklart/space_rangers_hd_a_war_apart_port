@@ -1,4 +1,4 @@
-#include "e2e4_quicksave_transaction.hpp"
+#include "quicksave_transaction.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -8,7 +8,7 @@
 #include <unistd.h>
 
 namespace fs = std::filesystem;
-using namespace srhd_awa::platform::e2e4_quicksave;
+using namespace srhd_awa::platform::quicksave;
 std::string Read(const fs::path& path) {
     std::ifstream file(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(file), {}};

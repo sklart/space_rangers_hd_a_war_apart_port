@@ -64,9 +64,10 @@ def main():
         assert marker in new,marker
     (out/'analysis').mkdir()
     shutil.copyfile(ROOT/'tools/e2e515_perf_analyze.py',out/'analysis/e2e515_perf_analyze.py')
-    shutil.copyfile(ROOT/'docs/e2e515-performance-diagnostics.md',out/'README-RU.md')
-    guide='docs/e2e516-next-hardware-test.md' if args.milestone=='516' else 'docs/e2e515-hardware-followup-test.md'
-    shutil.copyfile(ROOT/guide,out/'README-test.md')
+    historical_guides=ROOT/'docs/archive/integration'
+    shutil.copyfile(historical_guides/'e2e515-performance-diagnostics.md',out/'README-RU.md')
+    guide='e2e516-next-hardware-test.md' if args.milestone=='516' else 'e2e515-hardware-followup-test.md'
+    shutil.copyfile(historical_guides/guide,out/'README-test.md')
     if args.milestone=='516':
         shutil.copyfile(ROOT/'reports/e2e5/e2e516-offline-stabilization.md',out/'README-offline.md')
     shutil.copyfile(ROOT/'tools/e2e515_scene_analyze.py',out/'analysis/e2e515_scene_analyze.py')

@@ -4,7 +4,7 @@
 #include "packed_vertex.hpp"
 #include <GL/gl.h>
 #include "alpha_target.hpp"
-#include "pixel_fog.hpp"
+#include "fragment_uniforms.hpp"
 #include "legacy_raster_viewport.hpp"
 #include "stencil_state.hpp"
 #include <fstream>
@@ -21,8 +21,8 @@ class MaterialGlReference {
     HWND window_{};HDC dc_{};HGLRC context_{};
     unsigned program_{},ubo_{},fbo_{},target_{},textures_[8]{};
     unsigned vertex_program_{},vertex_buffer_{},feedback_buffer_{};std::filesystem::path vertex_path_;
-    unsigned fog_buffer_{},mesh_program_{},mesh_buffer_{};std::filesystem::path fragment_path_;
-    unsigned raster_buffer_{},depth_stencil_{},target_width_{1},target_height_{1},depth_width_{},depth_height_{};
+    unsigned mesh_program_{},mesh_buffer_{};std::filesystem::path fragment_path_;
+    unsigned depth_stencil_{},target_width_{1},target_height_{1},depth_width_{},depth_height_{};
     static PROC Proc(const char* name){
         auto p=wglGetProcAddress(name);
         if(!p || std::uintptr_t(p)<=3 || std::uintptr_t(p)==std::uintptr_t(-1))throw std::runtime_error(std::string("OpenGL function unavailable: ")+name);
@@ -83,9 +83,7 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2-1
         auto vs=Shader(0x8b31,vertex),fs=Shader(0x8b30,fragment);
         program_=glCreateProgram();glAttachShader(program_,vs);glAttachShader(program_,fs);glLinkProgram(program_);glDeleteShader(vs);glDeleteShader(fs);
         int ok{};glGetProgramiv(program_,0x8b82,&ok);if(!ok){char error[4096]{};glGetProgramInfoLog(program_,sizeof(error),nullptr,error);throw std::runtime_error(error);}
-        glGenBuffers(1,&ubo_);glGenBuffers(1,&fog_buffer_);
-        const mat::PixelFogUniforms disabled;glBindBuffer(0x8a11,fog_buffer_);glBufferData(0x8a11,sizeof(disabled),&disabled,0x88e0);glBindBufferBase(0x8a11,1,fog_buffer_);
-        glGenBuffers(1,&raster_buffer_);const std::array<unsigned,4> raster{2,0,0,0};glBindBuffer(0x8a11,raster_buffer_);glBufferData(0x8a11,sizeof(raster),raster.data(),0x88e0);glBindBufferBase(0x8a11,2,raster_buffer_);
+        glGenBuffers(1,&ubo_);
         glGenFramebuffers(1,&fbo_);glBindFramebuffer(0x8d40,fbo_);
         glGenTextures(1,&target_);glBindTexture(GL_TEXTURE_2D,target_);glTexImage2D(GL_TEXTURE_2D,0,0x8058,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
         glFramebufferTexture2D(0x8d40,0x8ce0,GL_TEXTURE_2D,target_,0);
@@ -94,8 +92,8 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2-1
         std::printf("GLSL reference GPU=%s version=%s\n",glGetString(GL_RENDERER),glGetString(GL_VERSION));
     }
     ~MaterialGlReference(){
-        glDeleteBuffers(1,&raster_buffer_);glDeleteRenderbuffers(1,&depth_stencil_);
-        glDeleteProgram(mesh_program_);glDeleteBuffers(1,&mesh_buffer_);glDeleteBuffers(1,&fog_buffer_);
+        glDeleteRenderbuffers(1,&depth_stencil_);
+        glDeleteProgram(mesh_program_);glDeleteBuffers(1,&mesh_buffer_);
         glDeleteProgram(vertex_program_);glDeleteBuffers(1,&vertex_buffer_);glDeleteBuffers(1,&feedback_buffer_);
         glDeleteTextures(8,textures_);glDeleteTextures(1,&target_);glDeleteFramebuffers(1,&fbo_);glDeleteBuffers(1,&ubo_);glDeleteProgram(program_);
         wglMakeCurrent(nullptr,nullptr);wglDeleteContext(context_);ReleaseDC(window_,dc_);DestroyWindow(window_);
@@ -145,9 +143,8 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2-1
         blockBinding(mesh_program_,blockIndex(mesh_program_,"Material"),3);
         unsigned vertex_ubo{};glGenBuffers(1,&vertex_ubo);
         glBindBuffer(0x8a11,vertex_ubo);glBufferData(0x8a11,sizeof(vertex),&vertex,0x88e0);glBindBufferBase(0x8a11,0,vertex_ubo);
-        glBindBuffer(0x8a11,ubo_);glBufferData(0x8a11,sizeof(material),&material,0x88e0);glBindBufferBase(0x8a11,3,ubo_);
-        const std::array<unsigned,4> shade{options.shade,0,0,0};glBindBuffer(0x8a11,raster_buffer_);glBufferData(0x8a11,sizeof(shade),shade.data(),0x88e0);glBindBufferBase(0x8a11,2,raster_buffer_);
-        glBindBuffer(0x8a11,fog_buffer_);glBufferData(0x8a11,sizeof(fog),&fog,0x88e0);glBindBufferBase(0x8a11,1,fog_buffer_);
+        const mat::FragmentUniforms fragment{material,fog,options.shade,bool(material.stages[0].alpha[3]&8u)};
+        glBindBuffer(0x8a11,ubo_);glBufferData(0x8a11,sizeof(fragment),&fragment,0x88e0);glBindBufferBase(0x8a11,3,ubo_);
         glBindFramebuffer(0x8d40,fbo_);glActiveTexture(0x84c0);glBindTexture(GL_TEXTURE_2D,target_);
         if(target_width_!=width || target_height_!=height){glTexImage2D(GL_TEXTURE_2D,0,0x8058,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);target_width_=width;target_height_=height;}
         if(!depth_stencil_)glGenRenderbuffers(1,&depth_stencil_);
@@ -186,7 +183,6 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2-1
         std::vector<unsigned> out(width*height);for(unsigned y=0;y<height;++y)for(unsigned x=0;x<width;++x){auto rgba=bottom[y*width+x];out[y*width+x]=(rgba&0xff00ff00u)|((rgba&255)<<16)|((rgba>>16)&255);}
         glDeleteBuffers(1,&vertex_ubo);glDisable(GL_ALPHA_TEST);glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glBlendEquation(0x8006);glClipControl(0x8ca1,0x935e);
         glDisable(GL_STENCIL_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);glDepthMask(GL_TRUE);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
-        const mat::PixelFogUniforms disabled;glBindBuffer(0x8a11,fog_buffer_);glBufferData(0x8a11,sizeof(disabled),&disabled,0x88e0);glBindBufferBase(0x8a11,1,fog_buffer_);
         if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("production mesh/fog GL error");return out;
     }
     std::vector<unsigned char> ReadStencil(unsigned width=16,unsigned height=16){
@@ -208,7 +204,8 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2-1
     }
     mat::Color Draw(const mat::Uniforms& u,const std::array<mat::Color,8>& samples,const std::array<bool,8>& bound,mat::Color diffuse){
         glUseProgram(program_);glUniform4fv(glGetUniformLocation(program_,"vertexDiffuse"),1,diffuse.data());
-        glBindBuffer(0x8a11,ubo_);glBufferData(0x8a11,sizeof(u),&u,0x88e0);glBindBufferBase(0x8a11,0,ubo_);
+        const mat::FragmentUniforms fragment{u,{},2,bool(u.stages[0].alpha[3]&8u)};
+        glBindBuffer(0x8a11,ubo_);glBufferData(0x8a11,sizeof(fragment),&fragment,0x88e0);glBindBufferBase(0x8a11,0,ubo_);
         for(unsigned i=0;i<8;++i){glActiveTexture(0x84c0+i);glBindTexture(GL_TEXTURE_2D,bound[i]?textures_[i]:0);
             if(bound[i]){std::array<unsigned char,4> pixel;for(unsigned c=0;c<4;++c)pixel[c]=static_cast<unsigned char>(std::lround(samples[i][c]*255));
                 glTexImage2D(GL_TEXTURE_2D,0,0x8058,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,pixel.data());glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);}

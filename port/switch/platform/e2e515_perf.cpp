@@ -259,7 +259,7 @@ void SetDefaultMode(int value) {
  default_mode.store(value);
 }
 void Initialize(const char* root) {
-#if defined(E2E515_PERF_DIAGNOSTICS) && E2E515_PERF_DIAGNOSTICS
+#if defined(SRHD_PERFORMANCE_DIAGNOSTICS) && SRHD_PERFORMANCE_DIAGNOSTICS
   if(running.load())return;
   for(auto& slot:thread_slots){
     slot.version.store(0);slot.token.store(0);slot.since.store(0);slot.progress.store(0);

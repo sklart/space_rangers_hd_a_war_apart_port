@@ -90,7 +90,7 @@ frozen/save artifacts, primary/cumulative NRO, logs2.7z и clean upstream pins
 Прежняя E580 NRO сохранена с SHA256
 `b6ec6ce859ce21c9471084d1e63be8a45d7f492f0f98a31e0b3cb421e4ee6c8b`.
 Стандартная цель и ресурсные roots описаны в
-[инструкции E575](../docs/matrixgame-e2e575-hosted-diagnostic.md).
+[инструкции E575](../docs/archive/integration/matrixgame-e2e575-hosted-diagnostic.md).
 
 ## Остаток
 

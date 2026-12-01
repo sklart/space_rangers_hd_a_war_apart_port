@@ -31,7 +31,7 @@ def main():
  ap.add_argument('--base',type=Path,default=BASE);ap.add_argument('--output',type=Path,default=PACKAGE)
  ap.add_argument('--name',default='matrixgame-e2e527-diag.nro');ap.add_argument('--audit',type=Path,default=ROOT/'tools/matrixgame_smoke_audit.py')
  ap.add_argument('--title',default='MatrixGame diagnostic')
- ap.add_argument('--readme',type=Path,default=ROOT/'docs/matrixgame-e2e527-first-run.md');args=ap.parse_args()
+ ap.add_argument('--readme',type=Path,default=ROOT/'docs/archive/integration/matrixgame-e2e527-first-run.md');args=ap.parse_args()
  BASE=args.base.resolve();PACKAGE=args.output.resolve()
  assert BASE.is_relative_to(ROOT/'build') and PACKAGE.is_relative_to(ROOT/'dist')
  assert Path(args.name).name==args.name and args.name.endswith('.nro')

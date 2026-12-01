@@ -156,7 +156,7 @@ Source-family build ID: `82034333146d-80decd88f8f50b99f4af`.
 | `build/matrixgame/e2e590-completed-battle/sdk/interactive-nro/matrixgame-native-interactive.nro` | 14899397 | `9a9ee42b529272cc09b5458f7186218d5430aae78acee447643bf7e5cf325e32` |
 | `build/matrixgame/e2e590-completed-battle/sdk/diagnostic-nro/matrixgame-native-diagnostic.nro` | 14899397 | `ba7e57f5d322c72c34ab2399ee6d29eecae86456e9e70592034645e079786e72` |
 
-[Инструкция E590](../docs/matrixgame-e2e590-completed-battle.md).
+[Инструкция E590](../docs/archive/integration/matrixgame-e2e590-completed-battle.md).
 Обе NRO NOT RUN; PC HAL бой не является native/deko hardware proof. Последняя
 Switch boundary по logs2 остаётся ReadParams/ApplyGammaRamp до map constructor.
 

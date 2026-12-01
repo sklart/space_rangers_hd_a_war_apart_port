@@ -2,6 +2,7 @@
 #include "native_deferred_batch.hpp"
 #include "native_draw_visibility.hpp"
 #include "native_early_submission.hpp"
+#include "native_target_owners.hpp"
 #include "native_geometry_cache.hpp"
 #include "native_draw_upload.hpp"
 #include "material_uniform_packet.hpp"
@@ -31,6 +32,7 @@ struct CapturedDraw {
     std::optional<srhd_awa::matrixgame::platform3g::NativeGeometryCache::Key> geometry;
     std::uint64_t upload_bytes;
     std::uint64_t vertex_bytes;
+    std::uint64_t target;
 };
 
 std::uint64_t Number(const std::string& field) {
@@ -60,7 +62,7 @@ std::vector<CapturedDraw> Read(const char* path) {
         // Upper bound for published draw slices. Every draw reserves a sampler
         // set in the model; actual arena allocation uses its descriptor cache.
         const auto bytes=NativeDrawUpload::PlanArena(vertices*192,index_bytes,true).bytes;
-        CapturedDraw draw{line,{},bytes,vertices*192};
+        CapturedDraw draw{line,{},bytes,vertices*192,Number(fields[6])};
         if(indexed){
             std::int32_t base{};
             const auto end=fields[13].data()+fields[13].size();
@@ -78,7 +80,8 @@ std::vector<CapturedDraw> Read(const char* path) {
     return capture;
 }
 
-void Replay(const std::vector<CapturedDraw>& capture, unsigned draw_limit, bool asynchronous,bool early=false,bool associative=false) {
+void Replay(const std::vector<CapturedDraw>& capture, unsigned draw_limit, bool asynchronous,bool early=false,
+            bool associative=false,bool opportunistic=false,unsigned offscreen_draws=0) {
     using srhd_awa::matrixgame::platform3g::NativeDeferredBatch;
     using srhd_awa::matrixgame::platform3g::NativeDrawVisibility;
     using srhd_awa::matrixgame::platform3g::NativeDrawUpload;
@@ -89,10 +92,12 @@ void Replay(const std::vector<CapturedDraw>& capture, unsigned draw_limit, bool 
     NativeDrawVisibility visibility;
     NativeGeometryCache geometry(associative);
     srhd_awa::matrixgame::platform3g::NativeEarlySubmission policy;
-    policy.Presented(capture.size());
+    srhd_awa::matrixgame::platform3g::NativePrimaryTargetBinding target_binding;
+    const int color=1,depth=2;
+    policy.Presented(offscreen_draws?2807:capture.size());
     std::uint64_t bytes{};
     std::uint64_t uploaded{},reused{};
-    std::size_t expected{},submits{},draw_l2{},draw_id{},first_submit{};
+    std::size_t expected{},submits{},draw_l2{},draw_id{},first_submit{},early_after_prefix{},target_hits{};
     auto consume=[&](const Batch& submitted) noexcept {
         for(const auto* draw:submitted)assert(draw==&capture[expected++]);
     };
@@ -100,11 +105,11 @@ void Replay(const std::vector<CapturedDraw>& capture, unsigned draw_limit, bool 
         consume(*submitted);
         submitted->clear();
     };
-    auto submit=[&]{
+    auto submit=[&](bool force_sync=false){
         assert(!recording->empty());
         if(!submits)first_submit=recording->size();
         ++submits;
-        if(asynchronous){
+        if(asynchronous && !force_sync){
             deferred.RetireCompleted(retire);
             assert(deferred.PrepareSpare([](auto& spare){if(!spare)spare=std::make_unique<Batch>();return spare->empty();}));
             deferred.SubmitBatch(recording,[]{});
@@ -114,16 +119,24 @@ void Replay(const std::vector<CapturedDraw>& capture, unsigned draw_limit, bool 
         }
         visibility.Reset();
         geometry.Invalidate();
+        target_binding.Invalidate();
         bytes=0;
     };
     constexpr std::uint64_t arena_bytes=8*1024*1024;
     const auto borrowed_bytes=NativeDrawUpload::PlanArena(0,0,true,true,false,true).bytes;
     for(const auto& draw:capture){
         assert(draw.upload_bytes<=arena_bytes);
+        if(offscreen_draws && draw_id==offscreen_draws)submit(true);
         const auto* cached=asynchronous && draw.geometry?geometry.Find(*draw.geometry):nullptr;
         auto draw_bytes=cached?borrowed_bytes:draw.upload_bytes;
-        if(recording->size()>=draw_limit || bytes+draw_bytes>arena_bytes ||
-           (early && !submits && policy.Ready(recording->size()))){
+        const bool required=recording->size()>=draw_limit || bytes+draw_bytes>arena_bytes;
+        const bool optional=!required && opportunistic && !cached && draw_id>=offscreen_draws &&
+            policy.Opportunistic(recording->size(),draw_id-offscreen_draws,deferred.Pending());
+        if(optional){
+            early_after_prefix=draw_id;
+            policy.Attempt();
+        }
+        if(required || optional || (early && !opportunistic && !submits && policy.Ready(recording->size()))){
             submit();
             cached=nullptr;draw_bytes=draw.upload_bytes;
         }
@@ -134,7 +147,11 @@ void Replay(const std::vector<CapturedDraw>& capture, unsigned draw_limit, bool 
             const auto vertex=(draw_id+1)*4096;
             geometry.Publish(*draw.geometry,{vertex,vertex+128,draw.vertex_bytes});
         }
-        if(asynchronous && submits)assert(deferred.Pending());
+        if(asynchronous && submits>unsigned(offscreen_draws!=0))assert(deferred.Pending());
+        if(draw.target==1 && draw_id>=offscreen_draws){
+            if(target_binding.Matches(&color,&depth,0))++target_hits;
+            else target_binding.Bound(&color,&depth,0);
+        }else target_binding.Invalidate();
         recording->push_back(&draw);
         bytes+=draw_bytes;
         uploaded+=draw_bytes;
@@ -144,10 +161,11 @@ void Replay(const std::vector<CapturedDraw>& capture, unsigned draw_limit, bool 
     submit();
     deferred.RetireCompleted(retire);
     assert(expected==capture.size() && draw_l2==(asynchronous?submits:capture.size()));
-    if(early && capture.size()>=640)assert(first_submit<=512);
-    std::printf("HAL_ORDER_REPLAY draws=%zu model_draw_limit=%u model_submits=%zu draw_l2=%zu arena_bytes=%llu geometry_reuses=%llu async=%u early=%u first_submit=%zu associative=%u\n",
+    if(early && !offscreen_draws && !opportunistic && capture.size()>=640)assert(first_submit<=512);
+    std::printf("HAL_ORDER_REPLAY draws=%zu model_draw_limit=%u model_submits=%zu draw_l2=%zu arena_bytes=%llu geometry_reuses=%llu async=%u early=%u first_submit=%zu associative=%u opportunistic=%u offscreen_prefix=%u optional_at=%zu primary_target_hits=%zu\n",
         capture.size(),draw_limit,submits,draw_l2,static_cast<unsigned long long>(uploaded),
-        static_cast<unsigned long long>(reused),unsigned(asynchronous),unsigned(early),first_submit,unsigned(associative));
+        static_cast<unsigned long long>(reused),unsigned(asynchronous),unsigned(early),first_submit,unsigned(associative),
+        unsigned(opportunistic),offscreen_draws,early_after_prefix,target_hits);
 }
 }
 
@@ -161,7 +179,15 @@ int main(int argc,char** argv) {
         policy.Presented(640);assert(!policy.Ready(255) && policy.Ready(256));
         policy.Presented(1080);assert(!policy.Ready(359) && policy.Ready(360));
         policy.Presented(2000);assert(!policy.Ready(511) && policy.Ready(512));
+        assert(!policy.Opportunistic(383,450,false));
+        assert(!policy.Opportunistic(420,383,false));
+        assert(!policy.Opportunistic(420,420,true));
+        assert(policy.Opportunistic(384,384,false));
+        policy.Attempt();assert(!policy.Opportunistic(800,800,false));
+        policy.BeginFrame();assert(policy.Opportunistic(384,384,false));
         policy.Reset();assert(!policy.Ready(1000));
+        assert(!policy.Opportunistic(1000,767,false));
+        assert(policy.Opportunistic(768,768,false));
     }
     NativeDrawVisibility visibility;
     for (int batch = 0; batch < 4; ++batch) {
@@ -208,11 +234,21 @@ int main(int argc,char** argv) {
     }
     {
         using namespace srhd_awa::matrixgame::platform3g;
-        NativeDecodedGeometryCache<unsigned> cache;
+        NativeDecodedGeometryCache<unsigned> cache(true);
         const NativeGeometryCache::Key key{{73,8,94,2},0,32,0x112,77,0,30,130,44};
         std::array source{1u,2u,3u};
         cache.Publish(key,source);
         auto pinned=cache.Find(key);
+        auto range=key;
+        range.source[2]=range.source[3]=0;range.first_index=range.elements=0;range.base=0;
+        cache.PublishRange(range,key);
+        assert(cache.FindRange(range)==pinned && cache.Bytes()==sizeof(source));
+        auto changed_range=range;
+        ++changed_range.source[1];
+        assert(!cache.FindRange(changed_range));
+        changed_range=range;
+        ++changed_range.vertices;
+        assert(!cache.FindRange(changed_range));
         source[0]=99;
         assert(pinned && (*pinned)[0]==1 && cache.Bytes()==sizeof(source));
         for(auto changed:key.source){
@@ -225,6 +261,7 @@ int main(int argc,char** argv) {
         while(NativeGeometryCache::Index(collision)!=NativeGeometryCache::Index(key));
         cache.Publish(collision,source);
         assert(!cache.Find(key) && (*pinned)[0]==1 && (*cache.Find(collision))[0]==99);
+        assert(!cache.FindRange(range) && (*pinned)[0]==1);
         std::vector<unsigned> large(cache.EntryLimit/sizeof(unsigned));
         for(unsigned i=1;i<100;++i){
             auto candidate=key;candidate.source[0]=i+100;
@@ -328,5 +365,8 @@ int main(int argc,char** argv) {
         }
         Replay(capture,2048,true,true);
         Replay(capture,2048,true,true,true);
+        Replay(capture,2048,true,true,true,true);
+        Replay(capture,2048,true,true,true,false,64);
+        Replay(capture,2048,true,true,true,true,64);
     }
 }

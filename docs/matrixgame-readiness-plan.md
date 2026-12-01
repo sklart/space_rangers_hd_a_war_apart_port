@@ -321,7 +321,7 @@ SDK compile/link проверены в E544. Настоящий native Init/ка
 по-прежнему SWITCH HARDWARE NOT RUN. До анализа первого ручного запуска
 вторая сборка и второй аппаратный запуск не назначаются.
 Текущее ТЗ запрещает новые commit/push; прежняя публикация является исторической.
-[Инструкция](matrixgame-e2e527-first-run.md),
+[Инструкция](archive/integration/matrixgame-e2e527-first-run.md),
 [аудит передачи](../reports/matrixgame-e2e527-diagnostic-delivery.md).
 
 После первого аппаратного журнала: реальный GPU prefix дошёл до BC1 upload,

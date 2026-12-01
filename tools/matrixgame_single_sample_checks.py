@@ -35,13 +35,15 @@ def main():
             sources=COMMON+['tests/test_matrixgame_stored_state.cpp',str((SOURCE/'MatrixLib/3G/DeviceState.cpp').relative_to(ROOT))]
             if kind!='windows':sources+=['port/matrixgame/native-engine/map_device_backend.cpp']
         elif args.suite=='replay':
-            sources=[s for s in COMMON if not s.endswith(('native_stored_state.cpp','platform_3g.cpp'))]+['tests/test_matrixgame_actual_draw_replay.cpp']
+            sources=[s for s in COMMON if not s.endswith(('native_stored_state.cpp','platform_3g.cpp'))]+['tests/rendering/test_matrixgame_actual_draw_replay.cpp']
             captures=sorted((ROOT/'build/matrixgame/e2e543-journal/map-state/windows').glob('draw-states-*.bin'));assert len(captures)==2
             report['captures_sha256']={str(p.relative_to(ROOT)):sha(p) for p in captures}
         includes=[ROOT/'port/matrixgame'/s for s in ('native-engine','native-core','deko')]+[SOURCE/s for s in ('portable-core','MatrixLib/3G','MatrixLib/Base')]
         report['source_sha256']={s:sha(ROOT/s) for s in sources}
         report['source_sha256']['port/matrixgame/native-engine/native_device_state.hpp']=sha(ROOT/'port/matrixgame/native-engine/native_device_state.hpp')
-        if args.suite=='replay':report['source_sha256']['tests/matrixgame_actual_draw_state.hpp']=sha(ROOT/'tests/matrixgame_actual_draw_state.hpp')
+        if args.suite=='replay':
+            includes.append(ROOT/'tests')
+            report['source_sha256']['tests/matrixgame_actual_draw_state.hpp']=sha(ROOT/'tests/matrixgame_actual_draw_state.hpp')
         if kind=='windows':
             vs=r'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat'
             exe=out/'single-sample.exe'

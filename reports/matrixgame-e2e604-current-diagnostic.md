@@ -18,7 +18,7 @@ NRO header/segments, ASET/icon/NACP проверены; внешняя RomFS н�
 standalone diagnostic entry не начинает campaign/Gov/FRun. Это сборка для
 ручного native Init/Draw/input/audio/cleanup теста, а не native Galaxy proof.
 Runtime/HID/GPU image/audio/device recovery на Switch остаются HARDWARE_PENDING.
-[Инструкция и точные границы](../docs/matrixgame-e2e604-current-diagnostic.md).
+[Инструкция и точные границы](../docs/archive/integration/matrixgame-e2e604-current-diagnostic.md).
 
 Основная NRO, root Switch-E2E5-TEST и обе E590 NRO сохранили SHA. Protected
 game/frozen inputs повторно проверены; игровые ресурсы не копировались и

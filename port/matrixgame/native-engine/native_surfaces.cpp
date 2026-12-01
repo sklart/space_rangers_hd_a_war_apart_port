@@ -106,11 +106,11 @@ void Copy(IDirect3DSurface9* source,IDirect3DSurface9* destination,bool render_r
 p::DeviceResult Lock(IDirect3DSurface9* token,legacy_texture::LockedRect* out,unsigned flags){
  if(!out || (flags&~16u))throw std::invalid_argument("native surface lock flags/output");auto s=Find(token);Live(*s);if(s->depth || !s->lockable || s->locked)throw std::logic_error("native surface lockability/state");
  auto bytes=Read(s);const auto pitch=s->desc.Width*PixelBytes(s->desc.Format);auto before=flags&16?std::vector<std::byte>{}:bytes;
- s->pixels=std::move(bytes);s->before=std::move(before);s->read_only=flags&16;s->locked=true;if(s->texture)s->texture->levels.at(s->level).locked=true;*out={int(pitch),s->pixels.data()};return 0;
+ s->pixels=std::move(bytes);s->before=std::move(before);s->read_only=flags&16;s->locked=true;if(s->texture)s->texture->SetLevelLocked(s->level,true);*out={int(pitch),s->pixels.data()};return 0;
 }
 p::DeviceResult Unlock(IDirect3DSurface9* token){
  auto s=Find(token);Live(*s);if(!s->locked)throw std::logic_error("native surface unlock without lock");
  if(!s->read_only && s->pixels!=s->before)Write(s,s->pixels);
- if(s->texture)s->texture->levels.at(s->level).locked=false;s->locked=false;s->pixels.clear();s->before.clear();return 0;
+ if(s->texture)s->texture->SetLevelLocked(s->level,false);s->locked=false;s->pixels.clear();s->before.clear();return 0;
 }
 }

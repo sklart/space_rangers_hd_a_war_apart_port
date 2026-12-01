@@ -73,6 +73,65 @@ void ManagedPressure(){
     assert(nt::Find(tokens[0])->image && nt::Find(tokens[1])->image && !nt::Find(tokens[2])->image && nt::Find(tokens[3])->image);
     for(auto token:tokens)nt::Release(token);ranked->Shutdown();assert(priorities.Free()==768 && nt::HandleCount()==handles);
 }
+void StreamingCanvas(){
+    nt::Residency arena(512);
+    auto session=std::make_shared<nt::Session>();
+    bool fail=false;
+    unsigned allocations=0,refreshes=0;
+    session->upload=[&](const nt::Texture& t)->std::shared_ptr<nt::Image>{
+        if(fail)throw std::bad_alloc();
+        if(t.CanRefreshCanvasImage()){
+            auto image=std::static_pointer_cast<CpuImage>(t.image);
+            image->levels=t.levels;
+            ++refreshes;
+            return image;
+        }
+        ++allocations;
+        return std::make_shared<CpuImage>(arena,t);
+    };
+    const auto handles=nt::HandleCount();
+    IDirect3DTexture9* token{};
+    assert(nt::CreateCanvas(session,8,4,&token)==0);
+    auto canvas=nt::Find(token);
+    assert(canvas->dirty && !canvas->image && allocations==0 && arena.Free()==512);
+    auto fill=[&](std::byte value){
+        lt::LockedRect lock{};
+        assert(nt::Lock(token,0,&lock,nullptr,0)==0 && lock.Pitch==16);
+        assert(!canvas->CanRefreshCanvasImage());
+        std::fill_n(static_cast<std::byte*>(lock.pBits),64,value);
+        assert(nt::Unlock(token,0)==0);
+    };
+    fill(std::byte{1});
+    nt::Preload(token);
+    const auto* first=canvas->image.get();
+    for(unsigned frame=2;frame<=120;++frame){
+        fill(std::byte(frame));
+        nt::Preload(token);
+        assert(canvas->image.get()==first && allocations==1 && arena.Free()==256);
+    }
+    assert(refreshes==119);
+    auto pinned=std::static_pointer_cast<CpuImage>(canvas->image);
+    fill(std::byte{121});
+    assert(!canvas->CanRefreshCanvasImage());
+    fail=true;
+    Reject([&]{nt::Preload(token);});
+    assert(canvas->image==pinned && canvas->dirty && arena.Free()==256);
+    fail=false;
+    nt::Preload(token);
+    assert(allocations==2 && arena.Free()==0 && canvas->image!=pinned);
+    assert(pinned->levels[0].bytes[0]==std::byte{120});
+    assert(std::static_pointer_cast<CpuImage>(canvas->image)->levels[0].bytes[0]==std::byte{121});
+    pinned.reset();
+    session->Invalidate();
+    assert(arena.Free()==512 && !canvas->CanRefreshCanvasImage());
+    nt::Preload(token);
+    assert(allocations==3 && !canvas->dirty &&
+           std::static_pointer_cast<CpuImage>(canvas->image)->levels[0].bytes[0]==std::byte{121});
+    nt::Release(token);
+    canvas.reset();
+    assert(arena.Free()==512 && nt::HandleCount()==handles);
+    std::puts("CANVAS_STREAMING CPU_MODEL 120_FRAMES 1_ALLOCATION PINNED_VERSION RETRY INVALIDATE PASS");
+}
 struct PayloadImage final:nt::Image {
     nt::Residency& arena;nt::Residency::Range range;std::vector<nt::Level> levels;
     static unsigned Size(const nt::Texture& t){unsigned bytes=0;for(const auto& l:t.levels)bytes+=unsigned(l.bytes.size());return (bytes+255)&~255u;}
@@ -96,7 +155,7 @@ void RealAssetPressure(int argc,char** argv){
     std::printf("REAL_ASSET_MANAGED_PRESSURE handles=%zu evictions=%llu CPU_BYTES_ONLY NO_GPU\n",tokens.size(),static_cast<unsigned long long>(session->managed_evictions));
 }
 int main(int argc,char** argv){
-    ManagedPressure();RealAssetPressure(argc,argv);Allocations();nt::Residency arena(4096);auto session=std::make_shared<nt::Session>();bool fail=false;unsigned uploads=0;
+    ManagedPressure();StreamingCanvas();RealAssetPressure(argc,argv);Allocations();nt::Residency arena(4096);auto session=std::make_shared<nt::Session>();bool fail=false;unsigned uploads=0;
     session->upload=[&](const nt::Texture& t)->std::shared_ptr<nt::Image>{if(fail)throw std::bad_alloc();++uploads;return std::make_shared<CpuImage>(arena,t);};
     auto count=nt::HandleCount();IDirect3DTexture9* token{};
     fail=true;Reject([&]{nt::Create(session,7,5,0,0,21,1,&token);});assert(!token && nt::HandleCount()==count && arena.Free()==4096);fail=false;

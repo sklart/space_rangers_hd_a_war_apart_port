@@ -10,7 +10,7 @@ def main():
  BASE.mkdir(parents=True,exist_ok=True);env=environment(BASE)
  attempt=BASE/('attempt-'+str(time.time_ns()));attempt.mkdir()
  sources=[ROOT/'port/switch/platform/e2e515_perf.cpp',ROOT/'tests/probe_matrixgame_perf_clock.cpp']
- flags=['/nologo','/std:c++20','/EHsc','/utf-8','/MT','/O2','/UNDEBUG','/DNOMINMAX','/DE2E515_PERF_DIAGNOSTICS=1','/I'+str(ROOT/'port/switch/platform')]
+ flags=['/nologo','/std:c++20','/EHsc','/utf-8','/MT','/O2','/UNDEBUG','/DNOMINMAX','/DSRHD_PERFORMANCE_DIAGNOSTICS=1','/I'+str(ROOT/'port/switch/platform')]
  result={'status':'INCOMPLETE','sources_sha256':{str(p.relative_to(ROOT)):sha(p) for p in sources},'commands':[]}
  def run(command,label):
   p=subprocess.run(list(map(str,command)),cwd=attempt,env=env,capture_output=True,text=True,encoding='utf-8',errors='replace');log=p.stdout+p.stderr

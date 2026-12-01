@@ -2,7 +2,7 @@
 
 > Актуальный freeze на 02.11.2026: **E610 SOFTWARE PASS / HARDWARE PENDING**.
 > Standalone Quick Smoke и Interactive собираются отдельно, без Campaign/Gov entry.
-> [Два ручных запуска и сбор журналов](../../docs/matrixgame-e610-switch-test-readme.ru.md),
+> [Два ручных запуска и сбор журналов](../../docs/archive/matrixgame-renderer/guides/matrixgame-e610-switch-test-readme.ru.md),
 > [точная граница E610](../../reports/matrixgame-e2e610-native-ui-pump.md).
 > Приведённые ниже ранние этапы сохраняют исторические границы своих ревизий.
 
@@ -256,7 +256,7 @@ buffer при повторной загрузке. Полный CGame Init/Run �
 
 - [Сводка MatrixGame и открытые барьеры](../../reports/matrixgame-e2e515-status.md)
 - [E2E-5.17: оригинальный CVectorObject CPU runtime и следующий blocker](../../reports/matrixgame-e2e517-engine-slice.md)
-- [Вечерний тест основной игры и отдельного GPU smoke](../../docs/e2e517-evening-switch-check.md)
+- [Вечерний тест основной игры и отдельного GPU smoke](../../docs/archive/integration/e2e517-evening-switch-check.md)
 - [BigVB/BigIB: CPU staging и отдельный deko adapter](../../reports/matrixgame-e2e515-buffers.md)
 - [CList: выполненные проверки и ограничения](../../reports/matrixgame-e2e5161-list.md)
 - [CPU-библиотека и команды сборки](native-core/README.md)

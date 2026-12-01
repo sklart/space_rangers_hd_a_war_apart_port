@@ -95,7 +95,7 @@ Source-family build ID: **`82034333146d-915afb38dd6560bc7962`**.
 E586 NRO сохранены. Размеры двух новых NRO совпали из-за выравнивания;
 SHA256, entry policies и NACP titles различны. Обе содержат настоящие
 SaveOriginalGameResult/CGame::SaveResult symbols и telemetry strings.
-[Инструкция будущего ручного теста E589](../docs/matrixgame-e2e589-original-result.md).
+[Инструкция будущего ручного теста E589](../docs/archive/integration/matrixgame-e2e589-original-result.md).
 
 ## Точная граница
 

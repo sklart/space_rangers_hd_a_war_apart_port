@@ -1,0 +1,609 @@
+--- a/aSaveLoad.cpp
++++ b/aSaveLoad.cpp
+@@ -1,3 +1,7 @@
++#include <cstdlib>
++#include "quicksave_transaction.hpp"
++#include "save_queue.hpp"
++#include "e2e5_save_refs.hpp"
+ #include "layout/aSaveLoad.hpp"
+ #include "types/EC_BlockPar.hpp"
+ #include "types/GR_GraphBuf.hpp"
+@@ -66,18 +70,52 @@
+ 
+     // Detached galaxy address plus 0x17557455, modulo 2^32.
+     std::uint32_t MemorySnapshotGalaxyToken{};
++    static std::uintptr_t MemorySnapshotGalaxyAddressToken{};
+ 
+     // Disk header: eight NUL-terminated UTF-16 strings: RSG, v<version>,
+     // description, turn, money, pilot name, race/emblem name, EZ.
+     // Each preview has a four-byte byte count. The trailing film block runs to EOF.
+     // Queues the write; true does not mean the background writer has finished.
+     std::uint8_t SaveGameToFile(pas::WideString FileName, pas::WideString Description) {
++        srhd_awa::platform::save_queue::SaveCall save_call;
++        if (!save_call.entered()) return false;
++#if defined(E2E5_HOST_SDL_WINDOW)
++        if (std::getenv("E2E512_HOST_DISABLE_DISK_SAVE")) {
++            GR_Main::AppendLogLineThreadSafe("E2E5 host disk save refused by explicit test mode"_a);
++            return false;
++        }
++#endif
++#if defined(E2E5_DISABLE_DISK_SAVE)
++        // No disk save mode has completed a separate-process round trip yet.
++        // Refuse before serialization, queueing, or touching an existing file.
++        GR_Main::AppendLogLineThreadSafe("E2E5 disk save refused pending save/load validation"_a);
++        return false;
++#endif
+         EC_Buf::TBufEC* Header{};
+         EC_Buf::TBufEC* Preview{};
+         EC_Buf::TBufEC* SecondaryPreview{};
+         EC_Buf::TBufEC* GameState{};
+         EC_Buf::TBufEC* Films{};
+         EC_Buf::TBufEC* FilmEntry{};
++        // Buffers belong to this caller until QueueSave returns; afterwards
++        // the saver thread owns the five queued buffers. FilmEntry is always
++        // a local scratch buffer and is released on every exceptional path.
++        struct SaveBufferGuard {
++            EC_Buf::TBufEC*& header; EC_Buf::TBufEC*& preview;
++            EC_Buf::TBufEC*& secondary; EC_Buf::TBufEC*& state;
++            EC_Buf::TBufEC*& films; EC_Buf::TBufEC*& entry;
++            bool queued{};
++            ~SaveBufferGuard() noexcept {
++                if (entry) pas::free(entry);
++                if (!queued) {
++                    if (header) pas::free(header);
++                    if (preview) pas::free(preview);
++                    if (secondary) pas::free(secondary);
++                    if (state) pas::free(state);
++                    if (films) pas::free(films);
++                }
++            }
++        } save_buffers{Header, Preview, SecondaryPreview, GameState, Films, FilmEntry};
+         std::int32_t Size{};
+         std::int32_t I{};
+         std::int32_t Count{};
+@@ -97,8 +135,8 @@
+             }
+             try {
+                 Header = pas::construct_call<EC_Buf::TBufEC>(EC_Buf::TBufEC_Create);
+-                Header->AddWideStringZ(u"RSG"_wref.get());
+-                Header->AddWideStringZ(static_cast<pas::WideString>(pas::concat_ansi({"v", SysUtils::IntToStr(aConst::CurrentSaveVersion)})));
++                Header->AddWideStringZ(u"RSG64"_wref.get());
++                Header->AddWideStringZ(u"v168"_wref.get());
+                 Header->AddWideStringZ(Description);
+                 Header->AddWideStringZ(pas::wide_int_to_str(aGalaxy::Galaxy->CurrentTurn));
+                 Header->AddWideStringZ(pas::wide_int_to_str(aPlayer::GetPlayer()->Money));
+@@ -167,6 +205,20 @@
+                     }
+                 }
+                 SaveWriter->QueueSave(FileName, Header, Preview, SecondaryPreview, GameState, Films);
++                save_buffers.queued = true;
++#if defined(SRHD_QUICKSAVE)
++                // The save dialog must report the worker's result, not merely
++                // successful queueing. Autosaves stay asynchronous.
++                if (srhd_awa::platform::save_queue::requested ||
++                    (FileName != AutoName && FileName != TurnName && FileName != QuickName)) {
++                    SaveWriter->WaitForIdle(WindowsSdk::INFINITE);
++                    if (!srhd_awa::platform::quicksave::GameSaveCommitted() ||
++                        !srhd_awa::platform::quicksave::GameSavePathExists(FileName.pchar()))
++                        pas::raise(pas::make_exception<pas::Exception>("E2E5 manual save file was not committed"_a));
++                    GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({"E2E5 manual save committed path=",
++                        static_cast<pas::AnsiString>(FileName)}));
++                }
++#endif
+                 if (aGalaxy::Galaxy->CampaignFlag183 != 0) {
+                     GR_Main::EditableSaveFileName = fSaveManager::TfSaveManager::GetSaveConfigPath(FileName);
+                     if (GR_Main::UserSettingsConfig->CountParams(u"UnicodeDump"_wref.get()) > 0 && GI_Main::ParseEnabledNameGI(pas::view(EC_Str::TrimWideString(GR_Main::UserSettingsConfig->GetParamByPathOrMarker(u"UnicodeDump"_wref.get()))))) {
+@@ -197,6 +249,7 @@
+             }
+             if (FilmEntry != nullptr) {
+                 pas::free(FilmEntry);
++                FilmEntry = nullptr;
+             }
+             if (Result == true) {
+                 GR_Main::FreeSavePreviewBuffers();
+@@ -236,10 +289,16 @@
+             if (!F->TryAcquireReadHandle(false)) {
+                 pas::raise(pas::make_exception<pas::Abort>(static_cast<pas::AnsiString>(pas::concat_wide({u"Cannot open file ", FileName}))));
+             }
+-            if (F->ReadWideString() != u"RSG") {
++            const pas::WideString e2e_signature = F->ReadWideString();
++            if (e2e_signature != u"RSG" && e2e_signature != u"RSG64") {
+                 pas::raise(pas::make_exception<pas::Abort>(static_cast<pas::AnsiString>(pas::concat_wide({u"Bad pre-signature of file", FileName}))));
+             }
+             GlobalsV::LoadedSaveVersion = EC_Str::ExtractDigitsToIntW(pas::view(F->ReadWideString()));
++            if (e2e_signature != u"RSG64" || GlobalsV::LoadedSaveVersion != 168) {
++                GR_Main::AppendLogLineThreadSafe("E2E5 LOAD_REJECTED unsupported save format; expected RSG64/v168"_a);
++                pas::raise(pas::make_exception<pas::Abort>("E2E5 unsupported save format"_a));
++            }
++            srhd_awa::platform::e2e5_save_refs::SetLoadFormat(true);
+             F->ReadWideString();
+             SysUtils::StrToInt(static_cast<pas::AnsiString>(F->ReadWideString()));
+             SysUtils::StrToInt(static_cast<pas::AnsiString>(F->ReadWideString()));
+@@ -265,7 +324,10 @@
+                 try {
+                     F->ReadBuffer(Buffer->Data, Size);
+                 } catch (...) {
+-                    GI_MessageBox::ShowMessageBoxGI(nullptr, u"Compressed galaxy read fail"_wref.get(), GI_MessageBox::mbgOK, 0, 0, 0);
++                    // Loading runs on a worker: a null-parent modal dialog would crash.
++                    // Let the outer load guard clean up and report failure on the UI thread.
++                    GR_Main::AppendLogLineThreadSafe("E2E5 compressed galaxy read failed"_a);
++                    throw;
+                 }
+             }
+             Buffer->ApplyDatXorCipher(Seed);
+@@ -394,10 +456,27 @@
+ 
+     // Requires a live galaxy/player and no outstanding snapshot. Obfuscates and detaches the live galaxy until restoration; does not increment the persistent save count.
+     void SaveGameToMemorySnapshot() {
++        if (GlobalsV::MemorySnapshotActive || MemorySnapshotBuffer || !aGalaxy::Galaxy || !aPlayer::GetPlayer())
++            pas::raise(pas::make_exception<pas::Exception>("invalid in-memory snapshot state"_a));
+         std::int32_t I{};
+         fShip2::TPlayerHoldUnit* Entry{};
+         GI_MessageLoop::TMessageLoopGI* Loop{};
+         MemorySnapshotBuffer = pas::construct_call<EC_Buf::TBufEC>(EC_Buf::TBufEC_Create);
++        // Until world mutation begins, a failed serialization is disposable:
++        // keep the live world and its save counter, and release the partial
++        // snapshot. Once mutation starts, retain the buffer for recovery.
++        struct SnapshotPreparationGuard {
++            aGalaxy::TGalaxy* world;
++            std::int32_t save_count;
++            bool mutation_started{};
++            ~SnapshotPreparationGuard() noexcept {
++                if (!mutation_started && !GlobalsV::MemorySnapshotActive && aGalaxy::Galaxy == world) {
++                    world->SaveCount = save_count;
++                    if (MemorySnapshotBuffer) pas::free(MemorySnapshotBuffer);
++                    MemorySnapshotBuffer = nullptr;
++                }
++            }
++        } snapshot_preparation{aGalaxy::Galaxy, aGalaxy::Galaxy->SaveCount};
+         aGalaxy::TGalaxy::ClearIntegrityStatus();
+         if (GlobalsV::CurrentScreenId != GlobalsV::screenPlanetQuest && (GlobalsV::CurrentScreenId != GlobalsV::screenGovernment || Globals::GovernmentScreen->PendingTransition == 0) && (GlobalsV::CurrentScreenId != GlobalsV::screenStarMap || Globals::StarMapScreen->PlanetBattleState == 0)) {
+             pas::checked_cast<GI_MessageLoop::TMessageLoopGI*>(GlobalsV::RegisteredScreens[GlobalsV::CurrentScreenId])->OnClose();
+@@ -454,9 +533,10 @@
+         }
+         MemorySnapshotXorSeed = aMyFunction::RandomIntRange(0, 2000000000);
+         MemorySnapshotBuffer->ApplyDatXorCipher(MemorySnapshotXorSeed);
++        snapshot_preparation.mutation_started = true;
+         aPlayer::GetPlayer()->SetMoney(0);
+         aGalaxy::Galaxy->ObfuscateProtectedState();
+-        MemorySnapshotGalaxyToken = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(aGalaxy::Galaxy)) + 0x17557455;
++        MemorySnapshotGalaxyAddressToken = reinterpret_cast<std::uintptr_t>(aGalaxy::Galaxy) + 0x17557455;
+         aGalaxy::Galaxy = nullptr;
+         aKling::BlazerShip = nullptr;
+         aKling::KellerShip = nullptr;
+@@ -471,7 +551,7 @@
+         Globals::TMessagePlayer* Message{};
+         GI_MessageLoop::TMessageLoopGI* Loop{};
+         std::uint8_t ReopenScreen = true;
+-        aGalaxy::Galaxy = reinterpret_cast<aGalaxy::TGalaxy*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(MemorySnapshotGalaxyToken - 0x17557455)));
++        aGalaxy::Galaxy = reinterpret_cast<aGalaxy::TGalaxy*>(static_cast<std::uintptr_t>(MemorySnapshotGalaxyAddressToken - 0x17557455));
+         aGalaxy::Galaxy->RestoreProtectedState();
+         if (aKling::DominatorSpawnPlanet != nullptr) {
+             pas::free(aKling::DominatorSpawnPlanet);
+@@ -482,7 +562,8 @@
+         MemorySnapshotBuffer->ApplyDatXorCipher(MemorySnapshotXorSeed);
+         GlobalsV::MemorySnapshotActive = true;
+         aGalaxy::Galaxy = pas::construct_call<aGalaxy::TGalaxy>(aGalaxy::TGalaxy_Create);
+-        GlobalsV::LoadedSaveVersion = aConst::CurrentSaveVersion;
++        GlobalsV::LoadedSaveVersion = 168;
++        srhd_awa::platform::e2e5_save_refs::SetLoadFormat(true);
+         std::int32_t Count = EC_Buf::TBufEC_GetInt32(MemorySnapshotBuffer);
+         for (auto cpp_range = pas::for_to<std::int32_t>(0, Count - 1); cpp_range.next(I); ) {
+             Message = Globals::CreatePersistentPlayerMessage();
+@@ -630,6 +711,16 @@
+     }
+ 
+     void InitializeSaveWriter() {
++#if defined(SRHD_QUICKSAVE) && !defined(E2E5_DISABLE_DISK_SAVE)
++        const auto quick = fSaveManager::TfSaveManager::GetQuickSavePath(1);
++        const auto recovery = srhd_awa::platform::quicksave::RecoverGamePaths(quick.pchar());
++        const auto recovery_log = std::string("E2E4 quicksave startup recovery: ") +
++            recovery.detail + " backup=" + recovery.backup_directory.string();
++        GR_Main::AppendLogLineThreadSafe(pas::AnsiString(recovery_log.c_str()));
++        if (!recovery.ok) {
++            pas::raise(pas::make_exception<pas::Abort>("E2E4 quicksave recovery failed; inspect retained snapshots"_a));
++        }
++#endif
+         SaveWriter = pas::construct_call<TSaver>(EC_Thread::TThreadEC_Create);
+     }
+ 
+@@ -666,14 +757,25 @@
+         AutoName = fSaveManager::TfSaveManager::GetAutoSavePath();
+         TurnName = fSaveManager::TfSaveManager::GetTurnSavePath();
+         QuickName = fSaveManager::TfSaveManager::GetQuickSavePath(1);
+-        SysUtilsImports::CreateDir(static_cast<pas::AnsiString>(pas::concat_wide({GR_Main::GetGameUserDirectory(), u"Save"})));
++        SysUtilsImports::CreateDir(static_cast<pas::AnsiString>(pas::concat_wide({GR_Main::GetGameUserDirectory(), u"save"})));
++#if defined(SRHD_QUICKSAVE)
++        bool e2e_save_committed = false;
++#endif
+         EC_File::TFileEC* F = nullptr;
+         try {
+             F = pas::construct_call<EC_File::TFileEC>(EC_File::TFileEC_Create);
+             TempName = pas::concat_wide({GR_Main::GetGameUserDirectory(), u"save\\save.tmp"});
++#if defined(SRHD_QUICKSAVE)
++            const auto e2e_temp = srhd_awa::platform::quicksave::PrepareGameTemp(TempName.pchar());
++            GR_Main::AppendLogLineThreadSafe(pas::AnsiString(e2e_temp.detail.c_str()));
++            if (!e2e_temp.ok) {
++                pas::raise(pas::make_exception<pas::Abort>("E2E4 save: occupied temp or unsafe directory"_a));
++            }
++#else
+             if (SysUtilsImports::FileExists(static_cast<pas::AnsiString>(TempName))) {
+                 WindowsSdk::DeleteFile((cpp_text = static_cast<pas::AnsiString>(TempName), cpp_text.pchar()));
+             }
++#endif
+             F->SetFileName(TempName);
+             F->CreateNew();
+             Self->HeaderBuffer->SaveToFile(F);
+@@ -708,6 +810,29 @@
+             Size = Self->FilmBuffer->DataSize;
+             F->WriteBuffer(Self->FilmBuffer->Data, Size);
+             F->ReleaseHandle();
++#if defined(SRHD_QUICKSAVE)
++            if (Self->FileName == QuickName) {
++                const auto transaction = srhd_awa::platform::quicksave::RotateGamePaths(
++                    TempName.pchar(), QuickName.pchar(), GlobalsV::QuickSaveExtraSlots);
++                const auto transaction_log = std::string("E2E4 quicksave: ") +
++                    transaction.detail + " backup=" + transaction.backup_directory.string();
++                GR_Main::AppendLogLineThreadSafe(pas::AnsiString(transaction_log.c_str()));
++                if (!transaction.ok) {
++                    pas::raise(pas::make_exception<pas::Abort>("E2E4 quicksave rotation failed; inspect retained backup directory"_a));
++                }
++                e2e_save_committed = true;
++                srhd_awa::platform::quicksave::CompleteGameSave();
++            } else {
++                const auto replacement = srhd_awa::platform::quicksave::ReplaceGameSavePath(
++                    TempName.pchar(), Self->FileName.pchar());
++                const auto replacement_log = std::string("E2E4 manual save: ") + replacement.detail;
++                GR_Main::AppendLogLineThreadSafe(pas::AnsiString(replacement_log.c_str()));
++                if (!replacement.ok)
++                    pas::raise(pas::make_exception<pas::Abort>("E2E4 manual save failed; inspect retained temp and backup"_a));
++                e2e_save_committed = true;
++                srhd_awa::platform::quicksave::CompleteGameSave();
++            }
++#else
+             SourceName = TempName;
+             TargetName = Self->FileName;
+             if (Self->FileName == QuickName && GlobalsV::QuickSaveExtraSlots > 0) {
+@@ -735,6 +860,7 @@
+                 WindowsSdk::DeleteFile((cpp_text_3 = static_cast<pas::AnsiString>(TargetName), cpp_text_3.pchar()));
+             }
+             WindowsSdk::MoveFileW(SourceName.pchar(), TargetName.pchar());
++#endif
+         } catch (...) {
+             auto cpp_exception = pas::caught_object();
+             if (pas::Exception* E = pas::class_cast_if<pas::Exception*>(cpp_exception)) {
+@@ -755,9 +881,17 @@
+         if (F != nullptr) {
+             pas::free(F);
+         }
++#if defined(SRHD_QUICKSAVE)
++        if (e2e_save_committed) {
+         if (SysUtilsImports::FileExists(static_cast<pas::AnsiString>(TempName))) {
+             WindowsSdk::DeleteFile((cpp_text_4 = static_cast<pas::AnsiString>(TempName), cpp_text_4.pchar()));
+         }
++        }
++#else
++        if (SysUtilsImports::FileExists(static_cast<pas::AnsiString>(TempName))) {
++            WindowsSdk::DeleteFile((cpp_text_4 = static_cast<pas::AnsiString>(TempName), cpp_text_4.pchar()));
++        }
++#endif
+         if (Self->HeaderBuffer != nullptr) {
+             pas::free(Self->HeaderBuffer);
+         }
+@@ -786,13 +920,22 @@
+         if (IsRunning()) {
+             WaitForIdle(WindowsSdk::INFINITE);
+         }
++#if defined(SRHD_QUICKSAVE)
++        srhd_awa::platform::quicksave::BeginGameSave();
++#endif
+         FileName = std::move(AFileName);
+         HeaderBuffer = Header;
+         PreviewBuffer = Preview;
+         SecondaryPreviewBuffer = SecondaryPreview;
+         GameStateBuffer = GameState;
+         FilmBuffer = Films;
+-        Start();
++        try { Start(); }
++        catch (...) {
++            HeaderBuffer = nullptr; PreviewBuffer = nullptr;
++            SecondaryPreviewBuffer = nullptr; GameStateBuffer = nullptr;
++            FilmBuffer = nullptr;
++            throw;
++        }
+     }
+ 
+     void TSaver::virtual_TThreadEC_Execute() {
+--- a/fGameLoad.cpp
++++ b/fGameLoad.cpp
+@@ -1,3 +1,4 @@
++#include "pending_game_load.hpp"
+ #include "layout/fGameLoad.hpp"
+ #include "types/EC_Buf.hpp"
+ #include "types/GR_Music.hpp"
+@@ -29,7 +30,11 @@
+ namespace fGameLoad {
+     void TThreadGameLoad_Execute(TThreadGameLoad* Self) {
+         Self->Succeeded = false;
+-        Self->Succeeded = aSaveLoad::LoadGameFromFile(static_cast<pas::WideString>(GlobalsV::PendingLoadFileName));
++        const auto unicode_path = srhd_awa::platform::pending_game_load::Take(
++            GlobalsV::PendingLoadFileName.c_str());
++        Self->Succeeded = aSaveLoad::LoadGameFromFile(unicode_path.empty() ?
++            static_cast<pas::WideString>(GlobalsV::PendingLoadFileName) :
++            pas::WideString(unicode_path.c_str()));
+     }
+ 
+     void TfGameLoad_Create(TfGameLoad* Self) {
+@@ -133,14 +138,16 @@
+             SysUtilsImports::Sleep(100u);
+             GR_Main::MusicManager->RequestFadeOut();
+         }
+-        aGalaxy::Galaxy->CheckIntegrityChecksumAndSetStatus(555);
++        if (aGalaxy::Galaxy != nullptr) {
++            aGalaxy::Galaxy->CheckIntegrityChecksumAndSetStatus(555);
++        }
+     }
+ 
+     std::uint8_t TfGameLoad::IsLoading() {
+         return LoadThread != nullptr && LoadThread->IsRunning();
+     }
+ 
+-    void TfGameLoad::UpdateLoadingProgress(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TfGameLoad::UpdateLoadingProgress(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         pas::List* Loads{};
+         EC_BlockPar::TBlockParEC* Block{};
+         if (LoadThread->IsRunning()) {
+@@ -149,6 +156,7 @@
+             }
+         } else if (!LoadingComplete) {
+             if (!LoadThread->Succeeded) {
++                GR_Main::AppendLogLineThreadSafe("E2E5 LOAD_REJECTED worker failure"_a);
+                 if (GR_Main::SelectedMods != GR_Main::LoadedSaveModSet) {
+                     if (([&] {
+                         const pas::WideString& paramByPathOrMarker = GR_Main::LanguageDataConfig->GetParamByPathOrMarker(u"FormSaveManager.QueryReloadMods"_wref.get());
+--- a/fSaveManager.cpp
++++ b/fSaveManager.cpp
+@@ -1,3 +1,8 @@
++#include "e2e_stage.hpp"
++#include <cstdio>
++#include "e2e5_text_input.hpp"
++#include "user_root.hpp"
++#include "pending_game_load.hpp"
+ #include "layout/fSaveManager.hpp"
+ #include "types/EC_BlockPar.hpp"
+ #include "types/EC_Thread.hpp"
+@@ -94,7 +99,7 @@
+     void TfSaveManager::OnOpen() {
+         pas::AnsiString Directory{};
+         GI_MessageLoop::TMessageLoopGI::OnOpen();
+-        Directory = static_cast<pas::AnsiString>(pas::concat_wide({GR_Main::GetGameUserDirectory(), u"Save"}));
++        Directory = static_cast<pas::AnsiString>(pas::concat_wide({GR_Main::GetGameUserDirectory(), u"save"}));
+         if (!SysUtilsImports::DirectoryExists(Directory)) {
+             SysUtilsImports::CreateDir(Directory);
+         }
+@@ -116,6 +121,17 @@
+             GI_GraphButton::TGraphButtonGI* ButLoad = pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"ButLoad"sv));
+             ButLoad->SetActive(Globals::SaveManagerMode == smmLoad);
+             ButLoad->UpCallback = pas::bind_method<&TfSaveManager::LoadClicked>(this);
++#if defined(SRHD_STAGE_TRACE) && SRHD_STAGE_TRACE
++            {
++                char detail[160]{};
++                std::snprintf(detail, sizeof(detail),
++                    "save_load_bounds left=%d top=%d right=%d bottom=%d active=%u",
++                    ButLoad->HitTestBounds.Left, ButLoad->HitTestBounds.Top,
++                    ButLoad->HitTestBounds.Right, ButLoad->HitTestBounds.Bottom,
++                    static_cast<unsigned>(ButLoad->Active));
++                srhd_awa::platform::e2e_stage::LogE2E3(detail);
++            }
++#endif
+         }
+         {
+             GI_GraphButton::TGraphButtonGI* ButSave = pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"ButSave"sv));
+@@ -144,6 +160,24 @@
+             aSaveLoad::SaveWriter->WaitForIdle(WindowsSdk::INFINITE);
+         }
+         RebuildSlotControls();
++#if defined(E2E5_HOST_SDL_WINDOW)
++        if (Globals::SaveManagerMode == smmSave) {
++            auto* e2e_edit = GetByName(u"Slot0Edit"sv);
++            auto* e2e_save = GetByName(u"ButSave"sv);
++            char e2e_detail[180]{};
++            std::snprintf(e2e_detail, sizeof(e2e_detail),
++                "save_slot0_edit_bounds left=%d top=%d right=%d bottom=%d",
++                e2e_edit->HitTestBounds.Left, e2e_edit->HitTestBounds.Top,
++                e2e_edit->HitTestBounds.Right, e2e_edit->HitTestBounds.Bottom);
++            srhd_awa::platform::e2e_stage::LogE2E3(e2e_detail);
++            std::snprintf(e2e_detail, sizeof(e2e_detail),
++                "save_save_bounds left=%d top=%d right=%d bottom=%d active=%u",
++                e2e_save->HitTestBounds.Left, e2e_save->HitTestBounds.Top,
++                e2e_save->HitTestBounds.Right, e2e_save->HitTestBounds.Bottom,
++                static_cast<unsigned>(e2e_save->Active));
++            srhd_awa::platform::e2e_stage::LogE2E3(e2e_detail);
++        }
++#endif
+         if (pas::list_count(Slots) <= 0) {
+             PreviewSound->SetVolume(1.0f);
+         }
+@@ -186,6 +220,12 @@
+         GI_Panel::TPanelGI* Panel{};
+         std::int32_t I{};
+         ScanSaveFiles();
++        {
++            char detail[96]{};
++            std::snprintf(detail, sizeof(detail), "save_scan slots=%d newest=%d",
++                          pas::list_count(Slots), FindNewestSlot());
++            srhd_awa::platform::e2e_stage::LogE2E3(detail);
++        }
+         if (SelectedSlot < 0) {
+             SelectedSlot = FindNewestSlot();
+         }
+@@ -498,6 +538,12 @@
+     }
+ 
+     void TfSaveManager::LoadClicked(GI_MessageLoop::TObjectGI* Sender) {
++        {
++            char detail[96]{};
++            std::snprintf(detail, sizeof(detail), "save_load_clicked selected=%d slots=%d",
++                          SelectedSlot, pas::list_count(Slots));
++            srhd_awa::platform::e2e_stage::LogE2E3(detail);
++        }
+         GR_DX::ReleaseAllTextureSurfaces();
+         Globals::MainMenuScreen->LoadPanel->SelectBackgroundStyle(0);
+         if (SelectedSlot >= 0) {
+@@ -510,8 +556,11 @@
+                 GI_MessageBox::ShowMessageBoxGI(registeredScreenLoop, paramByPathOrMarker, GI_MessageBox::mbgCancel | GI_MessageBox::mbgError, 0, 0, 0);
+             } else if (!IsSlotEmpty(SelectedSlot)) {
+                 GlobalsV::PendingLoadFileName = static_cast<pas::AnsiString>(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName);
+-                GR_Main::EditableSaveFileName = TfSaveManager::GetSaveConfigPath(static_cast<pas::WideString>(GlobalsV::PendingLoadFileName));
+-                if (SysUtilsImports::FileExists(static_cast<pas::AnsiString>(GR_Main::EditableSaveFileName))) {
++                srhd_awa::platform::pending_game_load::Store(
++                    pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName.pchar(),
++                    GlobalsV::PendingLoadFileName.c_str());
++                GR_Main::EditableSaveFileName = TfSaveManager::GetSaveConfigPath(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName);
++                if (srhd_awa::platform::user_root::ConfigFileExists((GR_Main::EditableSaveFileName).pchar())) {
+                     if (GI_MessageBox::ShowMessageBoxGI(this, aConst::LocalizedColorText(u"FormSaveManager.LoadDumpConfirm"_wref.get()), GI_MessageBox::mbgOK | GI_MessageBox::mbgCancel | GI_MessageBox::mbgQuestion, 0, 0, 0) == GI_MessageBox::mbgResultOK) {
+                         GR_Main::EditableSaveBlock->Clear();
+                         GR_Main::EditableSaveBlock->LoadFromTextFileWithEncodingProbe(GR_Main::EditableSaveFileName.pchar(), true);
+@@ -532,10 +581,11 @@
+         pas::WideString Description{};
+         std::int32_t SuffixIndex{};
+         if (SelectedSlot >= 0) {
+-            if (!IsSlotEmpty(SelectedSlot)) {
+-                SysUtilsImports::DeleteFile(static_cast<pas::AnsiString>(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName));
+-                pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName = pas::WideString();
+-            }
++            // The writer is asynchronous. Keep the previous slot intact until
++            // a new, validated file has been committed under a unique name.
++            // BuildUniqueSavePath below will choose a fresh suffix if needed.
++            srhd_awa::platform::e2e_stage::LogE2E3(
++                "manual save prior slot retained; writing unique generation");
+             FileName = EC_Str::TrimWideString(pas::checked_cast<GI_Edit::TEditGI*>(GetByName(pas::view(static_cast<pas::WideString>(pas::concat_ansi({"Slot", SysUtils::IntToStr(SelectedSlot), "Edit"})))))->Text);
+             if (FileName == u"") {
+                 SetFocusedControl(GetByName(pas::view(static_cast<pas::WideString>(pas::concat_ansi({"Slot", SysUtils::IntToStr(SelectedSlot), "Edit"})))));
+@@ -559,7 +609,7 @@
+                     GI_MessageLoop::TMessageLoopGI* self_2 = this;
+                     GI_MessageBox::ShowMessageBoxGI(self_2, paramByPathOrMarker, GI_MessageBox::mbgOK | GI_MessageBox::mbgError, 0, 0, 0);
+                 }
+-                CloseClicked(Sender);
++                if (Saved) CloseClicked(Sender);
+             }
+         }
+     }
+@@ -581,7 +631,7 @@
+                     WasAutoSave = false;
+                 }
+                 SysUtilsImports::DeleteFile(static_cast<pas::AnsiString>(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName));
+-                if (SysUtilsImports::FileExists(static_cast<pas::AnsiString>(TfSaveManager::GetSaveConfigPath(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName)))) {
++                if (srhd_awa::platform::user_root::ConfigFileExists((TfSaveManager::GetSaveConfigPath(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName)).pchar())) {
+                     SysUtilsImports::DeleteFile(static_cast<pas::AnsiString>(TfSaveManager::GetSaveConfigPath(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName)));
+                 }
+                 if (WasAutoSave) {
+@@ -787,7 +837,7 @@
+     }
+ 
+     std::uint8_t TfSaveManager::AutoSaveExists() {
+-        return SysUtilsImports::FileExists(static_cast<pas::AnsiString>(TfSaveManager::GetAutoSavePath()));
++        return srhd_awa::platform::user_root::ConfigFileExists((TfSaveManager::GetAutoSavePath()).pchar());
+     }
+ 
+     pas::WideString TfSaveManager::GetAutoSavePath() {
+@@ -930,7 +980,7 @@
+     }
+ 
+     std::uint8_t TfSaveManager::QuickSaveExists(std::int32_t SlotIndex) {
+-        return SysUtilsImports::FileExists(static_cast<pas::AnsiString>(TfSaveManager::GetQuickSavePath(SlotIndex)));
++        return srhd_awa::platform::user_root::ConfigFileExists((TfSaveManager::GetQuickSavePath(SlotIndex)).pchar());
+     }
+ 
+     // One-based quick-save index (1..3); unchecked.
+@@ -967,7 +1017,7 @@
+         std::int32_t I{};
+         EC_File::TFileEC* FileObject{};
+         pas::WideString AutoPath{};
+-        WindowsSdk::TWin32FindData FindData{};
++        WindowsSdk::TWin32FindDataW FindData{};
+         Windows::TFileTime LocalTime{};
+         // Nested helper of TfSaveManager.ScanSaveFiles; requires its parent stack frame.
+         auto InsertScannedSaveSlotByTime = [&]() -> void {
+@@ -1014,7 +1064,7 @@
+         FileObject = pas::construct_call<EC_File::TFileEC>(EC_File::TFileEC_Create);
+         AutoPath = TfSaveManager::GetAutoSavePath();
+         PreviousDirectory = SysUtilsImports::GetCurrentDir();
+-        SysUtilsImports::SetCurrentDir(static_cast<pas::AnsiString>(pas::concat_wide({GR_Main::GetGameUserDirectory(), u"Save"})));
++        SysUtilsImports::SetCurrentDir(static_cast<pas::AnsiString>(pas::concat_wide({GR_Main::GetGameUserDirectory(), u"save"})));
+         PSMSlot AutoSlot = nullptr;
+         PSMSlot NewSlot = nullptr;
+         for (auto cpp_range = pas::for_to<std::int32_t>(0, pas::list_count(Slots) - 1); cpp_range.next(I); ) {
+@@ -1034,7 +1084,10 @@
+         {
+             try {
+                 FindData.dwFileAttributes = WindowsImports::FILE_ATTRIBUTE_NORMAL;
+-                Search = WindowsSdk::FindFirstFile(pas::literal_pointer("*.sav"), FindData);
++                Search = WindowsSdk::FindFirstFileW(pas::literal_pointer(u"*.sav"), FindData);
++                srhd_awa::platform::e2e_stage::LogE2E3(
++                    Search == WindowsImports::INVALID_HANDLE_VALUE ?
++                    "save_scan search_empty" : "save_scan search_found");
+                 if (Search != WindowsImports::INVALID_HANDLE_VALUE) {
+                     do {
+                         if ((FindData.dwFileAttributes & WindowsImports::FILE_ATTRIBUTE_DIRECTORY) == 0) {
+@@ -1057,12 +1110,14 @@
+                                     GR_Main::SuppressExceptionLogCopy = true;
+                                     pas::raise(pas::make_exception<pas::Abort>("Err"_a));
+                                 }
+-                                if (FileObject->ReadWideString() != u"RSG") {
++                                const pas::WideString e2e_signature = FileObject->ReadWideString();
++                                if (e2e_signature != u"RSG" && e2e_signature != u"RSG64") {
+                                     GR_Main::SuppressExceptionLogCopy = true;
+                                     pas::raise(pas::make_exception<pas::Abort>("Err"_a));
+                                 }
+                                 I = EC_Str::ExtractDigitsToIntW(pas::view(FileObject->ReadWideString()));
+-                                if (I < 13 || I > aConst::CurrentSaveVersion) {
++                                if (I < 13 || I > 168 ||
++                                    (e2e_signature == u"RSG64" && I != 168)) {
+                                     GR_Main::SuppressExceptionLogCopy = true;
+                                     pas::raise(pas::make_exception<pas::Abort>("Err"_a));
+                                 }
+@@ -1086,10 +1141,11 @@
+                                     InsertScannedSaveSlotByTime();
+                                 }
+                             } catch (...) {
++                                srhd_awa::platform::e2e_stage::LogE2E3("save_scan slot_rejected");
+                                 pas::dispose(Slot);
+                             }
+                         }
+-                    } while (WindowsSdk::FindNextFile(Search, FindData) != 0);
++                    } while (WindowsSdk::FindNextFileW(Search, FindData) != 0);
+                     WindowsImports::FindClose(Search);
+                 }
+             } catch (...) {
+@@ -1206,7 +1262,7 @@
+         PreviewSound->SetVolume(1.0f);
+     }
+ 
+-    void TfSaveManager::FinishPreviewDelay(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TfSaveManager::FinishPreviewDelay(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         PreviewSound->SetVolume(0.0f);
+         if (PreviewTimer != nullptr) {
+             CancelCallbackTimer(PreviewTimer);
+--- a/types/fGameLoad.hpp
++++ b/types/fGameLoad.hpp
+@@ -23,7 +23,7 @@
+         void OnOpen() override;
+         void OnClose() override;
+         std::uint8_t IsLoading();
+-        void UpdateLoadingProgress(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void UpdateLoadingProgress(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void SelectMusic() override;
+         TThreadGameLoad* LoadThread;
+         GI_MessageLoop::PCallbackTimerGI ProgressTimer;
+--- a/types/fSaveManager.hpp
++++ b/types/fSaveManager.hpp
+@@ -67,7 +67,7 @@
+         // Reads the first two strings without checking the RSG magic.
+         static std::int32_t ReadSaveVersion(pas::WideString FileName);
+         void LoadSavePreviews(pas::WideString FileName);
+-        void FinishPreviewDelay(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void FinishPreviewDelay(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void SelectMusic() override;
+         std::int32_t SelectedSlot;
+         // Owns PSMSlot records; an empty FileName marks the new-save slot.

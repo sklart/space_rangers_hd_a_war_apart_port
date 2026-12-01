@@ -39,8 +39,10 @@ public:
     // Packet, descriptor sets, textures and this program must outlive queue
     // completion; this does not steal another renderer's queue or submit it.
     void Bind(dk::CmdBuf,const Packet&)const;
-    Binding PrepareUniformSlice(Uniforms,const std::array<DkResHandle,8>&,const VertexUniforms*,bool,
+    Binding PrepareUniformSlice(const Uniforms&,const std::array<DkResHandle,8>&,const VertexUniforms*,bool,
         const PixelFogUniforms*,std::uint32_t,std::span<std::byte>,DkGpuAddr)const;
+    Binding PrepareUniformSlice(const uniform_packet::Fragment&,const std::array<DkResHandle,8>&,
+        const VertexUniforms*,std::span<std::byte>,DkGpuAddr)const;
     Binding PrepareVertexSlice(const std::array<DkResHandle,8>&,const VertexUniforms&,
         std::span<std::byte>,DkGpuAddr vertex_address,DkGpuAddr fragment_address)const;
     void Bind(dk::CmdBuf,const Binding&,bool bind_fixed_state=true,bool bind_fragment_uniforms=true,

@@ -1,6 +1,6 @@
 #include "win32_compat_process.hpp"
 
-#include "e2e_clock.hpp"
+#include "clock.hpp"
 #include "e2e_stage.hpp"
 #include "win32_handles.hpp"
 #include "types/Windows_group.hpp"
@@ -212,7 +212,7 @@ std::int32_t SetProcessAffinityMask(std::uint32_t process, std::uint32_t) {
   return 0; // E2E source adaptation omits native CPU-affinity probing.
 }
 
-void Sleep(std::uint32_t milliseconds) { e2e_clock::SleepMilliseconds(milliseconds); }
+void Sleep(std::uint32_t milliseconds) { clock::SleepMilliseconds(milliseconds); }
 
 template <class F> ImportAddress Address(F function) {
   return reinterpret_cast<ImportAddress>(function);

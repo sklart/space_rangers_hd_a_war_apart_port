@@ -65,9 +65,9 @@ def main():
         if unknown_transition or save_retry:
             source_text = source_text.replace(anchor, anchor + '\n#include "types/aScript.hpp"\n#include "units/EC_Expression.hpp"', 1)
         if worker_failure or classification:
-            source_text = source_text.replace(anchor, anchor + '\n#include "matrixgame_worker_failure_probe.hpp"\n#include "e2e5_save_commit_wait.hpp"\n#include "types/fSaveManager.hpp"\n#include <fstream>\n#include <iterator>', 1)
+            source_text = source_text.replace(anchor, anchor + '\n#include "matrixgame_worker_failure_probe.hpp"\n#include "save_queue.hpp"\n#include "types/fSaveManager.hpp"\n#include <fstream>\n#include <iterator>', 1)
         if concurrency:
-            source_text = source_text.replace(anchor, anchor + '\n#include "matrixgame_save_concurrency_probe.hpp"\n#include "e2e4_quicksave_transaction.hpp"\n#include "types/aSaveLoad.hpp"\n#include <thread>', 1)
+            source_text = source_text.replace(anchor, anchor + '\n#include "matrixgame_save_concurrency_probe.hpp"\n#include "quicksave_transaction.hpp"\n#include "types/aSaveLoad.hpp"\n#include <thread>', 1)
         if menu:
             extra = '\n#include "rangers_achievement_session.hpp"\n#include "rangers_world_shutdown.hpp"\n#include "units/MessageText.hpp"\n#include "units/GI_GraphButton.hpp"\n#include "types/fMainForm.hpp"\n#include "types/fGameSettings2.hpp"\n#include "types/fRuinsTalk.hpp"\n#include "types/fPanelRuins.hpp"\n#include "types/fHangar.hpp"\n#include "types/fStarMap.hpp"\n#include <chrono>\n#include <thread>\n'
             source_text = source_text.replace(anchor, anchor + extra, 1)
@@ -154,7 +154,7 @@ bool error_dialog_expected=false, error_dialog_acknowledged=false, rejected_test
                 marker = '   auto* world=aGalaxy::Galaxy; const auto money=player->Money, turn=world->CurrentTurn;'
                 assert scenario.count(marker) == 1
                 scenario = scenario.replace(marker, marker + '''
-   { srhd_awa::platform::e2e5_save_commit_wait::Scope wait;
+   { srhd_awa::platform::save_queue::Scope wait;
      assert(aSaveLoad::SaveGameToFile(fSaveManager::TfSaveManager::GetAutoSavePath(), u"as"_w)); }
    const auto save_path=std::filesystem::path(output_root)/"rangers-user/config/save/AutoSave.sav";
    auto read_save=[&]{std::ifstream in(save_path,std::ios::binary); assert(in); return std::string(std::istreambuf_iterator<char>(in),{});};
@@ -165,7 +165,7 @@ bool error_dialog_expected=false, error_dialog_acknowledged=false, rejected_test
                 scenario = scenario.replace('SAVE_RETRY all_three_autosave_failures_return_to_Gov=PASS', 'CLASSIFICATION_FAILURE old_save_unchanged_all_three_handlers=PASS')
             if worker_failure:
                 scenario = scenario.replace('   auto* world=aGalaxy::Galaxy; const auto money=player->Money, turn=world->CurrentTurn;', '''   auto* world=aGalaxy::Galaxy; const auto money=player->Money, turn=world->CurrentTurn;
-   { srhd_awa::platform::e2e5_save_commit_wait::Scope wait;
+   { srhd_awa::platform::save_queue::Scope wait;
      assert(aSaveLoad::SaveGameToFile(fSaveManager::TfSaveManager::GetAutoSavePath(), u"as"_w)); }
    const auto save_path=std::filesystem::path(output_root)/"rangers-user/config/save/AutoSave.sav";
    auto read_save=[&]{std::ifstream in(save_path,std::ios::binary); assert(in); return std::string(std::istreambuf_iterator<char>(in),{});};
@@ -193,7 +193,7 @@ bool error_dialog_expected=false, error_dialog_acknowledged=false, rejected_test
    first.join(); second.join();
    aSaveLoad::SaveWriter->WaitForIdle(WindowsSdk::INFINITE);
    assert(!first_result && second_result && read_manual()==original_manual);
-   assert(srhd_awa::platform::e2e4_quicksave::GameSaveCommitted());
+   assert(srhd_awa::platform::quicksave::GameSaveCommitted());
    assert(matrixgame_save_concurrency_probe::second_attempted);
    original_save=read_save();
    std::puts("CONCURRENT_SAVE failed_manual_and_successful_auto=PASS");
@@ -302,12 +302,12 @@ assert(poisoned); original_value=poisoned->GetDword();
             from matrixgame_save_commit_wait import apply as apply_wait
             saver_text = apply_wait(apply_snapshot(apply(saver.read_text(encoding='utf8'))))
             if concurrency:
-                entry_marker = '        srhd_awa::platform::e2e5_save_commit_wait::SaveCall save_call;'
+                entry_marker = '        srhd_awa::platform::save_queue::SaveCall save_call;'
                 wait = '                    SaveWriter->WaitForIdle(WindowsSdk::INFINITE);'
                 assert saver_text.count(entry_marker) == saver_text.count(wait) == 1
                 saver_text = '#include "matrixgame_save_concurrency_probe.hpp"\n' + saver_text.replace(entry_marker, '        matrixgame_save_concurrency_probe::BeforeEntry();\n' + entry_marker, 1).replace(wait, wait + '\n                    matrixgame_save_concurrency_probe::AfterFirstWait();', 1)
             if worker_failure:
-                marker = '                const auto replacement = srhd_awa::platform::e2e4_quicksave::ReplaceGameSavePath('
+                marker = '                const auto replacement = srhd_awa::platform::quicksave::ReplaceGameSavePath('
                 assert saver_text.count(marker) == 1
                 saver_text = '#include "matrixgame_worker_failure_probe.hpp"\n' + saver_text.replace(marker, '                if (matrixgame_worker_failure_probe::fail_before_replace.exchange(false))\n                    pas::raise(pas::make_exception<pas::Exception>("injected worker replacement failure"_a));\n' + marker, 1)
             fixed_saver.write_text(saver_text, encoding='utf8')

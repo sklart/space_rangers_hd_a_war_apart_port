@@ -16,7 +16,7 @@ try:
     source = ROOT / 'build/matrixgame/windows-reference-rebuild-20261123/gov-frun-save-retry-link-1/aSaveLoad.cpp'
     transformed = apply(source.read_text(encoding='utf-8'))
     queue = transformed.index('SaveWriter->QueueSave(')
-    lock = transformed.index('e2e5_save_commit_wait::SaveCall save_call;')
+    lock = transformed.index('save_queue::SaveCall save_call;')
     wait = transformed.index('SaveWriter->WaitForIdle(WindowsSdk::INFINITE);', queue)
     check = transformed.index('GameSaveCommitted()', wait)
     end = transformed.index('if (aGalaxy::Galaxy->CampaignFlag183 != 0)', check)
@@ -26,7 +26,7 @@ try:
     exe = OUT / 'save-queue-test.exe'
     command = [str(compiler(env)), '/nologo', '/std:c++17', '/EHsc', '/W4',
                '/I' + str(ROOT / 'port/switch/platform'),
-               str(ROOT / 'tests/test_e2e5_save_queue_exclusion.cpp'), '/Fe' + str(exe),
+               str(ROOT / 'tests/compatibility/test_save_queue.cpp'), '/Fe' + str(exe),
                '/Fo' + str(OUT / 'save-queue-test.obj')]
     build = subprocess.run(command, cwd=OUT, env=env, capture_output=True, text=True, errors='replace')
     (OUT / 'build.log').write_text(build.stdout + build.stderr, encoding='utf-8')

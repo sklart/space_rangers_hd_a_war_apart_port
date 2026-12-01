@@ -16,6 +16,18 @@ struct MeshStencilState {
     std::uint32_t reference{},read_mask{~0u},write_mask{~0u};
     const StencilFace& Face(bool cw)const noexcept{return cw || !two_sided?clockwise:counterclockwise;}
     std::uint8_t Reference8()const noexcept{return std::uint8_t(reference);}
+    std::uint32_t DynamicKey()const noexcept{
+        return Reference8()|((read_mask&255u)<<8)|((write_mask&255u)<<16);
+    }
+    MeshStencilState PipelineState()const noexcept{
+        if(!enabled)return {};
+        MeshStencilState result;
+        result.enabled=true;
+        result.clockwise=clockwise;
+        result.counterclockwise=Face(false);
+        result.two_sided=result.clockwise!=result.counterclockwise;
+        return result;
+    }
     void Validate()const{
         const auto valid=[](const StencilFace& f){
             return f.fail>=1 && f.fail<=8 && f.depth_fail>=1 && f.depth_fail<=8 &&

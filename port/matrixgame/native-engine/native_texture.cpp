@@ -62,10 +62,12 @@ std::shared_ptr<Image> UploadResident(const Texture& texture,const Texture* excl
 }
 }
 void Release(void* token)noexcept {if(!token)return;auto it=handles.find(token);if(it==handles.end())std::terminate();handles.erase(it);}
-std::shared_ptr<Image> Resident(const std::shared_ptr<Texture>& t){
+std::shared_ptr<Image> Resident(const std::shared_ptr<Texture>& t,bool use_lock_summary){
     if(!t)throw std::invalid_argument("null native texture");Live(*t);
     if(t->pool==2)throw p::Unsupported("system memory texture cannot be sampled");
-    for(const auto& l:t->levels)if(l.locked)throw std::logic_error("native texture still locked");
+    const bool locked=use_lock_summary?t->HasLockedLevels():
+        std::any_of(t->levels.begin(),t->levels.end(),[](const Level& l){return l.locked;});
+    if(locked)throw std::logic_error("native texture still locked");
     if((t->usage&1u) && t->render_initialized && (t->dirty || !t->image))throw p::Unsupported("render texture contents require original recreation/restore");
     if(t->dirty || !t->image){ValidateUpload(*t);auto next=UploadResident(*t,t.get());if(!next)throw std::runtime_error("native texture upload returned no image");t->image=std::move(next);t->dirty=false;if(t->usage&1u)t->render_initialized=true;}
     t->last_use=++t->session->residency_clock;
@@ -85,10 +87,11 @@ p::DeviceResult Lock(void* token,std::uint32_t level,legacy_texture::LockedRect*
         if(f.block>1 && (x%4 || y%4 || (std::uint32_t(region->right)!=l.width && region->right%4) || (std::uint32_t(region->bottom)!=l.height && region->bottom%4)))throw std::invalid_argument("compressed texture lock alignment");}
     if(flags&32768u)throw p::Unsupported("native texture NO_DIRTY_UPDATE lock");
     if((flags&8192u) && (!(t->usage&512u) || region || (flags&16u)))throw std::invalid_argument("native texture DISCARD lock");
-    l.locked=true;l.read_only=flags&16u;*out={int(l.pitch),l.bytes.data()+std::size_t(y/f.block)*l.pitch+(x/f.block)*f.bytes};return 0;
+    t->SetLevelLocked(level,true);l.read_only=flags&16u;*out={int(l.pitch),l.bytes.data()+std::size_t(y/f.block)*l.pitch+(x/f.block)*f.bytes};return 0;
 }
-p::DeviceResult Unlock(void* token,std::uint32_t level){auto t=Find(token);auto& l=t->levels.at(level);if(!l.locked)throw std::logic_error("native texture unlock without lock");l.locked=false;if(!l.read_only)t->dirty=true;return 0;}
-p::DeviceResult Create(std::shared_ptr<Session> session,std::uint32_t w,std::uint32_t h,std::uint32_t levels,std::uint32_t usage,std::uint32_t format,std::uint32_t pool,IDirect3DTexture9** out){
+p::DeviceResult Unlock(void* token,std::uint32_t level){auto t=Find(token);auto& l=t->levels.at(level);if(!l.locked)throw std::logic_error("native texture unlock without lock");t->SetLevelLocked(level,false);if(!l.read_only)t->dirty=true;return 0;}
+namespace {
+p::DeviceResult CreateTexture(std::shared_ptr<Session> session,std::uint32_t w,std::uint32_t h,std::uint32_t levels,std::uint32_t usage,std::uint32_t format,std::uint32_t pool,IDirect3DTexture9** out,bool streaming_canvas){
     if(!out)throw std::invalid_argument("null native texture output");*out=nullptr;
     if(!w || !h || w>8192 || h>8192 || pool>2)throw std::invalid_argument("native texture create extent/pool");
     if(usage&~513u)throw p::Unsupported("native depth/autogen texture creation not connected");
@@ -96,12 +99,20 @@ p::DeviceResult Create(std::shared_ptr<Session> session,std::uint32_t w,std::uin
     if(usage && pool==1)throw std::invalid_argument("dynamic managed texture");
     const auto f=Layout(format);const auto full=std::bit_width(std::max(w,h));if(!levels)levels=full;if(levels>full)throw std::invalid_argument("native texture mip count");
     auto t=std::make_shared<Texture>();t->session=std::move(session);Live(*t);t->format=format;t->pool=pool;t->usage=usage;
+    t->streaming_canvas=streaming_canvas;
     std::size_t bytes=0;for(unsigned i=0;i<levels;++i){const auto pitch=((w+f.block-1)/f.block)*f.bytes,rows=(h+f.block-1)/f.block;
         if(std::uint64_t(pitch)*rows>64*1024*1024-bytes)throw std::length_error("native texture CPU byte limit");
         t->levels.push_back({w,h,pitch,rows,std::vector<std::byte>(std::size_t(pitch)*rows)});bytes+=std::size_t(pitch)*rows;w=std::max(1u,w/2);h=std::max(1u,h/2);}
-    // Reserve and initialize the actual GPU image before publishing a handle.
-    if(pool!=2)(void)Resident(t);
+    // The canvas supplies every pixel before its first draw.
+    if(pool!=2 && !streaming_canvas)(void)Resident(t);
     t->session->textures.push_back(t);auto* key=t.get();handles.emplace(key,std::move(t));*out=reinterpret_cast<IDirect3DTexture9*>(key);return 0;
+}
+}
+p::DeviceResult Create(std::shared_ptr<Session> session,std::uint32_t w,std::uint32_t h,std::uint32_t levels,std::uint32_t usage,std::uint32_t format,std::uint32_t pool,IDirect3DTexture9** out){
+    return CreateTexture(std::move(session),w,h,levels,usage,format,pool,out,false);
+}
+p::DeviceResult CreateCanvas(std::shared_ptr<Session> session,std::uint32_t w,std::uint32_t h,IDirect3DTexture9** out){
+    return CreateTexture(std::move(session),w,h,1,0,23,1,out,true);
 }
 p::DeviceResult Create(std::uint32_t w,std::uint32_t h,std::uint32_t levels,std::uint32_t usage,std::uint32_t format,std::uint32_t pool,IDirect3DTexture9** out){return Create(Active(),w,h,levels,usage,format,pool,out);}
 namespace {

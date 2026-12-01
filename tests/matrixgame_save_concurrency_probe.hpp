@@ -1,6 +1,6 @@
 // Test-only synchronization for actual SaveGameToFile calls in one campaign.
 #pragma once
-#include "e2e5_save_commit_wait.hpp"
+#include "save_queue.hpp"
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
@@ -16,8 +16,8 @@ inline void BeforeEntry() {
     if (role != 2) return;
     std::unique_lock<std::mutex> lock(mutex);
     assert(changed.wait_for(lock, std::chrono::seconds(30), [] { return first_waiting; }));
-    const bool acquired = srhd_awa::platform::e2e5_save_commit_wait::QueueMutex().try_lock();
-    if (acquired) srhd_awa::platform::e2e5_save_commit_wait::QueueMutex().unlock();
+    const bool acquired = srhd_awa::platform::save_queue::QueueMutex().try_lock();
+    if (acquired) srhd_awa::platform::save_queue::QueueMutex().unlock();
     assert(!acquired);
     second_attempted = true;
     lock.unlock(); changed.notify_all();

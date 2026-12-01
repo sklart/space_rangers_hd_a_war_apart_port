@@ -1,5 +1,5 @@
 #include "input_platform.hpp"
-#include "e2e_clock.hpp"
+#include "clock.hpp"
 #include "controller_profiles.hpp"
 
 #include <algorithm>
@@ -8,7 +8,7 @@
 #include <atomic>
 
 #if defined(__SWITCH__)
-#include <switch.h>
+#include "switch_hid.hpp"
 #endif
 
 namespace srhd_awa::platform::input_platform {
@@ -49,6 +49,16 @@ double Axis(std::int32_t value, const Config& config) {
   return value < 0 ? -curved : curved;
 }
 #if defined(__SWITCH__)
+PadState& CampaignPad() {
+  static auto pad = [] {
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    PadState controller{};
+    padInitializeDefault(&controller);
+    return controller;
+  }();
+  return pad;
+}
+
 void SetControllerSource(RawInput& raw, const PadState& pad) {
   const auto style = padGetStyleSet(&pad);
   raw.controller_style = padIsHandheld(&pad) ? ControllerStyle::Handheld :
@@ -57,10 +67,8 @@ void SetControllerSource(RawInput& raw, const PadState& pad) {
   raw.connected = padIsConnected(&pad) && raw.controller_style != ControllerStyle::Unsupported;
 }
 void ReadTouch(RawInput* raw) {
-  static bool initialized = false;
-  if (!initialized) { hidInitializeTouchScreen(); initialized = true; }
   HidTouchScreenState sample{};
-  if (hidGetTouchScreenStates(&sample, 1) && sample.count) {
+  if (switch_hid::ReadTouch(&sample, 1) && sample.count) {
     raw->touch = true;
     raw->touch_x = sample.touches[0].x;
     raw->touch_y = sample.touches[0].y;
@@ -319,7 +327,7 @@ Snapshot NormalizeAt(State* state, RawInput raw, std::int32_t width,
 }
 Snapshot Normalize(State* state, RawInput raw, std::int32_t width,
                    std::int32_t height) {
-  return NormalizeAt(state, raw, width, height, e2e_clock::Microseconds());
+  return NormalizeAt(state, raw, width, height, clock::Microseconds());
 }
 void InjectHostRaw(State* state, RawInput raw) { if (state) state->host_raw = raw; }
 void SuppressUntilReleased() { suppress_applet_input.store(true); }
@@ -366,15 +374,9 @@ Snapshot Poll(State* state, std::int32_t width, std::int32_t height) {
   if (!state) return {};
   SyncControllerSettings(state);
 #if defined(__SWITCH__)
-  static PadState pad;
-  static bool pad_initialized{};
-  if (!pad_initialized) {
-    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
-    padInitializeDefault(&pad);
-    pad_initialized = true;
-  }
-  padUpdate(&pad);
-  auto raw = FromButtons(padGetButtons(&pad), padGetStickPos(&pad, 0), padGetStickPos(&pad, 1));
+  auto& pad = CampaignPad();
+  const auto sample = switch_hid::SamplePad(pad);
+  auto raw = FromButtons(sample.buttons, sample.left, sample.right);
   SetControllerSource(raw, pad);
   ReadTouch(&raw);
   if (Suppressed(raw)) raw = Neutral(raw);
@@ -440,20 +442,14 @@ PollBatch PollHistory(State* state, std::int32_t width, std::int32_t height) {
   if (!state) return {};
   SyncControllerSettings(state);
 #if defined(__SWITCH__)
-  static PadState pad;
-  static bool initialized{};
-  if (!initialized) {
-    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
-    padInitializeDefault(&pad);
-    initialized = true;
-  }
-  padUpdate(&pad);
-  auto fallback = FromButtons(padGetButtons(&pad), padGetStickPos(&pad, 0), padGetStickPos(&pad, 1));
+  auto& pad = CampaignPad();
+  const auto sample = switch_hid::SamplePad(pad);
+  auto fallback = FromButtons(sample.buttons, sample.left, sample.right);
   SetControllerSource(fallback, pad);
   ReadTouch(&fallback);
   if (Suppressed(fallback)) {
     state->hid_history_ready = false;
-    return NormalizeHistoryAt(state, nullptr, 0, Neutral(fallback), width, height, e2e_clock::Microseconds());
+    return NormalizeHistoryAt(state, nullptr, 0, Neutral(fallback), width, height, clock::Microseconds());
   }
   std::array<RawHistoryEntry, 17> entries{};
   std::uint64_t source_key{};
@@ -472,14 +468,14 @@ PollBatch PollHistory(State* state, std::int32_t width, std::int32_t height) {
     state->touch_was_active = fallback.touch;
     state->hid_history_ready = false;
     return NormalizeHistoryAt(state, nullptr, 0, fallback,
-                              width, height, e2e_clock::Microseconds());
+                              width, height, clock::Microseconds());
   }
   return NormalizeHistoryAt(state, entries.data(), count, fallback,
-                            width, height, e2e_clock::Microseconds());
+                            width, height, clock::Microseconds());
 #else
   const auto raw = Suppressed(state->host_raw) ? Neutral(state->host_raw) : state->host_raw;
   return NormalizeHistoryAt(state, nullptr, 0, raw,
-                            width, height, e2e_clock::Microseconds());
+                            width, height, clock::Microseconds());
 #endif
 }
 

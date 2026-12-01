@@ -1,0 +1,32 @@
+{
+  "revision": "57fa689c630193a66fdea6ca4c79a188814991cd",
+  "inputs": {
+    "float_text.hpp": {
+      "path": "upstream/cpp/runtime/float_text.hpp",
+      "sha256": "dea2765f82812d583c5972fb2719b3f91b8508b6b3daa178a7f079442b098b67"
+    },
+    "graphics.hpp": {
+      "path": "upstream/cpp/runtime/graphics.hpp",
+      "sha256": "35d78fa6ca0bfb4f1b1bec73f85f8c2702c08c85c1497956f06b35342066967e"
+    },
+    "locale.hpp": {
+      "path": "upstream/cpp/runtime/locale.hpp",
+      "sha256": "4b91d3d3a91e0ee40ad4a5450961a911ad5ec3297f4e9340a19dca3a537fcc87"
+    },
+    "windows.hpp": {
+      "path": "upstream/cpp/runtime/windows.hpp",
+      "sha256": "8af54ba0181687fd78ed7bf0e924c8e746a4cd4e89366a3ecb087d672f9ad0c8"
+    }
+  },
+  "groups": [
+    {
+      "patch": "win32.patch",
+      "files": {
+        "windows.hpp": {
+          "before": "8af54ba0181687fd78ed7bf0e924c8e746a4cd4e89366a3ecb087d672f9ad0c8",
+          "after": "7f94e83c560a4fa5f5d2e98dff81556e67e2517c3ce48a00ec92ac1b2a7f87be"
+        }
+      }
+    }
+  ]
+}

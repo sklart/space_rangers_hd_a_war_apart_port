@@ -87,7 +87,7 @@ checked manifest обычной сборки не подменялась. Пер
 ## Что передать после Switch
 
 Порядок установки, basic/detail/off, сценарии A/B/C и команда анализатора:
-[полная инструкция](../../docs/e2e515-performance-diagnostics.md).
+[полная инструкция](../../docs/archive/integration/e2e515-performance-diagnostics.md).
 Скопировать после каждого прогона `logs/perf515.csv` и `logs/perf515-stage.log`,
 имеющиеся context.csv/log.txt модуля частот, сведения о режиме/питании и видео
 обычного боя с проблемным моментом. Исходные сейвы сохранять; данные в Git

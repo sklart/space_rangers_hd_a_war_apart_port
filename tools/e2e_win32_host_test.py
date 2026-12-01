@@ -28,7 +28,7 @@ def implementation_sources() -> list[str]:
                       if source.name != "win32_compat_okgf.cpp"]
     implementation += [str(PLATFORM / name) for name in (
         "win32_handles.cpp", "e2e_calendar.cpp", "e2e_events.cpp",
-        "e2e_threads.cpp", "e2e_file_match.cpp", "game_path.cpp",
+        "threading.cpp", "e2e_file_match.cpp", "game_path.cpp",
         "user_root.cpp", "input_platform.cpp", "zlib_bridge.cpp")]
     return implementation
 

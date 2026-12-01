@@ -24,7 +24,7 @@ def main():
     binary = OUTPUT / 'manual-recovery'
     command = ['g++', '-std=c++20', '-O1', '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
                '-Iport/switch/platform', 'tests/test_e2e515_manual_recovery.cpp',
-               'port/switch/platform/e2e4_quicksave_transaction.cpp', 'port/switch/platform/user_root.cpp',
+               'port/switch/platform/quicksave_transaction.cpp', 'port/switch/platform/user_root.cpp',
                '-lz', '-o', str(binary)]
     built = subprocess.run(command, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     (OUTPUT / 'build.log').write_text(built.stdout)
@@ -32,7 +32,7 @@ def main():
         print(built.stdout); raise RuntimeError(f'Manual recovery build: {built.returncode}')
     legacy = OUTPUT / 'legacy-transactions'
     legacy_command = command.copy()
-    legacy_command[legacy_command.index('tests/test_e2e515_manual_recovery.cpp')] = 'tests/test_e2e4_quicksave_transaction.cpp'
+    legacy_command[legacy_command.index('tests/test_e2e515_manual_recovery.cpp')] = 'tests/compatibility/test_quicksave_transaction.cpp'
     legacy_command[-1] = str(legacy)
     for phase, invocation in (('build', legacy_command), ('run', [str(legacy), str(OUTPUT / 'legacy-runs')])):
         checked = subprocess.run(invocation, cwd=ROOT, text=True, stdout=subprocess.PIPE,

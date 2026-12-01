@@ -20,11 +20,24 @@ int main(){
  Reject([&]{CopyRows(plan,source,522,target,528);});assert(target==unchanged);
  Reject([&]{CopyRows(plan,source,520,std::span(target).first(528*255+511),528);});assert(target==unchanged);
  Reject([&]{CopyRows(plan,source,520,target,511);});assert(target==unchanged);
+ const auto tight_plan=Layout(512,256,256,1280,720);
+ std::vector<std::byte> tight(tight_plan.source_bytes);
+ CopyRows(plan,source,520,tight,512);
+ for(unsigned y=0;y<256;++y)
+  assert(std::memcmp(tight.data()+y*512,source.data()+y*520,512)==0);
+ std::vector<std::byte> contiguous(tight.size()+16,std::byte{0x49});
+ CopyRows(tight_plan,tight,512,contiguous,512);
+ assert(std::memcmp(contiguous.data(),tight.data(),tight.size())==0);
+ for(std::size_t i=tight.size();i<contiguous.size();++i)assert(contiguous[i]==std::byte{0x49});
+ const auto contiguous_saved=contiguous;
+ Reject([&]{CopyRows(tight_plan,std::span(tight).first(tight.size()-1),512,contiguous,512);});
+ assert(contiguous==contiguous_saved);
+ CopyRows(tight_plan,tight,512,target,528);assert(target==unchanged);
  Reject([]{Layout(-1,256,256,1280,720);});Reject([]{Layout(511,256,256,1280,720);});
  Reject([]{Layout(512,0,256,1280,720);});Reject([]{Layout(40000,16385,1,1280,720);});
  Reject([]{Layout(2,1,16384,16384,1);});
  const auto widescreen=Layout(2048,1024,768,1280,720);assert(widescreen.x==160 && widescreen.y==0 && widescreen.draw_width==960 && widescreen.draw_height==720);
  const auto native=Layout(2560,1280,720,1280,720);assert(native.x==0 && native.y==0 && native.draw_width==1280 && native.draw_height==720);
  const auto single=Layout(99,1,1,1280,720);assert(single.source_bytes==2);
- std::puts("RANGERS_CANVAS all_65536_RGB565_words=PASS padded_rows=PASS source_unchanged=PASS rejection_before_write=PASS aspect_fit=PASS");
+ std::puts("RANGERS_CANVAS all_65536_RGB565_words=PASS padded_rows=PASS contiguous=PASS source_unchanged=PASS rejection_before_write=PASS aspect_fit=PASS");
 }

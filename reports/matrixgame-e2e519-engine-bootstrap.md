@@ -1065,7 +1065,7 @@ Build id: `b85acdc3e4b4c4784d426b940b732dd598026bb3`.
 и согласование единственного owner с настоящим CGame::Init. Этап E2E-5.19 активен;
 полный запуск Init/form/loop и бой ещё не достигнуты. Вечерний аппаратный сценарий
 основной игры и отдельного прежнего GPU-прототипа остаётся в
-[инструкции](../docs/e2e517-evening-switch-check.md).
+[инструкции](../docs/archive/integration/e2e517-evening-switch-check.md).
 
 ## Продолжение 23.10.2026: полная CGame TU в общем bootstrap
 

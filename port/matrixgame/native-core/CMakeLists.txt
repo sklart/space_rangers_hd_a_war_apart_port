@@ -3,11 +3,32 @@ project(MatrixGameNativeCore LANGUAGES CXX)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(PORT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 set(CORE_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/source")
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${PORT_ROOT}/tools/matrixgame_core_prepare.py"
+set(CORE_PREPARER "${PORT_ROOT}/tools/matrixgame_core_prepare.py")
+if(SRHD_SWITCH_PRODUCT)
+    set(CORE_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/prepared-source")
+    set(CORE_PREPARER "${PORT_ROOT}/tools/prepare_matrixlib_core_sources.py")
+    set(CORE_MANIFEST "${PORT_ROOT}/patches/matrixlib-core/manifest.json")
+    file(GLOB CORE_PATCHES CONFIGURE_DEPENDS "${PORT_ROOT}/patches/matrixlib-core/*.patch")
+    file(READ "${CORE_MANIFEST}" CORE_MANIFEST_JSON)
+    string(JSON CORE_INPUT_COUNT LENGTH "${CORE_MANIFEST_JSON}" inputs)
+    math(EXPR CORE_LAST_INPUT "${CORE_INPUT_COUNT} - 1")
+    foreach(index RANGE ${CORE_LAST_INPUT})
+        string(JSON name MEMBER "${CORE_MANIFEST_JSON}" inputs ${index})
+        string(JSON path GET "${CORE_MANIFEST_JSON}" inputs "${name}" path)
+        list(APPEND CORE_INPUTS "${PORT_ROOT}/${path}")
+    endforeach()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CORE_PREPARER}" "${PORT_ROOT}/tools/source_patches.py"
+        "${CORE_MANIFEST}" ${CORE_PATCHES} ${CORE_INPUTS})
+    file(GLOB CORE_CODEC_INPUTS CONFIGURE_DEPENDS "${PORT_ROOT}/port/matrixgame/third_party/directxtex_bc/*")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CORE_CODEC_INPUTS})
+endif()
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CORE_PREPARER}"
     --output "${CORE_SOURCE}" RESULT_VARIABLE PREPARE_RESULT OUTPUT_QUIET)
 if(NOT PREPARE_RESULT EQUAL 0)
     message(FATAL_ERROR "Pinned MatrixLib source preparation failed")
 endif()
+if(NOT SRHD_SWITCH_PRODUCT)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${PORT_ROOT}/tools/matrixgame_core_prepare.py"
     "${PORT_ROOT}/tools/matrixgame_lifecycle_overrides.py"
@@ -78,18 +99,22 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${PORT_ROOT}/upstream/matrixgame/MatrixLib/3G/Texture.cpp"
     "${PORT_ROOT}/upstream/matrixgame/MatrixLib/3G/Texture.hpp"
     "${PORT_ROOT}/upstream/matrixgame/MatrixLib/3G/Cache.cpp")
+endif()
 add_library(matrixgame-native-core STATIC texture_asset.cpp vector_geometry.cpp "${CORE_SOURCE}/CBitmap.cpp" "${CORE_SOURCE}/FilePNG.cpp" "${CORE_SOURCE}/CReminder.cpp" "${CORE_SOURCE}/CRC32.cpp"
     "${CORE_SOURCE}/CMain.cpp" "${CORE_SOURCE}/Form.cpp"
     buffer_resources.cpp buffer_geometry.cpp skin_callbacks.cpp
     "${CORE_SOURCE}/CBuf.cpp" "${CORE_SOURCE}/CBuf_file.cpp"
     "${CORE_SOURCE}/random.cpp" "${CORE_SOURCE}/Math3D.cpp" "${CORE_SOURCE}/CStorage.cpp" "${CORE_SOURCE}/CStorage_blockpar.cpp" "${CORE_SOURCE}/CBlockPar.cpp" heap_native.cpp cbuf_utf16.cpp exception_native.cpp file_native.cpp resource_paths.cpp "${PORT_ROOT}/port/switch/platform/package.cpp")
+set_property(TARGET matrixgame-native-core PROPERTY MATRIXGAME_CORE_SOURCE "${CORE_SOURCE}")
 target_include_directories(matrixgame-native-core PUBLIC "${CORE_SOURCE}" "${CMAKE_CURRENT_LIST_DIR}")
 target_sources(matrixgame-native-core PRIVATE "${CORE_SOURCE}/CList.cpp")
 target_sources(matrixgame-native-core PRIVATE texture_request.cpp "${CORE_SOURCE}/TextureFlags.cpp")
 target_sources(matrixgame-native-core PRIVATE jpeg_texture.cpp)
 target_sources(matrixgame-native-core PRIVATE texture_mips.cpp "${CORE_SOURCE}/BC.cpp")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${PORT_ROOT}/tools/matrixgame_bc_prepare.py" "${CMAKE_CURRENT_LIST_DIR}/bc_native_prelude.hpp")
+if(NOT SRHD_SWITCH_PRODUCT)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${PORT_ROOT}/tools/matrixgame_bc_prepare.py" "${CMAKE_CURRENT_LIST_DIR}/bc_native_prelude.hpp")
+endif()
 target_compile_features(matrixgame-native-core PUBLIC cxx_std_20)
 target_include_directories(matrixgame-native-core PUBLIC "${PORT_ROOT}/port/matrixgame/third_party/directxmath/Inc")
 if(MSVC)

@@ -90,7 +90,7 @@ def main():
         instrumented = [sources['aScript.cpp'],
                         ROOT / baseline['source_map']['upstream/cpp/src/EC_Thread.cpp'],
                         *(ROOT / 'port/switch/platform' / name for name in
-                          ('e2e_events.cpp', 'e2e_threads.cpp', 'win32_compat_sync.cpp', 'win32_handles.cpp')),
+                          ('e2e_events.cpp', 'threading.cpp', 'win32_compat_sync.cpp', 'win32_handles.cpp')),
                         ROOT / 'tests/test_e2e523_script_shutdown.cpp']
         for index, source in enumerate(instrumented):
             obj = staging / (source.stem + '-asan.o')

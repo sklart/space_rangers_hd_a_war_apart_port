@@ -46,7 +46,7 @@ void Snapshot(const p::NativeRenderState& state){
  for(const auto& w:p::NativeRenderWords){Mix(w.id);try{Mix(state.Render(w.id));Mix(1);}catch(const std::exception& e){Mix(0);for(const char* c=e.what();*c;++c)Mix(static_cast<unsigned char>(*c));}}
  const auto raster=state.raster.Words();for(auto v:raster)Mix(v);
  Bytes(&state.combiner.State(),sizeof(state.combiner.State()));for(bool v:state.combiner.Bound())Mix(v);
- for(const auto& sampler:state.samplers)for(auto v:sampler.Words())Mix(v);for(const auto& extra:state.sampler_extra)for(auto v:extra)Mix(v);
+ for(const auto& sampler:state.samplers)for(auto v:sampler.Words())Mix(v);for(const auto& extra:state.SamplerExtra())for(auto v:extra)Mix(v);
  const auto vertex=state.vertex.Prepare();Bytes(&vertex,sizeof(vertex));
 }
 int Scalar(){assert(Legacy()==0);const auto base=Baseline();unsigned setters=0;const int original=std::fegetround();

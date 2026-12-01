@@ -93,7 +93,7 @@ Target
 Прежняя E582 NRO сохраняется с SHA256
 `2519b5122f556cf9be1cbd8b53126e1fd8a9e50d833c68c4d763862afa2e0d5e`.
 Основная NRO не изменяется. Resource roots/private output и read-only manifest
-описаны [в инструкции E575](../docs/matrixgame-e2e575-hosted-diagnostic.md).
+описаны [в инструкции E575](../docs/archive/integration/matrixgame-e2e575-hosted-diagnostic.md).
 
 ## Открытые этапы
 

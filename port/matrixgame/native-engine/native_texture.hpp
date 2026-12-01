@@ -13,7 +13,7 @@ struct Image {virtual ~Image()=default;};
 struct Level {
     std::uint32_t width{},height{},pitch{},rows{};
     std::vector<std::byte> bytes;
-    bool locked{},read_only{};
+    bool locked{},read_only{}; // Change locked through Texture::SetLevelLocked.
 };
 struct Session;
 struct Texture {
@@ -22,7 +22,22 @@ struct Texture {
     std::vector<Level> levels;
     std::shared_ptr<Image> image;
     bool dirty{true},render_initialized{};
+    bool streaming_canvas{};
     std::uint64_t last_use{};
+    void SetLevelLocked(std::size_t level,bool locked){
+        auto& current=levels.at(level).locked;
+        if(current==locked)return;
+        if(locked)++locked_levels_;
+        else --locked_levels_;
+        current=locked;
+    }
+    bool HasLockedLevels()const noexcept{return locked_levels_!=0;}
+    bool CanRefreshCanvasImage()const noexcept {
+        return streaming_canvas && format==23 && pool==1 && !usage && levels.size()==1 &&
+               !HasLockedLevels() && image.use_count()==1;
+    }
+private:
+    std::size_t locked_levels_{};
 };
 // Borrow fields that contain device-owned shared_ptr references. Never retain
 // the resources, allocate, or infer ownership from a raw pointer alone. The
@@ -74,7 +89,7 @@ std::shared_ptr<Texture> Find(void*);
 std::size_t HandleCount()noexcept;
 void Release(void*)noexcept;
 void Preload(void*);
-std::shared_ptr<Image> Resident(const std::shared_ptr<Texture>&);
+std::shared_ptr<Image> Resident(const std::shared_ptr<Texture>&,bool use_lock_summary=false);
 // Tight mip rows are required by the deko copyBufferToImage transfer contract.
 void ValidateUpload(const Texture&);
 std::uint32_t Priority(void*,std::uint32_t);
@@ -83,6 +98,7 @@ platform3g::DeviceResult Describe(void*,std::uint32_t,legacy_texture::LevelDesc*
 platform3g::DeviceResult Lock(void*,std::uint32_t,legacy_texture::LockedRect*,const legacy_texture::TextureRect*,std::uint32_t);
 platform3g::DeviceResult Unlock(void*,std::uint32_t);
 platform3g::DeviceResult Create(std::shared_ptr<Session>,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,IDirect3DTexture9**);
+platform3g::DeviceResult CreateCanvas(std::shared_ptr<Session>,std::uint32_t width,std::uint32_t height,IDirect3DTexture9**);
 platform3g::DeviceResult Create(std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,IDirect3DTexture9**);
 platform3g::DeviceResult Decode(const void*,std::size_t,std::uint32_t,std::uint32_t,std::uint32_t,IDirect3DTexture9**);
 platform3g::DeviceResult Decode(std::shared_ptr<Session>,const void*,std::size_t,std::uint32_t,std::uint32_t,std::uint32_t,IDirect3DTexture9**);

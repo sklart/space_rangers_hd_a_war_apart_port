@@ -105,5 +105,5 @@ build/matrixgame/native-animation/.
 Все **14 защищённых файлов** сохранили SHA: saves/config/logs, provenance,
 оба аппаратных ZIP, G:/pack.zip, исходные VO и PNG. Upstream/gitlink, основная
 NRO и ресурсы не изменены. Для следующей Switch-сессии остаётся
-[прежний сценарий](../docs/e2e517-evening-switch-check.md); новые методы не входят
+[прежний сценарий](../docs/archive/integration/e2e517-evening-switch-check.md); новые методы не входят
 в замороженные NRO. Push не выполнялся.

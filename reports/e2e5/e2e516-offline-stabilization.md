@@ -200,7 +200,7 @@ Baseline восьми оригинальных файлов пройден. По
 несовместимый старый путь журнала и чрезмерное удержание из-за чтения
 асинхронного лога, затем исправленный mailbox. Они не засчитаны как PASS.
 
-Инструкция на будущее: [e2e516-next-hardware-test.md](../../docs/e2e516-next-hardware-test.md).
+Инструкция на будущее: [e2e516-next-hardware-test.md](../../docs/archive/integration/e2e516-next-hardware-test.md).
 
 ## Итоговые артефакты
 

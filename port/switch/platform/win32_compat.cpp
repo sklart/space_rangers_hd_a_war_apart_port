@@ -1,7 +1,7 @@
 #include "win32_compat.hpp"
 
 #include "e2e_calendar.hpp"
-#include "e2e_clock.hpp"
+#include "clock.hpp"
 #include "e2e_stage.hpp"
 #include "win32_handles.hpp"
 #include "win32_compat_sync.hpp"
@@ -62,19 +62,19 @@ void GetLocalTimeThunk(Windows::TSystemTime* output) {
 
 std::int32_t QueryPerformanceCounterThunk(std::int64_t* counter) {
   if (!counter) { SetLastError(kErrorInvalidParameter); return 0; }
-  *counter = static_cast<std::int64_t>(e2e_clock::Counter());
+  *counter = static_cast<std::int64_t>(clock::Counter());
   SetLastError(kErrorSuccess);
   return 1;
 }
 
 std::int32_t QueryPerformanceFrequencyThunk(std::int64_t* frequency) {
   if (!frequency) { SetLastError(kErrorInvalidParameter); return 0; }
-  *frequency = static_cast<std::int64_t>(e2e_clock::Frequency());
+  *frequency = static_cast<std::int64_t>(clock::Frequency());
   SetLastError(kErrorSuccess);
   return 1;
 }
 
-std::uint32_t GetTickCountThunk() { return e2e_clock::Milliseconds(); }
+std::uint32_t GetTickCountThunk() { return clock::Milliseconds(); }
 std::uint32_t GetLastErrorThunk() { return GetLastError(); }
 // TxvidGI::XvidClose calls AVIFileExit even when ImageOpen was never entered.
 // No AVI session can be opened on this platform, so closing an empty session

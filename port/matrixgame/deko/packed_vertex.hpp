@@ -32,6 +32,7 @@ inline constexpr unsigned PackedVertexBytes(unsigned uv_count)noexcept{return 64
 struct VertexUpload {
     std::span<const Vertex> vertices;
     unsigned packed_stride{};
+    bool fixed_uv_upload{};
     unsigned Stride()const noexcept{return packed_stride?packed_stride:sizeof(Vertex);}
     unsigned UvCount()const noexcept{return packed_stride?(packed_stride-64)/8:8;}
     std::size_t Bytes()const noexcept{return vertices.size()*Stride();}
@@ -43,11 +44,31 @@ struct VertexUpload {
         }
         const auto uv_count=UvCount();
         static_assert(offsetof(Vertex,uv)==64);
+        if(fixed_uv_upload){
+            switch(uv_count){
+            case 0:WriteFixed<0>(destination);return;
+            case 1:WriteFixed<1>(destination);return;
+            case 2:WriteFixed<2>(destination);return;
+            case 3:WriteFixed<3>(destination);return;
+            case 4:WriteFixed<4>(destination);return;
+            case 8:WriteFixed<8>(destination);return;
+            default:break;
+            }
+        }
         for(const auto& v:vertices){
             std::memcpy(destination,&v,offsetof(Vertex,uv));
             for(unsigned i=0;i<uv_count;++i)
                 std::memcpy(destination+64+8*i,v.uv[i].data(),8);
             destination+=packed_stride;
+        }
+    }
+private:
+    template<unsigned Count>void WriteFixed(std::byte* destination)const noexcept{
+        for(const auto& v:vertices){
+            std::memcpy(destination,&v,offsetof(Vertex,uv));
+            for(unsigned i=0;i<Count;++i)
+                std::memcpy(destination+64+8*i,v.uv[i].data(),8);
+            destination+=PackedVertexBytes(Count);
         }
     }
 };

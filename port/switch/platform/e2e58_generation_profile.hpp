@@ -1,7 +1,7 @@
 #pragma once
 #include "e2e3_generation_state.hpp"
 #include "e2e5_failure_diagnostics.hpp"
-#include "e2e_clock.hpp"
+#include "clock.hpp"
 #include <array>
 #include <atomic>
 
@@ -20,11 +20,11 @@ public:
   explicit Scope(unsigned id) : id_(id) {
     if (e2e3_generation_state::Stage() != 6) return;
     sampled_ = (counters[id].calls.fetch_add(1, std::memory_order_relaxed) & 63u) == 0;
-    if (sampled_) began_ = e2e_clock::Microseconds();
+    if (sampled_) began_ = clock::Microseconds();
   }
   ~Scope() noexcept {
     if (!sampled_) return;
-    counters[id_].microseconds.fetch_add(e2e_clock::Microseconds() - began_, std::memory_order_relaxed);
+    counters[id_].microseconds.fetch_add(clock::Microseconds() - began_, std::memory_order_relaxed);
     counters[id_].samples.fetch_add(1, std::memory_order_relaxed);
   }
 };

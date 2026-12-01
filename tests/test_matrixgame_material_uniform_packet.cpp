@@ -7,7 +7,7 @@ namespace m=srhd_awa::matrixgame::materials;
 namespace u=m::uniform_packet;
 template<class F>void Reject(F f){bool bad=false;try{f();}catch(const std::exception&){bad=true;}assert(bad);}
 int main(){
-    static_assert(u::Bytes==4096 && u::VertexOffset==1024 && sizeof(m::VertexUniforms)==1328);
+    static_assert(u::Bytes==4096 && u::VertexOffset==512 && sizeof(m::VertexUniforms)==1328);
     m::Uniforms material{};m::VertexUniforms vertex{};m::PixelFogUniforms fog{};
     std::memset(&material,0x11,sizeof(material));std::memset(&vertex,0x22,sizeof(vertex));std::memset(&fog,0x33,sizeof(fog));
     std::array<std::byte,u::Bytes+64> memory;memory.fill(std::byte{0x6a});

@@ -19,8 +19,19 @@ def main():
     report = OUTPUT / 'result.json'
     report.write_text(json.dumps({'status': 'RUNNING'}))
     config = json.loads((BUILD / 'compile-flags.txt').read_text())
-    flags = config['flags']
-    if '-D__SWITCH__' not in flags or '-DE2E4_QUICKSAVE_EXPERIMENT=1' not in flags:
+    flags = list(config['flags'])
+    # Archived source overlays still refer to the definitions recorded in their build.
+    # Also enable the corresponding definitions used by the current platform sources.
+    for archived, current in (
+        ('E2E3_TRACE', 'SRHD_STAGE_TRACE'),
+        ('E2E4_AUDIO_ON', 'SRHD_GAME_AUDIO'),
+        ('E2E4_QUICKSAVE_EXPERIMENT', 'SRHD_QUICKSAVE'),
+        ('E2E515_PERF_DIAGNOSTICS', 'SRHD_PERFORMANCE_DIAGNOSTICS'),
+    ):
+        prefix = f'-D{archived}='
+        flags.extend(f'-D{current}={flag[len(prefix):]}'
+                     for flag in tuple(flags) if flag.startswith(prefix))
+    if '-D__SWITCH__' not in flags or '-DSRHD_QUICKSAVE=1' not in flags:
         raise RuntimeError('Expected the real Save ON Switch compilation flags')
     subprocess.run([sys.executable, str(ROOT / 'tools/audit_win32_surface.py'), '--effective',
                     '--build-root', str(BUILD), '--manifest',
@@ -52,7 +63,7 @@ def main():
     results = []
     for source in (ROOT / 'port/switch/platform/input_platform.cpp',
                    ROOT / 'port/switch/platform/win32_compat_messages.cpp', loop, edit, arcade, galaxy,
-                   ROOT / 'port/switch/platform/e2e4_quicksave_transaction.cpp', gr_main, galaxy_map,
+                   ROOT / 'port/switch/platform/quicksave_transaction.cpp', gr_main, galaxy_map,
                    ROOT / 'port/switch/platform/renderer_platform.cpp'):
         obj = OUTPUT / (source.stem + '.o')
         command = [config['compiler'], *flags, '-c', str(source), '-o', str(obj)]

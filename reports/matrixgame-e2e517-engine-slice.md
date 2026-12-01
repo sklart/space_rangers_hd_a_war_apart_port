@@ -204,6 +204,6 @@ NRO не пересобиралась. Основной baseline остаётс�
 CVectorObject CPU-срез в него не включён. Основной README не переписывался.
 Повторяющиеся фоны и задержки карты остаются без причины/HARDWARE PENDING.
 
-[Короткая вечерняя инструкция](../docs/e2e517-evening-switch-check.md)
+[Короткая вечерняя инструкция](../docs/archive/integration/e2e517-evening-switch-check.md)
 разделяет основной baseline и отдельный GPU smoke с точными именами логов.
 Установленные OC/Atmosphère/Horizon параметры не менялись.

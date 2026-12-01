@@ -1,0 +1,132 @@
+--- a/windows.hpp
++++ b/windows.hpp
+@@ -1,3 +1,7 @@
++#include "e2e510_heap_reserve.hpp"
++#if defined(__SWITCH__) || defined(E2E_HOST_RESOLVER_TEST)
++#include "win32_compat.hpp"
++#endif
+ #pragma once
+ // Narrow Windows host surface. The game target calls the real Win32 APIs;
+ // native sanitizer probes use a checked process-heap adapter.
+@@ -64,9 +68,13 @@
+   return HeapFree(heap_handle(heap), flags, data) != 0;
+ }
+ #else
+-inline auto resolve_import(const char *library, const char *) -> void (*)() {
++inline auto resolve_import(const char *library, const char *name) -> void (*)() {
++#if defined(__SWITCH__) || defined(E2E_HOST_RESOLVER_TEST)
++  return srhd_awa::platform::win32_compat::ResolveImport(library, name);
++#else
+   throw std::runtime_error(std::string("DLL import requires a Win32 host: ") +
+                            library);
++#endif
+ }
+ inline Cardinal time_get_time() {
+   return Cardinal(std::chrono::duration_cast<std::chrono::milliseconds>(
+@@ -77,36 +85,70 @@
+   throw std::runtime_error("GlobalMemoryStatusEx requires a Win32 host");
+ }
+ inline std::mutex heap_mutex;
+-inline std::unordered_map<void *, std::size_t> heap_sizes;
++struct HeapAllocation { Cardinal owner; std::size_t size; };
++inline std::unordered_map<void *, HeapAllocation> heap_allocations;
++inline std::unordered_map<Cardinal, bool> private_heaps;
++inline Cardinal next_private_heap = 2;
+ inline Cardinal process_heap() { return 1; }
++inline Cardinal heap_create(Cardinal flags, Cardinal, Cardinal) {
++  if (flags & ~Cardinal(1)) return 0;
++  std::lock_guard lock(heap_mutex);
++  if (next_private_heap == 0) return 0;
++  const Cardinal handle = next_private_heap++;
++  private_heaps.emplace(handle, true);
++  return handle;
++}
++inline bool heap_destroy(Cardinal heap) {
++  std::lock_guard lock(heap_mutex);
++  if (!private_heaps.erase(heap)) return false;
++  for (auto it = heap_allocations.begin(); it != heap_allocations.end();) {
++    if (it->second.owner == heap) {
++      srhd_awa::platform::heap_reserve::Free(it->first);
++      it = heap_allocations.erase(it);
++    } else {
++      ++it;
++    }
++  }
++  return true;
++}
+ inline void check_heap(Cardinal heap, Cardinal flags) {
+-  if (heap != process_heap() || (flags & ~Cardinal(8)))
+-    throw std::runtime_error("native heap probe supports process heap, flags "
+-                             "0/HEAP_ZERO_MEMORY only");
++  if ((heap != process_heap() && !private_heaps.contains(heap)) ||
++      (flags & ~Cardinal(8)))
++    throw std::runtime_error("invalid native heap or flags");
+ }
+ inline void *heap_alloc(Cardinal heap, Cardinal flags, Cardinal bytes) {
++  std::lock_guard lock(heap_mutex);
+   check_heap(heap, flags);
+-  std::lock_guard lock(heap_mutex);
+-  void *p = std::malloc(std::max<std::size_t>(bytes, 1));
++  srhd_awa::platform::heap_reserve::Initialize();
++  void *p = srhd_awa::platform::heap_reserve::Allocate(std::max<std::size_t>(bytes, 1));
+   if (p) {
+-    if (flags & 8)
+-      std::memset(p, 0, bytes);
+-    heap_sizes.emplace(p, bytes);
++    if (flags & 8) std::memset(p, 0, bytes);
++    try {
++      heap_allocations.emplace(p, HeapAllocation{heap, bytes});
++    } catch (...) {
++      srhd_awa::platform::heap_reserve::Free(p);
++      throw;
++    }
+   }
+   return p;
+ }
+ inline void *heap_realloc(Cardinal heap, Cardinal flags, void *data,
+                           Cardinal bytes) {
++  std::lock_guard lock(heap_mutex);
+   check_heap(heap, flags);
+-  std::lock_guard lock(heap_mutex);
+-  auto found = heap_sizes.find(data);
+-  if (found == heap_sizes.end())
++  auto found = heap_allocations.find(data);
++  if (found == heap_allocations.end() || found->second.owner != heap)
+     throw std::runtime_error("invalid native heap realloc");
+-  auto old_size = found->second;
+-  void *p = std::realloc(data, std::max<std::size_t>(bytes, 1));
++  const auto old_size = found->second.size;
++  void *p = srhd_awa::platform::heap_reserve::Reallocate(data,
++      std::max<std::size_t>(bytes, 1), old_size);
+   if (p) {
+-    heap_sizes.erase(found);
+-    heap_sizes.emplace(p, bytes);
++    // Reuse the tracking node. Reallocating this node on every buffer resize
++    // creates allocator churn and can throw after realloc already freed data.
++    auto node = heap_allocations.extract(found);
++    node.key() = p;
++    node.mapped().size = bytes;
++    heap_allocations.insert(std::move(node));
+     if ((flags & 8) && bytes > old_size)
+       std::memset(static_cast<std::uint8_t *>(p) + old_size, 0,
+                   bytes - old_size);
+@@ -114,13 +156,14 @@
+   return p;
+ }
+ inline bool heap_free(Cardinal heap, Cardinal flags, void *data) {
++  std::lock_guard lock(heap_mutex);
+   check_heap(heap, flags);
+-  std::lock_guard lock(heap_mutex);
+-  if (!data)
+-    return true;
+-  if (!heap_sizes.erase(data))
++  if (!data) return true;
++  auto found = heap_allocations.find(data);
++  if (found == heap_allocations.end() || found->second.owner != heap)
+     throw std::runtime_error("invalid native heap free");
+-  std::free(data);
++  heap_allocations.erase(found);
++  srhd_awa::platform::heap_reserve::Free(data);
+   return true;
+ }
+ #endif

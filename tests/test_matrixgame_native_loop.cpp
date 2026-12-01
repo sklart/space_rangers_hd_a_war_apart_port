@@ -35,6 +35,9 @@ struct Form final:CForm {
 struct Step {int ms;std::uint32_t flags;CForm* form;};
 struct Backend final:loop::Backend {
     std::vector<Step> steps;std::size_t next{};unsigned idles{},now_calls{};int ms{};bool fail_pump{};
+    unsigned runs{},finished{},interrupted{};
+    void BeginRun()noexcept override{++runs;}
+    void EndRun(bool failed)noexcept override{if(failed)++interrupted;else ++finished;}
     void Pump()override{if(fail_pump)throw std::runtime_error("fixture pump failure");assert(next<steps.size());auto s=steps[next++];ms=s.ms;g_Flags=s.flags;g_FormCur=s.form;}
     void Idle()override{++idles;}
     void Draw(CForm& form)override{form.Draw();}
@@ -50,7 +53,8 @@ int main(){
         Base::SRemindCore reminder(Remind,reinterpret_cast<std::uintptr_t>(&reminders));reminder.Use(0);form.reminder_required=true;
         Backend backend;backend.steps={{10,GFLAG_APPACTIVE,&form},{40,GFLAG_APPACTIVE|GFLAG_4SPEED,&form},
             {1040,0,&form},{1050,GFLAG_APPACTIVE,&form},{1055,GFLAG_APPACTIVE,nullptr},{1060,GFLAG_EXITLOOP,&form}};
-        {loop::Scope scope(backend);Fails([&]{loop::Scope recursive(backend);});assert(RunOriginalNativeLoop()==1);}
+        {loop::Scope scope(backend);Fails([&]{loop::Scope recursive(backend);});loop::RunScope run;assert(RunOriginalNativeLoop()==1);}
+        assert(backend.runs==1 && backend.finished==1 && backend.interrupted==0);
         assert((form.deltas==std::vector<int>{10,100,100}));assert(form.draws==3 && reminders>0);
         assert(backend.idles==2 && backend.now_calls==4 && device.queries==3 && g_AvailableTexMem==9);
         assert(g_DrawFPS>0 && g_DrawFPS<=3);FormChange(nullptr);assert(form.leaves==1);
@@ -65,13 +69,17 @@ int main(){
     for(unsigned failure=0;failure<3;++failure){
         Form form;form.fail_takt=failure==1;form.fail_draw=failure==2;
         Backend backend;backend.fail_pump=failure==0;backend.steps={{1,GFLAG_APPACTIVE,&form}};const auto queries=device.queries;
-        {loop::Scope scope(backend);Fails([]{RunOriginalNativeLoop();});}
+        {loop::Scope scope(backend);Fails([]{loop::RunScope run;RunOriginalNativeLoop();});}
+        assert(backend.runs==1 && backend.finished==0 && backend.interrupted==1);
         assert(device.queries==queries);assert(form.draws==(failure==2?1u:0u));g_FormCur=nullptr;
         Fails([]{loop::Pump();}); // Scope unwound; a later run can bind a new backend.
     }
     {
-        Backend backend;backend.steps={{1,GFLAG_APPCLOSE,nullptr}};
-        loop::Scope scope(backend);assert(RunOriginalNativeLoop()==1);assert(backend.now_calls==1);
+        Backend backend;backend.steps={{1,GFLAG_APPCLOSE,nullptr},{2,GFLAG_APPCLOSE,nullptr}};
+        loop::Scope scope(backend);
+        {loop::RunScope run;assert(RunOriginalNativeLoop()==1);}
+        {loop::RunScope run;assert(RunOriginalNativeLoop()==1);}
+        assert(backend.now_calls==2 && backend.runs==2 && backend.finished==2 && backend.interrupted==0);
     }
     p::Current()=p::State{};
     std::cout<<"original L3GRun scheduler PASS: delta/4speed/100ms cap, inactive/no-form, reminder-before-takt, draw/FPS/residency, exit and exception rebind; CPU FIXTURES NO_MAP NO_GPU NO_SWITCH_HARDWARE\n";

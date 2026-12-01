@@ -1,4 +1,4 @@
-#include "e2e4_save_replace.hpp"
+#include "save_replace.hpp"
 
 #include <cassert>
 #include <filesystem>
@@ -7,8 +7,8 @@
 #include <system_error>
 
 namespace fs = std::filesystem;
-using srhd_awa::platform::e2e4_save_replace::ReplaceWithBackup;
-using srhd_awa::platform::e2e4_save_replace::Status;
+using srhd_awa::platform::save_replace::ReplaceWithBackup;
+using srhd_awa::platform::save_replace::Status;
 
 static void Write(const fs::path& path, const char* text) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);

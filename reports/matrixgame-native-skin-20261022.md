@@ -89,7 +89,7 @@ Compile inventory 14/92 из E2E-5.18 не повторялся; новых full
 **HARDWARE_PENDING:** GPU entry, изображение/реальные материалы, отказ GPU
 allocation, GPU cleanup/reentry. Новый ELF не является установочной NRO.
 Следующий Switch-прогон использует прежний
-[вечерний сценарий](../docs/e2e517-evening-switch-check.md) и замороженные комплекты;
+[вечерний сценарий](../docs/archive/integration/e2e517-evening-switch-check.md) и замороженные комплекты;
 код этого отчёта в их NRO отсутствует.
 
 ## Воспроизведение и сохранность

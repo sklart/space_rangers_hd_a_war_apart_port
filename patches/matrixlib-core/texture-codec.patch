@@ -1,0 +1,237 @@
+--- a/BC.cpp
++++ b/BC.cpp
+@@ -9,7 +9,7 @@
+ // https://go.microsoft.com/fwlink/?LinkId=248926
+ //-------------------------------------------------------------------------------------
+ 
+-#include "DirectXTexP.h"
++#include "bc_native_prelude.hpp"
+ 
+ // Experiemental encoding variants, not enabled by default
+ // #define COLOR_WEIGHTS
+@@ -35,9 +35,9 @@
+     //-------------------------------------------------------------------------------------
+     inline void Decode565(_Out_ HDRColorA* pColor, _In_ const uint16_t w565) noexcept
+     {
+-        pColor->r = static_cast<float>((w565 >> 11) & 31) * (1.0f / 31.0f);
+-        pColor->g = static_cast<float>((w565 >> 5) & 63) * (1.0f / 63.0f);
+-        pColor->b = static_cast<float>((w565 >> 0) & 31) * (1.0f / 31.0f);
++        pColor->r = static_cast<float>((w565 >> 11) & 31) * BCInverse31;
++        pColor->g = static_cast<float>((w565 >> 5) & 63) * BCInverse63;
++        pColor->b = static_cast<float>((w565 >> 0) & 31) * BCInverse31;
+         pColor->a = 1.0f;
+     }
+ 
+@@ -50,6 +50,7 @@
+         Color.b = (pColor->b < 0.0f) ? 0.0f : (pColor->b > 1.0f) ? 1.0f : pColor->b;
+         Color.a = pColor->a;
+ 
++        BCRoundToZero encode_rounding;
+         uint16_t w;
+ 
+         w = static_cast<uint16_t>((static_cast<int32_t>(Color.r * 31.0f + 0.5f) << 11) | (static_cast<int32_t>(Color.g * 63.0f + 0.5f) << 5)
+@@ -212,6 +213,8 @@
+         // Use Newton's Method to find local minima of sum-of-squares error.
+         const auto fSteps = static_cast<float>(cSteps - 1);
+ 
++        BCRoundToZero optimize_rounding;
++        BCRefreshForRounding(X,Y);
+         for (size_t iIteration = 0; iIteration < 8; iIteration++)
+         {
+             // Calculate new steps
+@@ -311,6 +314,7 @@
+             }
+         }
+ 
++        optimize_rounding.Restore();
+         pX->r = X.r;
+         pX->g = X.g;
+         pX->b = X.b;
+@@ -416,6 +420,7 @@
+         if (flags & BC_FLAGS_DITHER_RGB)
+             memset(Error, 0x00, NUM_PIXELS_PER_BLOCK * sizeof(HDRColorA));
+ 
++        BCRoundToZero quantize_rounding;
+         size_t i;
+         for (i = 0; i < NUM_PIXELS_PER_BLOCK; ++i)
+         {
+@@ -432,9 +437,9 @@
+                 Clr.b += Error[i].b;
+             }
+ 
+-            Color[i].r = static_cast<float>(static_cast<int32_t>(Clr.r * 31.0f + 0.5f)) * (1.0f / 31.0f);
+-            Color[i].g = static_cast<float>(static_cast<int32_t>(Clr.g * 63.0f + 0.5f)) * (1.0f / 63.0f);
+-            Color[i].b = static_cast<float>(static_cast<int32_t>(Clr.b * 31.0f + 0.5f)) * (1.0f / 31.0f);
++            Color[i].r = static_cast<float>(static_cast<int32_t>(Clr.r * 31.0f + 0.5f)) * BCInverse31;
++            Color[i].g = static_cast<float>(static_cast<int32_t>(Clr.g * 63.0f + 0.5f)) * BCInverse63;
++            Color[i].b = static_cast<float>(static_cast<int32_t>(Clr.b * 31.0f + 0.5f)) * BCInverse31;
+ 
+ #ifdef COLOR_WEIGHTS
+             Color[i].a = pColor[i].a;
+@@ -491,6 +496,7 @@
+             }
+         }
+ 
++        quantize_rounding.Restore();
+         // Perform 6D root finding function to find two endpoints of color axis.
+         // Then quantize and sort the endpoints depending on mode.
+         HDRColorA ColorA, ColorB, ColorC, ColorD;
+@@ -597,6 +603,7 @@
+         Dir.g *= fScale;
+         Dir.b *= fScale;
+ 
++        BCRoundToZero index_rounding;
+         // Encode colors
+         uint32_t dw = 0;
+         if (flags & BC_FLAGS_DITHER_RGB)
+@@ -812,13 +819,13 @@
+     for (size_t i = 0; i < 8; ++i, dw >>= 4)
+     {
+ #pragma prefast(suppress : 22103, "writing blocks in two halves confuses tool")
+-        pColor[i] = XMVectorSetW(pColor[i], static_cast<float>(dw & 0xf) * (1.0f / 15.0f));
++        pColor[i] = XMVectorSetW(pColor[i], static_cast<float>(dw & 0xf) * BCInverse15);
+     }
+ 
+     dw = pBC2->bitmap[1];
+ 
+     for (size_t i = 8; i < NUM_PIXELS_PER_BLOCK; ++i, dw >>= 4)
+-        pColor[i] = XMVectorSetW(pColor[i], static_cast<float>(dw & 0xf) * (1.0f / 15.0f));
++        pColor[i] = XMVectorSetW(pColor[i], static_cast<float>(dw & 0xf) * BCInverse15);
+ }
+ 
+ _Use_decl_annotations_ void DirectX::D3DXEncodeBC2(uint8_t* pBC, const XMVECTOR* pColor, uint32_t flags) noexcept
+@@ -838,6 +845,7 @@
+     pBC2->bitmap[0] = 0;
+     pBC2->bitmap[1] = 0;
+ 
++    BCRoundToZero alpha_rounding;
+     float fError[NUM_PIXELS_PER_BLOCK] = {};
+     for (size_t i = 0; i < NUM_PIXELS_PER_BLOCK; ++i)
+     {
+@@ -852,7 +860,7 @@
+ 
+         if (flags & BC_FLAGS_DITHER_A)
+         {
+-            const float fDiff = fAlph - float(u) * (1.0f / 15.0f);
++            const float fDiff = fAlph - float(u) * BCInverse15;
+ 
+             if (3 != (i & 3))
+             {
+@@ -878,6 +886,7 @@
+         }
+     }
+ 
++    alpha_rounding.Restore();
+     // RGB part
+ #ifdef COLOR_WEIGHTS
+     if (!pBC2->bitmap[0] && !pBC2->bitmap[1])
+@@ -906,8 +915,8 @@
+     // Adaptive 3-bit alpha part
+     float fAlpha[8];
+ 
+-    fAlpha[0] = static_cast<float>(pBC3->alpha[0]) * (1.0f / 255.0f);
+-    fAlpha[1] = static_cast<float>(pBC3->alpha[1]) * (1.0f / 255.0f);
++    fAlpha[0] = static_cast<float>(pBC3->alpha[0]) * BCInverse255;
++    fAlpha[1] = static_cast<float>(pBC3->alpha[1]) * BCInverse255;
+ 
+     if (pBC3->alpha[0] > pBC3->alpha[1])
+     {
+@@ -953,6 +962,7 @@
+     float fAlpha[NUM_PIXELS_PER_BLOCK] = {};
+     float fError[NUM_PIXELS_PER_BLOCK] = {};
+ 
++    BCRoundToZero alpha_quantize_rounding;
+     float fMinAlpha = Color[0].a;
+     float fMaxAlpha = Color[0].a;
+ 
+@@ -962,7 +972,7 @@
+         if (flags & BC_FLAGS_DITHER_A)
+             fAlph += fError[i];
+ 
+-        fAlpha[i] = static_cast<float>(static_cast<int32_t>(fAlph * 255.0f + 0.5f)) * (1.0f / 255.0f);
++        fAlpha[i] = static_cast<float>(static_cast<int32_t>(fAlph * 255.0f + 0.5f)) * BCInverse255;
+ 
+         if (fAlpha[i] < fMinAlpha)
+             fMinAlpha = fAlpha[i];
+@@ -997,6 +1007,7 @@
+         }
+     }
+ 
++    alpha_quantize_rounding.Restore();
+ #ifdef COLOR_WEIGHTS
+     if (0.0f == fMaxAlpha)
+     {
+@@ -1025,11 +1036,13 @@
+     float fAlphaA, fAlphaB;
+     OptimizeAlpha<false>(&fAlphaA, &fAlphaB, fAlpha, uSteps);
+ 
++    BCRoundToZero alpha_endpoint_rounding;
+     const auto bAlphaA = static_cast<uint8_t>(static_cast<int32_t>(fAlphaA * 255.0f + 0.5f));
+     const auto bAlphaB = static_cast<uint8_t>(static_cast<int32_t>(fAlphaB * 255.0f + 0.5f));
+ 
+-    fAlphaA = static_cast<float>(bAlphaA) * (1.0f / 255.0f);
+-    fAlphaB = static_cast<float>(bAlphaB) * (1.0f / 255.0f);
++    alpha_endpoint_rounding.Restore();
++    fAlphaA = static_cast<float>(bAlphaA) * BCInverse255;
++    fAlphaB = static_cast<float>(bAlphaB) * BCInverse255;
+ 
+     // Setup block
+     if ((8 == uSteps) && (bAlphaA == bAlphaB))
+@@ -1083,6 +1096,7 @@
+     if (flags & BC_FLAGS_DITHER_A)
+         memset(fError, 0x00, NUM_PIXELS_PER_BLOCK * sizeof(float));
+ 
++    BCRoundToZero alpha_index_rounding;
+     for (size_t iSet = 0; iSet < 2; iSet++)
+     {
+         uint32_t dw = 0;
+--- a/BC.h
++++ b/BC.h
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_50E4EBEE459A6BDA
++#define SRHD_MATRIXGAME_SOURCE_HEADER_50E4EBEE459A6BDA
+ //-------------------------------------------------------------------------------------
+ // BC.h
+ //
+@@ -10,6 +12,7 @@
+ //-------------------------------------------------------------------------------------
+ 
+ #pragma once
++#include "bc_native_prelude.hpp"
+ 
+ #include <DirectXMath.h>
+ #include <DirectXPackedVector.h>
+@@ -228,6 +231,7 @@
+         // Use Newton's Method to find local minima of sum-of-squares error.
+         const auto fSteps = static_cast<float>(cSteps - 1);
+ 
++        BCRoundToZero alpha_optimize_rounding;
+         for (size_t iIteration = 0; iIteration < 8; iIteration++)
+         {
+             if ((fY - fX) < (1.0f / 256.0f))
+@@ -274,9 +278,8 @@
+ 
+                 if (iStep < cSteps)
+                 {
+-                    // D3DX had this computation backwards (pPoints[iPoint] - pSteps[iStep])
+-                    // this fix improves RMS of the alpha component
+-                    const float fDiff = pSteps[iStep] - pPoints[iPoint];
++                    // Preserve the original D3DX9 alpha endpoint update.
++                    const float fDiff = pPoints[iPoint] - pSteps[iStep];
+ 
+                     dX += pC[iStep] * fDiff;
+                     d2X += pC[iStep] * pC[iStep];
+@@ -304,6 +307,7 @@
+                 break;
+         }
+ 
++        alpha_optimize_rounding.Restore();
+         *pX = (fX < MIN_VALUE) ? MIN_VALUE : (fX > MAX_VALUE) ? MAX_VALUE : fX;
+         *pY = (fY < MIN_VALUE) ? MIN_VALUE : (fY > MAX_VALUE) ? MAX_VALUE : fY;
+     }
+@@ -353,3 +357,5 @@
+     D3DXEncodeBC7(_Out_writes_(16) uint8_t* pBC, _In_reads_(NUM_PIXELS_PER_BLOCK) const XMVECTOR* pColor, _In_ uint32_t flags) noexcept;
+ 
+ } // namespace DirectX
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_50E4EBEE459A6BDA

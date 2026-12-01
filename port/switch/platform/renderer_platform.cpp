@@ -1,11 +1,11 @@
 #include "renderer_platform.hpp"
 #include "rgb565_presentation.hpp"
 #include "sdl_presentation_handoff.hpp"
-#include "e2e_clock.hpp"
+#include "clock.hpp"
 #include "e2e_stage.hpp"
 #include "e2e5_stage_profiler.hpp"
-#include "e2e_threads.hpp"
-#include "e2e515_perf.hpp"
+#include "threading.hpp"
+#include "performance_diagnostics.hpp"
 #include "units/GI_MessageLoop.hpp"
 #if defined(E2E5_HOST_SDL_WINDOW)
 #include "e2e3_generation_state.hpp"
@@ -55,15 +55,15 @@ std::vector<SceneBackdrop> g_scene_backdrops;
 SceneCanvas* g_active_canvas{};
 std::uint64_t g_canvas_generation{};
 bool SceneDiagnosticsEnabled() {
-#if defined(E2E515_PERF_DIAGNOSTICS) && E2E515_PERF_DIAGNOSTICS
-  return perf515::SceneEnabled();
+#if defined(SRHD_PERFORMANCE_DIAGNOSTICS) && SRHD_PERFORMANCE_DIAGNOSTICS
+  return performance_diagnostics::SceneEnabled();
 #else
   return false;
 #endif
 }
 void SceneAsyncLog(const char* prefix,const char* text) {
-#if defined(E2E515_PERF_DIAGNOSTICS) && E2E515_PERF_DIAGNOSTICS
-  perf515::AsyncLog(prefix,text);
+#if defined(SRHD_PERFORMANCE_DIAGNOSTICS) && SRHD_PERFORMANCE_DIAGNOSTICS
+  performance_diagnostics::AsyncLog(prefix,text);
 #else
   (void)prefix;(void)text;
 #endif
@@ -84,8 +84,8 @@ void SceneImage(const char* event,int id,std::uint64_t generation,const void* ow
         pas::list_count(GI_MessageLoop::MessageLoopStack)-1);
     if(loop->CursorControl){x=loop->CursorControl->LocalPosition.X;y=loop->CursorControl->LocalPosition.Y;}
   }
-#if defined(E2E515_PERF_DIAGNOSTICS) && E2E515_PERF_DIAGNOSTICS
-  perf515::SceneImage(event,id,generation,owner,buffer,buffer->GetPixels(),buffer->PitchBytes,
+#if defined(SRHD_PERFORMANCE_DIAGNOSTICS) && SRHD_PERFORMANCE_DIAGNOSTICS
+  performance_diagnostics::SceneImage(event,id,generation,owner,buffer,buffer->GetPixels(),buffer->PitchBytes,
       buffer->Width,buffer->Height,x,y,turn,film,order,frame);
 #endif
 }
@@ -113,7 +113,7 @@ struct CapturedBackground {
   bool valid{};
 } g_captured_background;
 
-#if defined(__SWITCH__) && defined(E2E3_TRACE) && E2E3_TRACE
+#if defined(__SWITCH__) && defined(SRHD_STAGE_TRACE) && SRHD_STAGE_TRACE
 void CaptureSceneSample(const void* pixels, int pitch, int width, int height) {
   static unsigned counts[256]{};
   unsigned id = GlobalsV::CurrentScreenId;
@@ -289,7 +289,7 @@ void PreserveCapturedBackground() {
 
 SceneCanvas::SceneCanvas(bool inherit_background, const void* scene)
     : parent_(GR_Main::ScreenRenderBuffer), parent_aux_(GR_Main::AuxRenderBuffer),
-      parent_scope_(g_active_canvas), started_ms_(e2e_clock::Microseconds() / 1000) {
+      parent_scope_(g_active_canvas), started_ms_(clock::Microseconds() / 1000) {
   if (!parent_) return;
   scene_=scene;screen_id_=SceneId(scene);generation_=++g_canvas_generation;
   nested_ = GI_MessageLoop::MessageLoopStack &&
@@ -378,7 +378,7 @@ SceneCanvas::~SceneCanvas() {
   }
   pas::free(canvas_);
   g_active_canvas = parent_scope_;
-  if (parent_scope_) parent_scope_->nested_millis_ += e2e_clock::Microseconds() / 1000 - started_ms_;
+  if (parent_scope_) parent_scope_->nested_millis_ += clock::Microseconds() / 1000 - started_ms_;
 }
 
 void SceneFrameBegin(const void* scene,std::int64_t turn,std::int64_t film,std::int64_t order) {
@@ -559,13 +559,14 @@ bool ApplyVSyncSetting(bool enabled) {
 bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, std::int32_t height) {
   if (g_sdl_handoff.Suspended()) return PresentationFailure("SDL presentation suspended for battle");
   using e2e5_stage_profiler::Window;
+  constexpr bool profile_enabled = e2e5_stage_profiler::Enabled;
   e2e5_stage_profiler::SetScreen(GlobalsV::CurrentScreenId);
   static Window presentation_profile{"present"};
   static std::int32_t last_screen = -1;
   static std::uint64_t previous_present_us{};
 #if defined(__SWITCH__)
   if (!g_presentation_count) {
-    e2e_threads::LogPriority("game-present", threadGetCurHandle(), -1, 0);
+    threading::LogPriority("game-present", threadGetCurHandle(), -1, 0);
     u32 cpu_hz{};
     const Result clock_init = clkrstInitialize();
     Result clock_read = clock_init;
@@ -586,18 +587,18 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
     e2e_stage::Log(detail);
   }
 #endif
-  const auto present_start_us = e2e_clock::Microseconds();
+  const auto present_start_us = profile_enabled ? clock::Microseconds() : 0;
   if (!g_initialized) return PresentationFailure("renderer not initialized");
   if (!pixels) return PresentationFailure("pixels missing");
   if (!ValidDimensions(width, height, pitch)) return PresentationFailure("invalid dimensions");
 #if defined(E2E5_HOST_SDL_WINDOW)
   if(GlobalsV::CurrentScreenId==16)map516::Present(pixels,pitch,width,height);
 #endif
-#if defined(E2E515_PERF_DIAGNOSTICS) && E2E515_PERF_DIAGNOSTICS
-  if(perf515::SceneEnabled() && g_active_canvas && g_active_canvas->sample_frame_) {
+#if defined(SRHD_PERFORMANCE_DIAGNOSTICS) && SRHD_PERFORMANCE_DIAGNOSTICS
+  if(performance_diagnostics::SceneEnabled() && g_active_canvas && g_active_canvas->sample_frame_) {
     auto& c=*g_active_canvas;
     // This is the exact CPU input of SDL_UpdateTexture below, not GPU readback.
-    perf515::SceneImage("present-input",c.screen_id_,c.generation_,c.scene_,GR_Main::ScreenRenderBuffer,
+    performance_diagnostics::SceneImage("present-input",c.screen_id_,c.generation_,c.scene_,GR_Main::ScreenRenderBuffer,
         pixels,pitch,width,height,-1000,-1000,c.turn_,c.film_,c.order_,c.frames_);
     c.sample_frame_=false;
   }
@@ -644,7 +645,7 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
   }
 #endif
 #if defined(__SWITCH__) && defined(E2E_DIAGNOSTICS) && !E2E_DIAGNOSTICS
-  const auto hash_tick = e2e_clock::Milliseconds();
+  const auto hash_tick = clock::Milliseconds();
   if (!g_presentation_count || last_screen != GlobalsV::CurrentScreenId ||
       static_cast<std::uint32_t>(hash_tick - g_last_hash_tick) >= 5000u) {
     g_last_presentation_hash = HashRgb565(pixels, pitch, width, height);
@@ -703,7 +704,8 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
     }
   }
 #endif
-  presentation_profile.Measure(40, e2e_clock::Microseconds() - present_start_us);
+  if constexpr (profile_enabled)
+    presentation_profile.Measure(40, clock::Microseconds() - present_start_us);
   g_presentation_diagnostics = {};
   if(auto* native=CurrentRgb565Presenter()) {
     g_presentation_diagnostics=native->Present(pixels,pitch,width,height);
@@ -727,11 +729,12 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
     g_texture_height = height;
   }
   g_presentation_diagnostics.texture_ready = g_sdl_texture != nullptr;
-  const auto upload_start_us = e2e_clock::Microseconds();
+  const auto upload_start_us = profile_enabled ? clock::Microseconds() : 0;
   if (SDL_UpdateTexture(g_sdl_texture, nullptr, pixels, pitch) != 0)
     return PresentationFailure("SDL_UpdateTexture");
-  presentation_profile.Measure(41, e2e_clock::Microseconds() - upload_start_us);
-  const auto copy_start_us = e2e_clock::Microseconds();
+  if constexpr (profile_enabled)
+    presentation_profile.Measure(41, clock::Microseconds() - upload_start_us);
+  const auto copy_start_us = profile_enabled ? clock::Microseconds() : 0;
   int output_width{};
   int output_height{};
   if (SDL_GetRendererOutputSize(g_sdl_renderer, &output_width, &output_height) != 0 ||
@@ -759,34 +762,41 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
     return PresentationFailure("SDL_RenderClear");
   if (SDL_RenderCopy(g_sdl_renderer, g_sdl_texture, nullptr, &destination) != 0)
     return PresentationFailure("SDL_RenderCopy");
-  presentation_profile.Measure(42, e2e_clock::Microseconds() - copy_start_us);
+  if constexpr (profile_enabled)
+    presentation_profile.Measure(42, clock::Microseconds() - copy_start_us);
 #if defined(E2E_DEBUG_CURSOR_OVERLAY) && E2E_DEBUG_CURSOR_OVERLAY
   if (!DrawInputCursor(destination, width, height))
     return PresentationFailure("controller cursor overlay");
 #endif
-  const auto swap_start_us = e2e_clock::Microseconds();
+  const auto swap_start_us = profile_enabled ? clock::Microseconds() : 0;
   SDL_RenderPresent(g_sdl_renderer);
-  presentation_profile.Measure(43, e2e_clock::Microseconds() - swap_start_us);
+  if constexpr (profile_enabled)
+    presentation_profile.Measure(43, clock::Microseconds() - swap_start_us);
   g_presentation_diagnostics.present_succeeded = true;
-  const auto present_us = e2e_clock::Microseconds() - present_start_us;
-  g_present_us_sum += present_us;
-  g_present_us_max = std::max(g_present_us_max, present_us);
+  if constexpr (profile_enabled) {
+    const auto present_us = clock::Microseconds() - present_start_us;
+    g_present_us_sum += present_us;
+    g_present_us_max = std::max(g_present_us_max, present_us);
+  }
 #else
   g_presentation_diagnostics.present_succeeded = true;
 #endif
   }
   ++g_presentation_count;
-#if defined(E2E515_PERF_DIAGNOSTICS) && E2E515_PERF_DIAGNOSTICS
-  perf515::Frame(GlobalsV::CurrentScreenId);
+#if defined(SRHD_PERFORMANCE_DIAGNOSTICS) && SRHD_PERFORMANCE_DIAGNOSTICS
+  performance_diagnostics::Frame(GlobalsV::CurrentScreenId);
 #endif
-#if defined(__SWITCH__) && defined(E2E3_TRACE) && E2E3_TRACE
+#if defined(__SWITCH__) && defined(SRHD_STAGE_TRACE) && SRHD_STAGE_TRACE
   CaptureSceneSample(pixels, pitch, width, height);
 #endif
   e2e5_stage_profiler::PresentFrame(width, height);
-  const auto completed_us = e2e_clock::Microseconds();
-  presentation_profile.Measure(44, completed_us - present_start_us);
-  if (last_screen == GlobalsV::CurrentScreenId && previous_present_us)
-    presentation_profile.Measure(45, completed_us - previous_present_us);
+  if constexpr (profile_enabled) {
+    const auto completed_us = clock::Microseconds();
+    presentation_profile.Measure(44, completed_us - present_start_us);
+    if (last_screen == GlobalsV::CurrentScreenId && previous_present_us)
+      presentation_profile.Measure(45, completed_us - previous_present_us);
+    previous_present_us = completed_us;
+  }
   if (last_screen != GlobalsV::CurrentScreenId) {
     char detail[192]{};
     std::snprintf(detail, sizeof(detail),
@@ -796,7 +806,6 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
     e2e_stage::Log(detail);
     last_screen = GlobalsV::CurrentScreenId;
   }
-  previous_present_us = completed_us;
 #if defined(E2E5_HOST_SDL_WINDOW)
   if (g_presentation_count == 1) {
     char detail[160]{};
@@ -807,8 +816,8 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
     e2e_stage::Log(detail);
   }
 #endif
-#if defined(__SWITCH__)
-  const auto now = e2e_clock::Milliseconds();
+#if defined(__SWITCH__) && !defined(SRHD_RANGERS_DISABLE_LEGACY_PROFILING)
+  const auto now = clock::Milliseconds();
   if (!g_rate_start_tick) {
     g_rate_start_tick = now;
     g_rate_start_count = g_presentation_count;

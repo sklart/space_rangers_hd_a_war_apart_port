@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 #include "e2e510_heap_reserve.hpp"
-#include "e2e515_perf.hpp"
+#include "performance_diagnostics.hpp"
 
 namespace srhd_awa::platform::e2e_stage {
 inline constexpr const char* kRoot = "sdmc:/switch/space-rangers-hd-a-war-apart";
@@ -83,11 +83,18 @@ inline LogStats Stats() {
 }
 
 inline void Append(const char* prefix, const char* message) {
-#if defined(E2E515_PERF_DIAGNOSTICS) && E2E515_PERF_DIAGNOSTICS
+#if defined(SRHD_RANGERS_DISABLE_LEGACY_PROFILING)
+  (void)prefix;
+  (void)message;
+#else
+#if defined(SRHD_PERFORMANCE_DIAGNOSTICS) && SRHD_PERFORMANCE_DIAGNOSTICS
   // Only fixed-size memory publication here. All diagnostic filesystem work
   // belongs to the dedicated writer, including flush and rotation.
-  perf515::AsyncLog(prefix,message);
+  performance_diagnostics::AsyncLog(prefix,message);
+#if !defined(E2E5_HOST_SDL_WINDOW)
   return;
+#endif
+  // The host input driver and probe also consume the flushed control log.
 #endif
   const auto started = std::chrono::steady_clock::now();
   if (!g_log.file) {
@@ -132,6 +139,7 @@ inline void Append(const char* prefix, const char* message) {
   ++g_log_stats.calls;
   g_log_stats.write_us += std::chrono::duration_cast<std::chrono::microseconds>(
       std::chrono::steady_clock::now() - started).count();
+#endif
 }
 
 inline void Log(const char* stage) {
@@ -178,7 +186,7 @@ inline void LogWinApi(const char* message) {
 }
 
 inline void LogE2E3(const char* message) {
-#if defined(E2E3_TRACE) && E2E3_TRACE
+#if defined(SRHD_STAGE_TRACE) && SRHD_STAGE_TRACE
   std::lock_guard lock(g_stage_mutex);
   Append("[E2E3] ", message ? message : "");
 #else

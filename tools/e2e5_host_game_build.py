@@ -15,16 +15,18 @@ import os
 from pathlib import Path
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
 
+from compile_cache import compile_object, dependency_paths, object_current
 from e2e4_script_width_overrides import prepare_script_source_overlay
 from e2e5_cachegi_trace import apply as apply_cachegi_trace
 from e2e5_ui_width_overrides import apply as apply_ui_width_overrides
 from e2e_runtime_overrides import prepare_runtime_overlay
 from e2e_source_overrides import generated_source
+from prepare_rangers_sources import PORTABLE_REPLACEMENTS, original_units, prepare_game, prepare_runtime
+from source_patches import clean_revision, prepare
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,8 +38,8 @@ PATCH_NAMES = ("gr_main_portable.patch", "gr_main_zlib_portable.patch",
 PATCHED_NAMES = ("GR_Main.cpp", "EC_BlockPar.cpp", "EC_Data.cpp")
 PLATFORM_NAMES = (
     "e2e_calendar.cpp", "e2e_events.cpp", "e2e_file_match.cpp",
-    "e2e_file_search.cpp", "e2e_threads.cpp", "e2e4_game_audio_bridge.cpp",
-    "e2e4_native_vorbis.cpp", "e2e4_quicksave_transaction.cpp",
+    "e2e_file_search.cpp", "threading.cpp", "e2e4_game_audio_bridge.cpp",
+    "e2e4_native_vorbis.cpp", "quicksave_transaction.cpp",
     "e2e4_sdl_audio.cpp", "ec_file_adapter.cpp", "game_path.cpp",
     "input_platform.cpp", "okgf_bridge.cpp", "package.cpp",
     "renderer_platform.cpp", "runtime_platform.cpp", "user_root.cpp",
@@ -95,12 +97,12 @@ def patched_sources() -> dict[str, Path]:
     return {name: destination / "src" / name for name in PATCHED_NAMES}
 
 
-def build_okgf(profile: str) -> Path:
+def build_okgf(profile: str, source: Path, cmake: str, jobs: int) -> Path:
     location = BUILD / "okgf"
-    command(["cmake", "-S", str(ROOT / "upstream/okgf"), "-B", str(location),
+    command([cmake, "-S", str(source), "-B", str(location),
              "-DOKGF_MATH_BACKEND=NATIVE",
              "-DCMAKE_BUILD_TYPE=" + ("Release" if profile == "optimized" else "Debug")])
-    command(["cmake", "--build", str(location), "--parallel", "2"])
+    command([cmake, "--build", str(location), "--parallel", str(min(2, jobs))])
     library = location / "libokgf.so"
     if not library.is_file():
         raise RuntimeError("host OKGF library missing")
@@ -165,7 +167,7 @@ def source_map() -> tuple[list[tuple[Path, Path]], dict[str, str]]:
     manifest: dict[str, str] = {}
     originals = sorted((GAME / "src").glob("*.cpp")) + [GAME / "runtime/runtime.cpp"]
     for source in originals:
-        if source.name in ("program.cpp", "EC_HsFile.cpp"):
+        if source.name == "program.cpp" or source.name in PORTABLE_REPLACEMENTS:
             manifest[source.relative_to(ROOT).as_posix()] = "replaced by host entrypoint / portable EC_File adapter"
             continue
         source_input = patched.get(source.name,
@@ -211,38 +213,58 @@ def source_map() -> tuple[list[tuple[Path, Path]], dict[str, str]]:
 
 def dependencies_current(obj: Path, effective: Path, flags_stamp: Path,
                          file_stamps: dict[Path, tuple[bool, int]]) -> bool:
-    depfile = obj.with_suffix(".d")
-    if not obj.is_file() or not depfile.is_file():
-        return False
-    rendered = depfile.read_text(encoding="utf-8", errors="replace")
-    rendered = rendered.replace("\\\r\n", " ").replace("\\\n", " ")
-    colon = rendered.find(": ")
-    if colon < 0:
-        return False
-    prerequisites = [Path(name.replace("\\ ", " ")) for name in
-                     re.split(r"(?<!\\)\s+", rendered[colon + 2:].strip()) if name]
-    threshold = obj.stat().st_mtime_ns
-    if not prerequisites:
-        return False
-    for path in (effective, flags_stamp, *prerequisites):
-        if path not in file_stamps:
-            try:
-                info = path.stat()
-                file_stamps[path] = (stat.S_ISREG(info.st_mode), info.st_mtime_ns)
-            except OSError:
-                file_stamps[path] = (False, 0)
-        regular, modified = file_stamps[path]
-        if not regular or modified > threshold:
-            return False
-    return True
+    return object_current(obj, obj.with_suffix(".d"), [effective], flags_stamp, file_stamps)
+
+
+def checked_switch_sources(metadata: Path) -> tuple[Path, dict, Path]:
+    metadata = metadata.resolve()
+    if not metadata.is_relative_to(ROOT / "build"):
+        raise RuntimeError("--source-build must be under repository build")
+    source_report = json.loads(metadata.read_text(encoding="utf-8"))
+    arm = metadata.parent / "rangers"
+    report_bytes = (arm / "build-report.json").read_bytes()
+    if hashlib.sha256(report_bytes).hexdigest() != source_report["rangers_report_sha256"]:
+        raise RuntimeError("Rangers source report differs from the verified Switch build")
+    report = json.loads(report_bytes)
+    map_bytes = (arm / "effective-source-map.json").read_bytes()
+    map_hash = report.get("effective_source_map_sha256")
+    if map_hash is not None and hashlib.sha256(map_bytes).hexdigest() != map_hash:
+        raise RuntimeError("Switch source map differs from the verified Switch build")
+    arm_map = json.loads(map_bytes)
+    expected = report["effective_sources_sha256"]
+    if set(expected) != arm_map.keys():
+        raise RuntimeError("Switch source map membership changed")
+    for original, effective in arm_map.items():
+        path = (ROOT / effective).resolve()
+        if not path.is_relative_to(ROOT) or hashlib.sha256(path.read_bytes()).hexdigest() != expected[original]:
+            raise RuntimeError(f"Switch translation unit changed: {original}")
+    for relative, expected_hash in report.get("effective_overlay_headers_sha256", {}).items():
+        path = (arm / relative).resolve()
+        if not path.is_relative_to(arm) or hashlib.sha256(path.read_bytes()).hexdigest() != expected_hash:
+            raise RuntimeError(f"Switch overlay header changed: {relative}")
+    for relative, expected_hash in report.get("runtime_platform_headers_sha256", {}).items():
+        path = (ROOT / relative).resolve()
+        if not path.is_relative_to(SWITCH / "platform") or hashlib.sha256(path.read_bytes()).hexdigest() != expected_hash:
+            raise RuntimeError(f"Switch runtime platform header changed: {relative}")
+    runtime = (arm / report.get("runtime_headers", "runtime-overlay")).resolve()
+    if not runtime.is_relative_to(arm) or not (runtime / "windows.hpp").is_file():
+        raise RuntimeError("Switch runtime header overlay is missing")
+    return arm, arm_map, runtime
 
 
 def main() -> int:
     global BUILD
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--switch-effective", action="store_true",
-                        help="Compile the existing perf515 ARM64 effective game sources verbatim in an isolated host build")
+    parser.add_argument("--build-dir", type=Path, help="use a dedicated repository build subdirectory")
+    source_selection = parser.add_mutually_exclusive_group()
+    source_selection.add_argument("--switch-effective", action="store_true",
+                                  help="replay the archived ARM64 source preparation")
+    source_selection.add_argument("--source-build", type=Path,
+                                  help="compile effective sources from a current Switch source-build.json")
+    source_selection.add_argument("--product", action="store_true",
+                                  help="prepare the checked product sources locally")
+    parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--profile", choices=("functional", "debug", "optimized"),
                         default="functional")
     args = parser.parse_args()
@@ -250,53 +272,81 @@ def main() -> int:
         parser.error("--jobs must be positive")
     if args.profile != "functional":
         BUILD = SWITCH / "build/e2e5-host-game" / args.profile
-    if args.switch_effective:
+    if args.product:
+        BUILD = ROOT / "build/host" / ("release" if args.profile == "optimized" else args.profile)
+    elif args.source_build:
+        BUILD = ROOT / "build/switch/host-check" / args.profile
+    elif args.switch_effective:
         BUILD = SWITCH / "build/e2e5-host-game/switch-effective"
+    if args.build_dir:
+        BUILD = args.build_dir.resolve()
+        if (ROOT / "build").resolve() not in BUILD.parents:
+            parser.error("--build-dir must be a dedicated directory under repository build")
     BUILD.mkdir(parents=True, exist_ok=True)
     git = native_git()
     build_git = command([git, "rev-parse", "HEAD"])
     dirty = bool(command([git, "status", "--porcelain", "--untracked-files=all"]))
-    library = build_okgf(args.profile)
-    if args.switch_effective:
-        arm = SWITCH / "build/e2e-game-perf515"
-        arm_map = json.loads((arm / "effective-source-map.json").read_text())
+    use_switch_sources = args.switch_effective or args.source_build is not None
+    product_inputs = {}
+    okgf_source = ROOT / "upstream/okgf"
+    if args.product:
+        overlay_headers = BUILD / "rangers/source-overlay"
+        runtime_headers = BUILD / "rangers/runtime-preparation/source"
+        revision = clean_revision(GAME, "git")
+        product_inputs["rangers"] = prepare_game(ROOT, overlay_headers, revision, "git")
+        product_inputs["runtime"] = prepare_runtime(ROOT, runtime_headers, revision, "git")
+        prepared_okgf = BUILD / "okgf-preparation/source"
+        okgf_revision = clean_revision(okgf_source, "git")
+        product_inputs["okgf"] = prepare(okgf_source, prepared_okgf, ROOT / "patches/okgf/manifest.json",
+                                         okgf_revision, "git", normalize_mirror=True)
+        okgf_source = prepared_okgf
+        mapping = [(source, overlay_headers / source.name if source.parent == GAME / "src" else source)
+                   for source in original_units(GAME) if source.name not in PORTABLE_REPLACEMENTS]
+    elif use_switch_sources:
+        if args.source_build:
+            arm, arm_map, runtime_headers = checked_switch_sources(args.source_build)
+        else:
+            arm = SWITCH / "build/e2e-game-perf515"
+            arm_map = json.loads((arm / "effective-source-map.json").read_text(encoding="utf-8"))
+            runtime_headers = arm / "runtime-overlay"
         arm_links = [(line.strip().strip('"').replace('\\', '/'))
                      for line in (arm / 'link-objects.rsp').read_text().splitlines()]
         linked_game = {Path(line).stem for line in arm_links if '/upstream/' in line}
         mapping = [(ROOT / original, ROOT / effective) for original, effective in arm_map.items()
                    if Path(original).stem in linked_game and Path(original).stem != 'program']
-        # The ARM map lists original game units only. Platform units and the
-        # host entrypoint are explicit, with the same portable renderer/audio/save.
+        # Replay must also use the headers from the selected ARM64 graph.
+        overlay_headers = arm / "source-overlay"
+    else:
+        mapping, manifest = source_map()
+        overlay_headers = BUILD / "source-overlay"
+        runtime_headers = BUILD / "runtime-overlay"
+    instrumented_sources = args.product or use_switch_sources
+    if instrumented_sources:
+        # The host links its own entrypoint and portable adapters.
         mapping += [(SWITCH / "platform" / name, SWITCH / "platform" / name)
                     for name in (*PLATFORM_NAMES, "e2e515_perf.cpp")]
         main_source = ROOT / "tools/e2e5_host_game_main.cpp"
         mapping.append((main_source, main_source))
         manifest = {a.relative_to(ROOT).as_posix(): b.relative_to(ROOT).as_posix()
                     for a, b in mapping}
-        # ARM headers must accompany ARM effective cpp files, not independently
-        # regenerated host headers. Runtime headers have portable imports too.
-        overlay_headers = arm / "source-overlay"
-        runtime_headers = arm / "runtime-overlay"
-    else:
-        mapping, manifest = source_map()
-        overlay_headers = BUILD / "source-overlay"
-        runtime_headers = BUILD / "runtime-overlay"
+    library = build_okgf(args.profile, okgf_source, args.cmake, args.jobs)
     profile_flags = {"functional": ("-O0", "-g0"),
                      "debug": ("-O0", "-g1"),
                      "optimized": ("-O2", "-g1", "-fno-strict-aliasing")}
     flags = ["-std=gnu++20", *profile_flags[args.profile], "-DE2E_HOST_RESOLVER_TEST",
-             "-DE2E3_TRACE=1",
+             "-DSRHD_STAGE_TRACE=1",
              "-DE2E5_HOST_SDL_WINDOW", "-DSRHD_PORTABLE_RENDERER",
-             "-DE2E4_AUDIO_ON=1", "-DE2E4_QUICKSAVE_EXPERIMENT=1",
+             "-DSRHD_GAME_AUDIO=1", "-DSRHD_QUICKSAVE=1",
              "-ffunction-sections", "-fdata-sections", "-Wno-invalid-offsetof",
              *["-I" + str(path) for path in
                (SWITCH / "platform", overlay_headers, GAME / "src",
                 runtime_headers, GAME / "runtime",
-                ROOT / "upstream/okgf/include")]]
-    if args.switch_effective:
-        flags += ["-DE2E515_PERF_DIAGNOSTICS=1"]
+                okgf_source / "include")]]
+    if instrumented_sources:
+        flags += ["-DSRHD_PERFORMANCE_DIAGNOSTICS=1"]
     flags_stamp = BUILD / "compile-flags.json"
-    rendered_flags = json.dumps({"compiler": command(["g++", "--version"]).splitlines()[0],
+    compiler = command(["g++", "--version"]).splitlines()[0]
+    rendered_flags = json.dumps({"compiler": compiler,
                                  "flags": flags}, sort_keys=True) + "\n"
     if not flags_stamp.is_file() or flags_stamp.read_text(encoding="utf-8") != rendered_flags:
         flags_stamp.write_text(rendered_flags, encoding="utf-8")
@@ -311,18 +361,20 @@ def main() -> int:
         objects.append(obj)
         if not dependencies_current(obj, effective, flags_stamp, file_stamps):
             work.append((effective, obj))
+    if args.product:
+        print(f"Host objects: compiling {len(work)}, reusing {len(objects) - len(work)}",
+              file=sys.stderr, flush=True)
 
     def compile_one(entry: tuple[Path, Path]) -> None:
         source, obj = entry
-        command(["g++", *flags, "-MMD", "-MF", str(obj.with_suffix(".d")),
-                 "-c", str(source), "-o", str(obj)])
+        compile_object("g++", flags, source, obj, command)
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         futures = {pool.submit(compile_one, entry): entry for entry in work}
         for future in as_completed(futures):
             try:
                 future.result()
-            except RuntimeError as error:
+            except (OSError, RuntimeError) as error:
                 raise RuntimeError(f"compile {futures[future][0]}: {error}") from error
     binary = BUILD / "original-game-host"
     response = BUILD / "link-objects.rsp"
@@ -361,22 +413,31 @@ def main() -> int:
         "okgf_library_sha256": hashlib.sha256(library.read_bytes()).hexdigest(),
         "git_head": build_git, "git_dirty": dirty,
         "original_translation_units": len(list((GAME / "src").glob("*.cpp"))) + 1,
-        "original_units_replaced": ["program.cpp", "EC_HsFile.cpp"],
+        "original_units_replaced": ["program.cpp", *PORTABLE_REPLACEMENTS],
         "compiled_effective_original_units": sum(1 for source, _ in mapping
                                                   if source.parent in (GAME / "src", GAME / "runtime")),
-        "platform_units": len(PLATFORM_NAMES) + int(args.switch_effective),
+        "platform_units": len(PLATFORM_NAMES) + int(instrumented_sources),
         "compiled_this_run": len(work), "linked_this_run": need_link,
         "link_objects": len(objects),
         "binary": str(binary), "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
         "source_map": manifest,
-        "switch_effective": args.switch_effective,
+        "switch_effective": use_switch_sources,
+        "switch_source_build": str(args.source_build.resolve()) if args.source_build else None,
         "compiled_sources_sha256": {str(effective.relative_to(ROOT)): hashlib.sha256(effective.read_bytes()).hexdigest()
                                     for _, effective in mapping},
     }
+    if args.product:
+        notes = command(["env", "LC_ALL=C", "readelf", "-n", str(binary)])
+        build_id = re.search(r"Build ID: ([0-9a-f]+)", notes)
+        if not build_id:
+            raise RuntimeError("Host ELF is missing a GNU Build ID")
+        report.update(target="host", profile="release" if args.profile == "optimized" else args.profile,
+                      compiler=compiler, build_id=build_id.group(1),
+                      source_preparation=product_inputs)
     compiled_units = []
     for (original, effective), obj in zip(mapping, objects, strict=True):
-        deptext = obj.with_suffix('.d').read_text().replace('\\\n', ' ').replace('\\ ', ' ')
-        if str(effective) not in deptext:
+        dependencies = dependency_paths(obj.with_suffix(".d"))
+        if not dependencies or effective not in dependencies:
             raise RuntimeError('Compiler dependency does not name effective source: ' + str(obj))
         compiled_units.append({'original': original.relative_to(ROOT).as_posix(),
                                'effective': effective.relative_to(ROOT).as_posix(),

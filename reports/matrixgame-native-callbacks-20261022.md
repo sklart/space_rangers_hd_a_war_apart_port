@@ -111,5 +111,5 @@ build/matrixgame/native-callbacks/. Старые standalone suites не повт
 
 Сейвы, ресурсы, upstream/gitlink и основная NRO не менялись: совпали SHA всех
 13 защищённых файлов, включая оба аппаратных ZIP и G:/pack.zip. Для Switch
-остаётся [прежний вечерний сценарий](../docs/e2e517-evening-switch-check.md).
+остаётся [прежний вечерний сценарий](../docs/archive/integration/e2e517-evening-switch-check.md).
 Новые callbacks не входят в замороженные NRO. Push не выполнялся.

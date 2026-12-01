@@ -21,7 +21,7 @@ int main(){Routing device;p::Current().ready=true;p::Current().device=&device;
  IDirect3DSurface9* surface;assert(ut::Surface(render,0,&surface)==0);IDirect3DSurface9* again;assert(ut::Surface(render,0,&again)==0 && again==surface);os::Release(again);assert(session->DefaultResourcesLive());os::SetTarget(0,surface);session->RequireDraw();m::legacy_texture::LockedRect lock{};Reject([&]{nt::Lock(render,0,&lock,nullptr,0);});Reject([&]{os::Lock(surface,&lock,nullptr,0);});
  IDirect3DTexture9* sys{};assert(nt::Create(textures,32,16,1,0,28,2,&sys)==0);IDirect3DSurface9* system;ut::Surface(sys,0,&system);Reject([&]{os::SetTarget(0,system);});
  device.bad_read=true;auto before=nt::Find(sys)->levels[0].bytes;assert(os::Readback(surface,system)==nt::OutOfMemory);assert(nt::Find(sys)->levels[0].bytes==before);device.bad_read=false;assert(os::Readback(surface,system)==0);assert(nt::Find(sys)->levels[0].bytes==original_image->bytes);
- assert(os::Lock(system,&lock,nullptr,16)==0 && lock.Pitch==32);assert(std::memcmp(lock.pBits,original_image->bytes.data(),512)==0);Reject([&]{nt::Lock(sys,0,&lock,nullptr,0);});Reject([&]{ns::Copy(surface,system);});os::Unlock(system);
+ assert(os::Lock(system,&lock,nullptr,16)==0 && lock.Pitch==32);assert(nt::Find(sys)->HasLockedLevels());assert(std::memcmp(lock.pBits,original_image->bytes.data(),512)==0);Reject([&]{nt::Lock(sys,0,&lock,nullptr,0);});Reject([&]{ns::Copy(surface,system);});os::Unlock(system);assert(!nt::Find(sys)->HasLockedLevels());
  assert(nt::Lock(sys,0,&lock,nullptr,0)==0);Reject([&]{os::Lock(system,&lock,nullptr,0);});nt::Unlock(sys,0);
  // Surface keeps the texture/GPU image alive after legacy texture owner release.
  nt::Release(render);assert(nt::HandleCount()==1 && nt::Resident(t)==image);nt::Release(sys);assert(nt::HandleCount()==0);assert(os::Lock(system,&lock,nullptr,16)==0);os::Unlock(system);
@@ -34,6 +34,20 @@ int main(){Routing device;p::Current().ready=true;p::Current().device=&device;
  for(unsigned format:{21u,22u}){IDirect3DTexture9* value;assert(nt::Create(textures,8,8,1,1,format,0,&value)==0);IDirect3DTexture9* staged{};nt::Create(textures,8,8,1,0,format,2,&staged);nt::Find(staged)->levels[0].bytes[9]=std::byte{77};auto prior=nt::Resident(nt::Find(value));nt::Update(staged,value);assert(nt::Resident(nt::Find(value))!=prior && std::dynamic_pointer_cast<TexImage>(nt::Resident(nt::Find(value)))->bytes[9]==std::byte{77});nt::Release(staged);nt::Release(value);}
  // Managed surface writeback shares the original level lock and CPU backing.
  IDirect3DTexture9* managed{};nt::Create(textures,8,8,1,0,21,1,&managed);IDirect3DSurface9* ms;ut::Surface(managed,0,&ms);assert(!session->DefaultResourcesLive());os::Lock(ms,&lock,nullptr,0);static_cast<std::byte*>(lock.pBits)[7]=std::byte{91};device.bad_write=true;Reject([&]{os::Unlock(ms);});assert(nt::Find(managed)->levels[0].locked);device.bad_write=false;os::Unlock(ms);assert(nt::Find(managed)->levels[0].bytes[7]==std::byte{91});os::Release(ms);nt::Release(managed);
+ {
+  IDirect3DTexture9* mipmapped{};
+  nt::Create(textures,8,8,3,0,21,1,&mipmapped);
+  auto texture=nt::Find(mipmapped);
+  nt::Lock(mipmapped,1,&lock,nullptr,16);
+  nt::Lock(mipmapped,2,&lock,nullptr,16);
+  for(unsigned level:{1u,2u}){
+   assert(texture->HasLockedLevels());
+   Reject([&]{(void)nt::Resident(texture,true);});
+   nt::Unlock(mipmapped,level);
+  }
+  assert(!texture->HasLockedLevels() && nt::Resident(texture,true)==nt::Resident(texture));
+  nt::Release(mipmapped);
+ }
  for(unsigned mask=0;mask<16;++mask){m::MeshRasterState r;r.color_write=mask;r.source=m::RasterBlendFactor::DestinationAlpha;r.destination=m::RasterBlendFactor::InverseDestinationAlpha;auto mapped=m::AlphaTargetRaster(r);assert(mapped.color_write==((mask&8)?1u:0u));assert(mapped.source==m::RasterBlendFactor::DestinationColor && mapped.destination==m::RasterBlendFactor::InverseDestinationColor);}
  assert(m::AlphaTargetFactor(m::RasterBlendFactor::SourceAlphaSaturate)==m::RasterBlendFactor::One);
  session->Close();textures->Shutdown();p::Current().ready=false;p::Current().device=nullptr;assert(nt::HandleCount()==0 && ns::HandleCount()==0);

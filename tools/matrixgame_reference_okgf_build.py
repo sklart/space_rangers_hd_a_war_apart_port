@@ -1,18 +1,29 @@
 """Build original OKGF as an isolated Windows x64 static library."""
-import hashlib,json,shutil,subprocess
+import argparse,hashlib,json,shutil,subprocess
 from pathlib import Path
 from matrixgame_windows_host_env import environment,compiler,CMAKE,NINJA
+from source_patches import clean_revision,prepare
 ROOT=Path(__file__).resolve().parents[1];BASE=ROOT/'build/matrixgame/windows-reference-rebuild-20261123'
 def main():
- output=BASE/'okgf-windows';source=BASE/'okgf-source'
+ parser=argparse.ArgumentParser(description=__doc__)
+ parser.add_argument('--output',type=Path,default=BASE/'okgf-windows')
+ parser.add_argument('--product',action='store_true')
+ args=parser.parse_args();output=args.output.resolve()
+ if (ROOT/'build').resolve() not in output.parents:parser.error('--output must be under build')
+ source=output/'prepared-source' if args.product else BASE/'okgf-source'
  if output.exists() or source.exists():raise RuntimeError('OKGF build already exists')
- shutil.copytree(ROOT/'upstream/okgf',source,ignore=shutil.ignore_patterns('.git','build'));output.mkdir();env=environment(output)
- result={'status':'INCOMPLETE','commands':[]}
+ output.mkdir(parents=True);env=environment(output);result={'status':'INCOMPLETE','commands':[]}
  def run(label,cmd):
   cmd=list(map(str,cmd));p=subprocess.run(cmd,cwd=ROOT,env=env,capture_output=True,text=True,encoding='utf8',errors='replace')
   (output/(label+'.log')).write_text(p.stdout+p.stderr,encoding='utf8');result['commands'].append({'label':label,'exit':p.returncode,'command':cmd});print(label,p.returncode,flush=True)
   if p.returncode:raise RuntimeError('see '+label+'.log')
  try:
+  upstream=ROOT/'upstream/okgf'
+  if args.product:
+   git='C:/Program Files/Git/cmd/git.exe'
+   result['source_preparation']=prepare(upstream,source,ROOT/'patches/okgf/manifest.json',
+                                        clean_revision(upstream,git),git,normalize_mirror=True)
+  else:shutil.copytree(upstream,source,ignore=shutil.ignore_patterns('.git','build'))
   cmake=source/'CMakeLists.txt';text=cmake.read_text(encoding='utf8');assert text.count('add_library(okgf SHARED')==1
   cmake.write_text(text.replace('add_library(okgf SHARED','add_library(okgf STATIC',1),encoding='utf8')
   platform=source/'src/platform_win32.c';text=platform.read_text(encoding='utf8');before='IDxDiagProvider_Initialize(provider, &params)';assert text.count(before)==1

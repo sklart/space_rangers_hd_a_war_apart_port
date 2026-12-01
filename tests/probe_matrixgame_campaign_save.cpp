@@ -11,7 +11,7 @@
 #include "rangers_world_shutdown.hpp"
 #include "native_ui_target.hpp"
 #include "ec_file_adapter.hpp"
-#include "e2e4_quicksave_transaction.hpp"
+#include "quicksave_transaction.hpp"
 #include "runtime_support.hpp"
 #include "units/GI_MessageLoop.hpp"
 #include "units/GI_GraphButton.hpp"
@@ -76,8 +76,8 @@ int main(int argc,char** argv){
    const auto path=pas::concat_wide({GR_Main::GetGameUserDirectory(),u"Save\\IntegrationProbe.sav"});
    assert(aSaveLoad::SaveWriter && aSaveLoad::SaveGameToFile(path,u"isolated integration test"_w));
    aSaveLoad::SaveWriter->WaitForIdle(WindowsSdk::INFINITE);
-   assert(srhd_awa::platform::e2e4_quicksave::GameSaveCommitted());
-   assert(srhd_awa::platform::e2e4_quicksave::GameSavePathExists(path.pchar()));
+   assert(srhd_awa::platform::quicksave::GameSaveCommitted());
+   assert(srhd_awa::platform::quicksave::GameSavePathExists(path.pchar()));
    assert(aSaveLoad::LoadGameFromFile(path));
    assert(aGalaxy::Galaxy && aPlayer::GetPlayer() && aGalaxy::Galaxy->CurrentTurn==turn &&
           aPlayer::GetPlayer()->Id==id && aPlayer::GetPlayer()->Money==money &&

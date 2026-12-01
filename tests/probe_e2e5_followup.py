@@ -106,13 +106,13 @@ int main() {
 (out / 'followup.cpp').write_text(code,encoding='utf-8')
 if sys.platform == 'win32':
     b=root/'port/switch/build/e2e-game-combined-experiment'
-    flags=['-std=gnu++20','-D__SWITCH__','-march=armv8-a+crc+crypto','-mtune=cortex-a57','-mtp=soft','-fPIE','-O2','-fno-strict-aliasing','-DE2E_DIAGNOSTICS=0','-DE2E3_TRACE=1','-DE2E5_DISABLE_DISK_SAVE=1','-DE2E4_AUDIO_ON=1','-DE2E4_QUICKSAVE_EXPERIMENT=1']
+    flags=['-std=gnu++20','-D__SWITCH__','-march=armv8-a+crc+crypto','-mtune=cortex-a57','-mtp=soft','-fPIE','-O2','-fno-strict-aliasing','-DE2E_DIAGNOSTICS=0','-DSRHD_STAGE_TRACE=1','-DE2E5_DISABLE_DISK_SAVE=1','-DSRHD_GAME_AUDIO=1','-DSRHD_QUICKSAVE=1']
     for p in [Path('C:/devkitPro/libnx/include'),Path('C:/devkitPro/portlibs/switch/include'),b/'runtime-overlay',root/'port/switch/platform',b/'source-overlay',root/'upstream/cpp/src',root/'upstream/cpp/runtime',root/'upstream/okgf/include']:
         flags+=['-I'+str(p)]
     for name in ['EC_Buf.cpp','EC_Mem.cpp','fIntroduction.cpp','Globals.cpp']:
         subprocess.run(['C:/devkitPro/devkitA64/bin/aarch64-none-elf-g++.exe',*flags,'-fsyntax-only',str(out/name)],check=True)
         print(name,'ARM64 syntax PASS',flush=True)
-    for name in ['e2e_threads.cpp', 'package.cpp']:
+    for name in ['threading.cpp', 'package.cpp']:
         subprocess.run(['C:/devkitPro/devkitA64/bin/aarch64-none-elf-g++.exe',*flags,'-fsyntax-only',str(root/'port/switch/platform'/name)],check=True)
         print(name,'ARM64 syntax PASS',flush=True)
 else:

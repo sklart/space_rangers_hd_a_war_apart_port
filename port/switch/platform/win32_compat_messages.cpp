@@ -1,7 +1,7 @@
 #include "win32_compat_messages.hpp"
 #include "rangers_ui_input.hpp"
 
-#include "e2e_clock.hpp"
+#include "clock.hpp"
 #include "controller_messages.hpp"
 #include "e2e_events.hpp"
 #include "e2e_stage.hpp"
@@ -105,7 +105,7 @@ void Enqueue(std::uint32_t window, std::uint32_t message,
   item.message = message;
   item.wParam = wparam;
   item.lParam = lparam;
-  item.time = e2e_clock::Milliseconds();
+  item.time = clock::Milliseconds();
   item.pt = {x, y};
   std::uint64_t press_id{};
   if (message == kWmLeftDown) {
@@ -165,7 +165,7 @@ void Pump() {
   }
   SetInputCursor(input.x, input.y);
 #if defined(__SWITCH__)
-  const auto poll_us = e2e_clock::Microseconds();
+  const auto poll_us = clock::Microseconds();
   if (g_poll_window_start_us == 0) g_poll_window_start_us = poll_us;
   if (g_previous_poll_us && poll_us >= g_previous_poll_us)
     g_max_poll_gap_us = std::max(g_max_poll_gap_us, poll_us - g_previous_poll_us);
@@ -185,7 +185,7 @@ void Pump() {
     g_poll_window_start_us = poll_us;
     g_poll_count = g_pointer_move_count = g_max_poll_gap_us = 0;
   }
-  const auto diagnostic_tick = e2e_clock::Milliseconds();
+  const auto diagnostic_tick = clock::Milliseconds();
   const bool button_edge = std::any_of(batch.snapshots.begin(),
       batch.snapshots.begin() + batch.count, [](const auto& item) {
         return item.left_down || item.left_up || item.right_down ||
@@ -236,7 +236,7 @@ void Pump() {
         char detail[224]{};
         std::snprintf(detail, sizeof(detail),
             "input action time_us=%llu source=%s style=%u context=%u action=%s edge=%s target=legacy-adapter window=%u",
-            static_cast<unsigned long long>(e2e_clock::Microseconds()),
+            static_cast<unsigned long long>(clock::Microseconds()),
             sample.touch_message ? "touch" : "pad", static_cast<unsigned>(sample.controller_style),
             static_cast<unsigned>(sample.actions.context),
             controller_actions::Name(static_cast<controller_actions::Action>(i)), edge.second, window);
@@ -274,7 +274,7 @@ void Pump() {
     key(kVkEscape, escape && !g_emitted_escape, !escape && g_emitted_escape, escape);
     key(kVkPause, pause && !g_emitted_pause, !pause && g_emitted_pause, pause);
     g_emitted_escape = escape; g_emitted_pause = pause;
-#if !defined(__SWITCH__) || (defined(E2E4_QUICKSAVE_EXPERIMENT) && E2E4_QUICKSAVE_EXPERIMENT)
+#if !defined(__SWITCH__) || (defined(SRHD_QUICKSAVE) && SRHD_QUICKSAVE)
     key(kVkF5, sample.quicksave_down, sample.quicksave_up, sample.quicksave_held);
 #endif
     constexpr std::uint32_t flight_vks[]{0x26, 0x28, 0x25, 0x27, 0x11, 0x20, 0xdb, 0xdd, 'A'};
@@ -288,7 +288,7 @@ void Pump() {
     g_keys[kVkLeftMouse] = sample.left_held;
     g_keys[kVkRightMouse] = sample.right_held;
   }
-  const auto now = static_cast<std::uint64_t>(e2e_clock::Milliseconds());
+  const auto now = static_cast<std::uint64_t>(clock::Milliseconds());
   for (const auto& timer : g_timers) {
     if (now >= timer->due) {
       Enqueue(timer->window, kWmTimer, timer->id);
@@ -376,7 +376,7 @@ std::int32_t PeekMessage(Windows::TMsg* output, std::uint32_t window,
         "input press_id=%llu phase=dispatch message=%u hid_sequence=%llu queued_ms=%u dispatch_ms=%u x=%d y=%d",
         static_cast<unsigned long long>(press_id), output->message,
         static_cast<unsigned long long>(hid_sequence), output->time,
-        e2e_clock::Milliseconds(), static_cast<std::int16_t>(output->lParam),
+        clock::Milliseconds(), static_cast<std::int16_t>(output->lParam),
         static_cast<std::int16_t>(output->lParam >> 16));
     e2e_stage::Log(detail);
   }
@@ -430,7 +430,7 @@ std::uint32_t SetTimer(std::uint32_t window, std::uint32_t id,
   auto timer = std::make_shared<Timer>();
   timer->window = window;
   timer->interval = std::max(interval, 1u);
-  timer->due = static_cast<std::uint64_t>(e2e_clock::Milliseconds()) + timer->interval;
+  timer->due = static_cast<std::uint64_t>(clock::Milliseconds()) + timer->interval;
   timer->id = id ? id : Handles().Allocate(HandleType::Timer, timer);
   std::lock_guard lock(g_mutex);
   g_timers.push_back(timer);
@@ -450,7 +450,7 @@ std::uint32_t MsgWait(std::uint32_t count, const std::uint32_t* tokens,
     e2e_stage::LogWinApi("UNSUPPORTED operation=MsgWaitForMultipleObjects wait-all");
     return kWaitFailed;
   }
-  const auto start = e2e_clock::Milliseconds();
+  const auto start = clock::Milliseconds();
   while (true) {
     Pump();
     {
@@ -463,9 +463,9 @@ std::uint32_t MsgWait(std::uint32_t count, const std::uint32_t* tokens,
       const auto backend = *static_cast<std::uint32_t*>(object.get());
       if (e2e_events::WaitOne(backend, 0) == 0) return index;
     }
-    if (timeout != 0xffffffffu && e2e_clock::Milliseconds() - start >= timeout)
+    if (timeout != 0xffffffffu && clock::Milliseconds() - start >= timeout)
       return kWaitTimeout;
-    e2e_clock::SleepMilliseconds(1);
+    clock::SleepMilliseconds(1);
   }
 }
 

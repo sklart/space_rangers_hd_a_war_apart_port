@@ -1,0 +1,2978 @@
+--- a/EC_CacheGAI.cpp
++++ b/EC_CacheGAI.cpp
+@@ -1,3 +1,9 @@
++#include "e2e5_gai_bounds.hpp"
++#include "e2e_stage.hpp"
++#include "clock.hpp"
++#include <cstdio>
++#include <cstring>
++#include "e2e5_stage_profiler.hpp"
+ #include "layout/EC_CacheGAI.hpp"
+ #include "types/EC_Buf.hpp"
+ #include "types/Types.hpp"
+@@ -143,6 +149,9 @@
+ 
+     // Returns borrowed, reused DecodedFrameGi storage, or nil.
+     GR_gi::TgiGR* TCGaiEC::LoadFrameGi(std::int32_t FrameIndex) {
++        srhd_awa::platform::e2e5_stage_profiler::Scope e2e_decode(srhd_awa::platform::e2e5_stage_profiler::detail_window, 38);
++        const auto e2e_frame_begin_us = srhd_awa::platform::clock::Microseconds();
++
+         GR_gi::TgiGR* Result = nullptr;
+         if (FrameIndex < 0 || Header->FrameCount <= FrameIndex) {
+             return Result;
+@@ -158,6 +167,30 @@
+             }
+         } else {
+             DecodedFrameGi->LoadRawGiBytes(EC_Mem::AddPointerOffset(RawGaiData, Offset), EC_Mem::ReadDWordEC(EC_Mem::AddPointerOffset(RawGaiData, static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(&reinterpret_cast<GR_gi::PGaiFrameEntry>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(FrameIndex * static_cast<std::int32_t>(sizeof(GR_gi::TGaiFrameEntry)) + static_cast<std::int32_t>(sizeof(GR_gi::TGaiHeader)))))->DataSize)))));
++        }
++        const bool e2e_boot_ready = srhd_awa::platform::e2e_stage::BootReady();
++        static std::uint32_t e2e_menu_frame_logs = 0;
++        static std::uint32_t e2e_intro_frame_logs = 0;
++        const bool e2e_menu_frame = e2e_boot_ready &&
++            e2e_menu_frame_logs < 48 && CacheKey == u"Bm.FormMain3.2ShipA3";
++        bool e2e_intro_frame = false;
++        if (!e2e_boot_ready && e2e_intro_frame_logs < 24) {
++            const pas::AnsiString e2e_name = static_cast<pas::AnsiString>(CacheKey);
++            e2e_intro_frame = std::strstr(e2e_name.c_str(), "FormLoad2") != nullptr;
++        }
++        if (e2e_menu_frame || e2e_intro_frame) {
++            const pas::AnsiString e2e_name = static_cast<pas::AnsiString>(CacheKey);
++            char e2e_detail[256]{};
++            std::snprintf(e2e_detail, sizeof(e2e_detail),
++                "gai %sframe key=%.140s index=%d load_us=%llu bytes=%d format=%d",
++                e2e_intro_frame ? "intro " : "menu ",
++                e2e_name.c_str(), FrameIndex,
++                static_cast<unsigned long long>(srhd_awa::platform::clock::Microseconds() - e2e_frame_begin_us),
++                DecodedFrameGi->DataSize,
++                DecodedFrameGi->Header ? DecodedFrameGi->Header->Format : -1);
++            srhd_awa::platform::e2e_stage::Log(e2e_detail);
++            if (e2e_intro_frame) ++e2e_intro_frame_logs;
++            else ++e2e_menu_frame_logs;
+         }
+         if (!DecodedFrameGi->IsEmpty()) {
+             return DecodedFrameGi;
+@@ -225,20 +258,35 @@
+         if (LoadOption == u"NoConvertPF") {
+             SkipPalettedColorCacheBuild = true;
+         }
++        if (SourceBuffer == nullptr) {
++            srhd_awa::platform::e2e_stage::Log("FAIL stage=gai source-buffer-null");
++            pas::raise(pas::make_exception<pas::Exception>("GAI source buffer missing"_a));
++        }
+         TCGaiEC::ApplyAB2BackgroundFixup(SourceBuffer, CacheKey);
+-        try {
+-            RawGaiData = EC_Mem::AllocEC(SourceBuffer->DataSize);
+-            Windows::CopyMemory(RawGaiData, SourceBuffer->Data, SourceBuffer->DataSize);
+-            ResidentBytes = SourceBuffer->DataSize;
+-        } catch (...) {
+-            RawGaiData = nullptr;
+-            ResidentBytes = 0;
+-        }
++        const pas::AnsiString e2e_gai_name = static_cast<pas::AnsiString>(CacheKey);
++        char e2e_gai_detail[320]{};
++        const bool e2e_terminal_blank = CacheKey == u"Bm.Hits.05" &&
++            SourceBuffer->DataSize == 31020;
++        const char* e2e_gai_error = SourceBuffer->DataSize < 0 ? "negative size" :
++            srhd_awa::platform::e2e5_gai_bounds::Validate(
++                SourceBuffer->Data, static_cast<std::size_t>(SourceBuffer->DataSize),
++                e2e_terminal_blank);
++        if (e2e_gai_error != nullptr) {
++            std::snprintf(e2e_gai_detail, sizeof(e2e_gai_detail),
++                "FAIL stage=gai key=%s bytes=%d reason=%s",
++                e2e_gai_name.c_str(), SourceBuffer->DataSize, e2e_gai_error);
++            srhd_awa::platform::e2e_stage::Log(e2e_gai_detail);
++            pas::raise(pas::make_exception<pas::Exception>("GAI bounds invalid"_a));
++        }
++        if (e2e_terminal_blank)
++            srhd_awa::platform::e2e_stage::Log("gai terminal blank allowed key=Bm.Hits.05");
++        std::snprintf(e2e_gai_detail, sizeof(e2e_gai_detail),
++            "gai load key=%s bytes=%d", e2e_gai_name.c_str(), SourceBuffer->DataSize);
++        srhd_awa::platform::e2e_stage::Log(e2e_gai_detail);
++        RawGaiData = EC_Mem::AllocEC(SourceBuffer->DataSize);
++        Windows::CopyMemory(RawGaiData, SourceBuffer->Data, SourceBuffer->DataSize);
++        ResidentBytes = SourceBuffer->DataSize;
+         Header = static_cast<GR_gi::PGaiHeader>(RawGaiData);
+-        if (SourceBuffer->DataSize < static_cast<std::int32_t>(sizeof(GR_gi::TGaiHeader)) || RawGaiData == nullptr) {
+-            GR_Main::AppendLogLineThreadSafe("Error Load Gai"_a);
+-            Header = static_cast<GR_gi::PGaiHeader>(EC_Mem::AllocClearEC(static_cast<std::int32_t>(sizeof(GR_gi::TGaiHeader))));
+-        }
+         if (Header->SequenceTableOffset != 0) {
+             SequenceTableData = static_cast<GR_gi::PGaiSequenceTableHeader>(EC_Mem::AddPointerOffset(RawGaiData, Header->SequenceTableOffset));
+         }
+--- a/EC_CacheGI.cpp
++++ b/EC_CacheGI.cpp
+@@ -1,3 +1,7 @@
++#include "e2e_stage.hpp"
++#include <cstring>
++#include <cstdio>
++#include <cstdint>
+ #include "layout/EC_CacheGI.hpp"
+ #include "types/EC_Buf.hpp"
+ #include "types/Types.hpp"
+@@ -192,6 +196,37 @@
+         std::uint8_t PreserveAlpha{};
+         auto RenderGiBufferToGraphBuf = [&](EC_Buf::TBufEC* SourceBuffer, GR_GraphBuf::TGraphBufGR* DestGraphBuf) -> void {
+             WorkingImage = pas::construct_call<GR_gi::TgiGR>(GR_gi::TgiGR_Create);
++            if (EC_Str::FindTextOffsetW(ResourceKey, u"Bm.FormRuins."_wref.get(), 0) == 0) {
++                const pas::AnsiString e2e_key = static_cast<pas::AnsiString>(ResourceKey);
++                GR_gi::TgiHeaderGR e2e_header{};
++                if (SourceBuffer == nullptr || SourceBuffer->Data == nullptr ||
++                    SourceBuffer->DataSize < static_cast<std::int32_t>(sizeof(e2e_header))) {
++                    srhd_awa::platform::e2e_stage::Log("FAIL stage=ruins-gi missing-header");
++                    pas::raise(pas::make_exception<pas::Exception>("Ruins GI missing header"_a));
++                }
++                std::memcpy(&e2e_header, SourceBuffer->Data, sizeof(e2e_header));
++                const auto e2e_width = static_cast<std::int64_t>(e2e_header.Bounds.Right) - e2e_header.Bounds.Left;
++                const auto e2e_height = static_cast<std::int64_t>(e2e_header.Bounds.Bottom) - e2e_header.Bounds.Top;
++                const auto e2e_bytes =
++                    e2e_width > 0 && e2e_height > 0 &&
++                    e2e_width <= 16384 && e2e_height <= 16384 ?
++                    e2e_width * e2e_height * 4 : -1;
++                char e2e_detail[320]{};
++                std::snprintf(e2e_detail, sizeof(e2e_detail),
++                    "ruins gi key=%s bytes=%d bounds=%d,%d,%d,%d width64=%lld height64=%lld rgba64=%lld",
++                    e2e_key.c_str(), SourceBuffer->DataSize,
++                    e2e_header.Bounds.Left, e2e_header.Bounds.Top,
++                    e2e_header.Bounds.Right, e2e_header.Bounds.Bottom,
++                    static_cast<long long>(e2e_width), static_cast<long long>(e2e_height),
++                    static_cast<long long>(e2e_bytes));
++                srhd_awa::platform::e2e_stage::Log(e2e_detail);
++                if (e2e_width <= 0 || e2e_height <= 0 ||
++                    e2e_width > 16384 || e2e_height > 16384 ||
++                    e2e_bytes <= 0 || e2e_bytes > 256LL * 1024 * 1024) {
++                    srhd_awa::platform::e2e_stage::Log("FAIL stage=ruins-gi invalid-bounds");
++                    pas::raise(pas::make_exception<pas::Exception>("Ruins GI bounds invalid"_a));
++                }
++            }
+             WorkingImage->LoadRawGiFromBuffer(SourceBuffer);
+             DestGraphBuf->AllocateRgbaTight(WorkingImage->GetContentSize().X, WorkingImage->GetContentSize().Y);
+             WorkingImage->DecodeToGraphBuf(DestGraphBuf, false);
+@@ -505,19 +540,29 @@
+             } while (!true);
+             LogWideScreenGiRescaleStart();
+             SourceGraph = pas::construct_call<GR_GraphBuf::TGraphBufGR>(GR_GraphBuf::TGraphBufGR_Create, false);
+-            RenderGiBufferToGraphBuf(SourceBuffer, SourceGraph);
++            pas::ScopeExit e2e_source_graph_owner = [&]() noexcept {
++                pas::free(SourceGraph);
++            };
++            if (ResourceKey == u"Bm.FormGameSet2.2bg") GR_Main::AppendLogLineThreadSafe("[E2E5] GameSettings background decode_begin"_a);
++            RenderGiBufferToGraphBuf(SourceBuffer, SourceGraph);
++            if (ResourceKey == u"Bm.FormGameSet2.2bg") GR_Main::AppendLogLineThreadSafe("[E2E5] GameSettings background decode_done"_a);
+             Delta = SourceGraph->Width;
+             Remainder = SourceGraph->Height;
++            if (ResourceKey == u"Bm.FormGameSet2.2bg") GR_Main::AppendLogLineThreadSafe("[E2E5] GameSettings background scale_begin"_a);
+             SourceGraph->RescaleRGBA_HW(GR_Main::GameScreenWidth, GR_Main::GameScreenHeight, true, 1, VerticalAlign);
++            if (ResourceKey == u"Bm.FormGameSet2.2bg") GR_Main::AppendLogLineThreadSafe("[E2E5] GameSettings background scale_done"_a);
+             if (Delta != SourceGraph->Width || Remainder != SourceGraph->Height) {
+                 if (PreserveAlpha) {
+                     StoreGraphBufAsGiBuffer(SourceBuffer, SourceGraph, ClassesImports::Point(0, 0));
+                 } else {
++                    if (ResourceKey == u"Bm.FormGameSet2.2bg") GR_Main::AppendLogLineThreadSafe("[E2E5] GameSettings background repack_begin"_a);
+                     StoreGraphBufAsRawGiBuffer(SourceBuffer, SourceGraph, 1);
+-                }
+-            }
+-            SourceGraph->Clear();
+-            pas::free(SourceGraph);
++                    if (ResourceKey == u"Bm.FormGameSet2.2bg") GR_Main::AppendLogLineThreadSafe("[E2E5] GameSettings background repack_done"_a);
++                }
++            }
++            SourceGraph->Clear();
++            pas::free(SourceGraph);
++            SourceGraph = nullptr;
+             LogWideScreenGiRescaleDone();
+         }
+     }
+--- a/GI_AImage.cpp
++++ b/GI_AImage.cpp
+@@ -88,14 +88,14 @@
+         }
+     }
+ 
+-    void TAImageGI::AdvanceFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
+-        GI_MessageLoop::TObjectGI* Previous = reinterpret_cast<GI_MessageLoop::TObjectGI*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(UserData)));
++    void TAImageGI::AdvanceFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
++        GI_MessageLoop::TObjectGI* Previous = reinterpret_cast<GI_MessageLoop::TObjectGI*>(static_cast<std::uintptr_t>(UserData));
+         GI_Image::TImageGI* Next = pas::checked_cast<GI_Image::TImageGI*>(Previous->NextSibling);
+         if (Next == nullptr) {
+             Next = pas::checked_cast<GI_Image::TImageGI*>(FirstChild);
+         }
+         MessageLoop->CancelCallbackTimer(FrameTimer);
+-        FrameTimer = MessageLoop->ScheduleCallbackTimer(Next->UserValue, 0x00ffffff, pas::bind_method<&TAImageGI::AdvanceFrame>(this), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Next)));
++        FrameTimer = MessageLoop->ScheduleCallbackTimer(Next->UserValue, 0x00ffffff, pas::bind_method<&TAImageGI::AdvanceFrame>(this), reinterpret_cast<std::intptr_t>(Next));
+         Previous->SetActive(false);
+         Next->SetActive(true);
+         Next->SetOrigin(OriginPoint);
+@@ -116,7 +116,7 @@
+ 
+     void TAImageGI::OnActivate() {
+         GI_MessageLoop::TObjectGI::OnActivate();
+-        AdvanceFrame(nullptr, static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(FirstChild)));
++        AdvanceFrame(nullptr, reinterpret_cast<std::intptr_t>(FirstChild));
+     }
+ 
+     void TAImageGI_LoadFromConfigPath(TAImageGI* Self, const pas::WideString& Path) {
+@@ -157,7 +157,7 @@
+         }
+         GI_Image::TImageGI* First = pas::checked_cast<GI_Image::TImageGI*>(Self->FirstChild);
+         if (First != nullptr) {
+-            Self->FrameTimer = Self->MessageLoop->ScheduleCallbackTimer(First->UserValue, 0x00ffffff, pas::bind_method<&TAImageGI::AdvanceFrame>(Self), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(First)));
++            Self->FrameTimer = Self->MessageLoop->ScheduleCallbackTimer(First->UserValue, 0x00ffffff, pas::bind_method<&TAImageGI::AdvanceFrame>(Self), reinterpret_cast<std::intptr_t>(First));
+             First->SetSize(Self->ClientSize);
+             First->SetImageKindX(Self->ImageKindX);
+             First->SetImageKindY(Self->ImageKindY);
+--- a/GI_CountBar.cpp
++++ b/GI_CountBar.cpp
+@@ -174,7 +174,7 @@
+         }
+     }
+ 
+-    void TCountBarGI::AutoRepeat(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TCountBarGI::AutoRepeat(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         if (DecreaseButton->Down) {
+             SetPosition_2(Position - Step);
+         } else if (IncreaseButton->Down) {
+--- a/GI_Cursor.cpp
++++ b/GI_Cursor.cpp
+@@ -303,7 +303,7 @@
+     }
+ 
+     // Timer and UserData are unused; replaces AnimationTimer after advancing the sequence.
+-    void TCursorGI::AdvanceAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TCursorGI::AdvanceAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         ++FrameIndex;
+         if (FrameIndices.length() - 1 < FrameIndex) {
+             FrameIndex = 0;
+--- a/GI_Door.cpp
++++ b/GI_Door.cpp
+@@ -53,7 +53,7 @@
+         }
+     }
+ 
+-    void TDoorGI::StepFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TDoorGI::StepFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         std::int32_t Frame = Image->SequenceFrame + FrameStep;
+         if (Frame <= 0) {
+             Image->SetSequenceFrame(0);
+--- a/GI_Edit.cpp
++++ b/GI_Edit.cpp
+@@ -1,3 +1,4 @@
++#include "controller_text_entry.hpp"
+ #include "layout/GI_Edit.hpp"
+ #include "types/Direct3D9.hpp"
+ #include "types/EC_BlockPar.hpp"
+@@ -137,6 +138,9 @@
+         GI_MessageLoop::TObjectGI::ProcessLeftButtonDown(KeyState, Point);
+         if (Active == true) {
+             MessageLoop->SetFocusedControl(this);
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++            if (ContainsPoint(Point)) srhd_awa::platform::controller_text_entry::Open(this);
++#endif
+         }
+     }
+ 
+--- a/GI_GAI.cpp
++++ b/GI_GAI.cpp
+@@ -1,3 +1,4 @@
++#include "e2e5_stage_profiler.hpp"
+ #include "layout/GI_GAI.hpp"
+ #include "types/Direct3D9.hpp"
+ #include "types/EC_BlockPar.hpp"
+@@ -475,7 +476,8 @@
+                         X = Left;
+                         while (X < Right) {
+                             Frame = Image->LoadFrameGi(GetSequenceFrameSourceIndex(SequenceFrame));
+-                            Frame->DrawToGraphBuf(Buffer, X + Frame->GetBoundsRect().Left - Bounds.Left, Y + Frame->GetBoundsRect().Top - Bounds.Top, Clip, 0, 255);
++                            if (Frame != nullptr)
++                                Frame->DrawToGraphBuf(Buffer, X + Frame->GetBoundsRect().Left - Bounds.Left, Y + Frame->GetBoundsRect().Top - Bounds.Top, Clip, 0, 255);
+                             X += Width;
+                         }
+                         Y += Height;
+@@ -671,7 +673,7 @@
+         }
+     }
+ 
+-    void TgaiGI::AdvanceAutoFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TgaiGI::AdvanceAutoFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         std::int32_t Delay{};
+         std::uint8_t Wrapped = false;
+         ++SequenceFrame;
+@@ -864,6 +866,13 @@
+     }
+ 
+     void TgaiGI::Draw(WindowsSdk::TRect ClipRect) {
++        const bool e2e_intro = srhd_awa::platform::e2e5_stage_profiler::Enabled
++            && ControlName == u"Intro" && !FirstFrameOnly && SequenceFrameCount > 1;
++        srhd_awa::platform::e2e5_stage_profiler::Scope e2e_composite(
++            srhd_awa::platform::e2e5_stage_profiler::detail_window, 46, e2e_intro);
++        if (e2e_intro) {
++            srhd_awa::platform::e2e5_stage_profiler::IntroDraw(SequenceFrame);
++        }
+         Direct3D9::IDirect3DTexture9 cpp_result{};
+         Direct3D9::IDirect3DTexture9 cpp_result_2{};
+         Direct3D9::IDirect3DTexture9 cpp_result_3{};
+@@ -1035,6 +1044,7 @@
+                                 FrameCount = GetSequenceFrameSourceIndex(SequenceFrame);
+                                 for (auto cpp_range_2 = pas::for_to<std::int32_t>(0, FrameCount - 1); cpp_range_2.next(FrameIndex); ) {
+                                     Frame = Image->LoadFrameGi(GetSequenceFrameSourceIndex(FrameIndex));
++                            if (e2e_intro) srhd_awa::platform::e2e5_stage_profiler::IntroApplied();
+                                     if (Frame != nullptr) {
+                                         Frame->DrawToGraphBuf(GR_Main::ScreenRenderBuffer, X + Frame->GetBoundsRect().Left - Bounds.Left, Y + Frame->GetBoundsRect().Top - Bounds.Top, ClipRect, 0, Alpha);
+                                     }
+@@ -1066,6 +1076,7 @@
+                         if (Image != nullptr) {
+                             while (FrameIndex <= SequenceFrame) {
+                                 Frame = Image->LoadFrameGi(GetSequenceFrameSourceIndex(FrameIndex));
++                            if (e2e_intro) srhd_awa::platform::e2e5_stage_profiler::IntroApplied();
+                                 if (Frame != nullptr && Frame->GetContentSize().X > 0 && Frame->GetContentSize().Y > 0) {
+                                     Frame->DrawToGraphBuf(CachedPlaybackGraphBuf, Frame->GetBoundsRect().Left - Bounds.Left, Frame->GetBoundsRect().Top - Bounds.Top, ClassesImports::Rect(0, 0, CachedPlaybackGraphBuf->Width, CachedPlaybackGraphBuf->Height), 0, Alpha);
+                                 }
+@@ -1123,6 +1134,7 @@
+                         }
+                         while (FrameIndex <= SequenceFrame) {
+                             Frame = Image->LoadFrameGi(GetSequenceFrameSourceIndex(FrameIndex));
++                            if (e2e_intro) srhd_awa::platform::e2e5_stage_profiler::IntroApplied();
+                             if (Frame != nullptr) {
+                                 if (GlobalsV::HardwareRenderingEnabled) {
+                                     std::int32_t width = CachedPlaybackGraphBuf->Width;
+--- a/GI_GAIFile.cpp
++++ b/GI_GAIFile.cpp
+@@ -1,3 +0,4 @@
++#include "e2e5_gai_slots.hpp"
+ #include "layout/GI_GAIFile.hpp"
+ #include "types/EC_BlockPar.hpp"
+ #include "types/Types.hpp"
+@@ -29,7 +29,7 @@
+         while (!Self->IsStopRequested()) {
+             Count = 0;
+             for (auto cpp_range = pas::for_to<std::int32_t>(0, Self->Owner->Header.FrameCount - 1); cpp_range.next(Index); ) {
+-                if (EC_Mem::ReadDWordEC(EC_Mem::AddPointerOffset(Self->Owner->FrameBuffers, Index * static_cast<std::int32_t>(sizeof(void*)))) > 0) {
++                if (srhd_awa::platform::e2e5_gai_slots::At(Self->Owner->FrameBuffers, Index) != nullptr) {
+                     ++Count;
+                 }
+             }
+@@ -41,7 +41,7 @@
+             pas::critical_leave(Self->Owner->FrameLock);
+             Count = 0;
+             while (Count < Self->Owner->GetFrameCount()) {
+-                if (EC_Mem::ReadDWordEC(EC_Mem::AddPointerOffset(Self->Owner->FrameBuffers, Self->Owner->GetSequenceFrame(Index) * static_cast<std::int32_t>(sizeof(void*)))) == 0) {
++                if (srhd_awa::platform::e2e5_gai_slots::At(Self->Owner->FrameBuffers, Self->Owner->GetSequenceFrame(Index)) == nullptr) {
+                     break;
+                 }
+                 ++Index;
+@@ -66,7 +66,7 @@
+                 return;
+             }
+             pas::critical_enter(Self->Owner->FrameLock);
+-            EC_Mem::WriteIntegerEC(EC_Mem::AddPointerOffset(Self->Owner->FrameBuffers, SourceFrame * static_cast<std::int32_t>(sizeof(void*))), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Data)));
++            srhd_awa::platform::e2e5_gai_slots::At(Self->Owner->FrameBuffers, SourceFrame) = Data;
+             pas::critical_leave(Self->Owner->FrameLock);
+         }
+     }
+@@ -154,7 +154,7 @@
+         }
+         if (FrameBuffers != nullptr) {
+             for (auto cpp_range = pas::for_to<std::int32_t>(0, Header.FrameCount - 1); cpp_range.next(I); ) {
+-                Data = reinterpret_cast<void*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(EC_Mem::ReadDWordEC(EC_Mem::AddPointerOffset(FrameBuffers, I * static_cast<std::int32_t>(sizeof(void*)))))));
++                Data = srhd_awa::platform::e2e5_gai_slots::At(FrameBuffers, I);
+                 if (Data != nullptr) {
+                     EC_Mem::FreeEC(Data);
+                 }
+@@ -166,7 +166,7 @@
+ 
+     void* TGAIFileGI::GetFrameData(std::int32_t FrameIndex) {
+         pas::critical_enter(FrameLock);
+-        void* Data = reinterpret_cast<void*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(EC_Mem::ReadDWordEC(EC_Mem::AddPointerOffset(FrameBuffers, FrameIndex * static_cast<std::int32_t>(sizeof(void*)))))));
++        void* Data = srhd_awa::platform::e2e5_gai_slots::At(FrameBuffers, FrameIndex);
+         pas::critical_leave(FrameLock);
+         if (Data != nullptr) {
+             return Data;
+@@ -175,7 +175,7 @@
+             LoaderThread->RequestStop();
+             LoaderThread->WaitForIdle(WindowsSdk::INFINITE);
+         }
+-        Data = reinterpret_cast<void*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(EC_Mem::ReadDWordEC(EC_Mem::AddPointerOffset(FrameBuffers, FrameIndex * static_cast<std::int32_t>(sizeof(void*)))))));
++        Data = srhd_awa::platform::e2e5_gai_slots::At(FrameBuffers, FrameIndex);
+         if (Data != nullptr) {
+             return Data;
+         }
+@@ -183,7 +183,7 @@
+         ImageFile->SetPointer(EC_Mem::ReadDWordEC(EC_Mem::AddPointerOffset(FrameDirectory, FrameIndex * static_cast<std::int32_t>(sizeof(GR_gi::TGaiFrameEntry)))), WindowsImports::FILE_BEGIN);
+         ImageFile->ReadBuffer(Data, GI_GAIFile::ReadGaiFrameSize(FrameDirectory, FrameIndex));
+         GR_gi::PrepareRawGiColorCache(Data);
+-        EC_Mem::WriteIntegerEC(EC_Mem::AddPointerOffset(FrameBuffers, FrameIndex * static_cast<std::int32_t>(sizeof(void*))), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Data)));
++        srhd_awa::platform::e2e5_gai_slots::At(FrameBuffers, FrameIndex) = Data;
+         LoaderThread->Start();
+         return Data;
+     }
+@@ -199,7 +199,7 @@
+         }
+         if (SequenceFrameCount > PreloadCount) {
+             for (auto cpp_range = pas::for_to<std::int32_t>(0, Header.FrameCount - 1); cpp_range.next(I); ) {
+-                Data = reinterpret_cast<void*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(EC_Mem::ReadDWordEC(EC_Mem::AddPointerOffset(FrameBuffers, I * static_cast<std::int32_t>(sizeof(void*)))))));
++                Data = srhd_awa::platform::e2e5_gai_slots::At(FrameBuffers, I);
+                 if (Data != nullptr) {
+                     Index = CurrentFrame;
+                     J = 0;
+@@ -215,7 +215,7 @@
+                     }
+                     if (J >= PreloadCount) {
+                         EC_Mem::FreeEC(Data);
+-                        EC_Mem::WriteIntegerEC(EC_Mem::AddPointerOffset(FrameBuffers, I * static_cast<std::int32_t>(sizeof(void*))), 0);
++                        srhd_awa::platform::e2e5_gai_slots::At(FrameBuffers, I) = nullptr;
+                     }
+                 }
+             }
+@@ -395,7 +395,7 @@
+         }
+     }
+ 
+-    void TGAIFileGI::AdvanceFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TGAIFileGI::AdvanceFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         pas::critical_enter(FrameLock);
+         ++CurrentFrame;
+         if (CurrentFrame >= SequenceFrameCount) {
+--- a/GI_GI.cpp
++++ b/GI_GI.cpp
+@@ -1,3 +0,6 @@
++#include "e2e_stage.hpp"
++#include <chrono>
++#include <cstdio>
+ #include "layout/GI_GI.hpp"
+ #include "types/Direct3D9.hpp"
+ #include "types/EC_BlockPar.hpp"
+@@ -444,7 +446,32 @@
+                 while (Y < Bottom) {
+                     X = Left;
+                     while (X < Right) {
++                        const auto e2e_gi_draw_begin = std::chrono::steady_clock::now();
+                         Image->Image->DrawToGraphBuf(GR_Main::ScreenRenderBuffer, X, Y, ClipRect, 0, Alpha);
++                        const auto e2e_gi_draw_us = std::chrono::duration_cast<std::chrono::microseconds>(
++                            std::chrono::steady_clock::now() - e2e_gi_draw_begin).count();
++#if defined(E2E5_HOST_SDL_WINDOW)
++                        constexpr auto e2e_gi_slow_us = 5000;
++#else
++                        constexpr auto e2e_gi_slow_us = 30000;
++#endif
++                        static std::int32_t e2e_gi_log_screen = -1;
++                        static std::uint32_t e2e_gi_log_count = 0;
++                        if (e2e_gi_log_screen != GlobalsV::CurrentScreenId) {
++                            e2e_gi_log_screen = GlobalsV::CurrentScreenId;
++                            e2e_gi_log_count = 0;
++                        }
++                        if (e2e_gi_draw_us >= e2e_gi_slow_us && e2e_gi_log_count < 8) {
++                            const pas::AnsiString e2e_gi_key = static_cast<pas::AnsiString>(Image->CacheKey);
++                            char e2e_gi_detail[220]{};
++                            std::snprintf(e2e_gi_detail, sizeof(e2e_gi_detail),
++                                "gi draw screen=%d key=%.80s format=%d us=%lld clip=%d,%d,%d,%d",
++                                GlobalsV::CurrentScreenId, e2e_gi_key.c_str(), Image->Image->Header->Format,
++                                static_cast<long long>(e2e_gi_draw_us), ClipRect.Left, ClipRect.Top,
++                                ClipRect.Right, ClipRect.Bottom);
++                            srhd_awa::platform::e2e_stage::Log(e2e_gi_detail);
++                            ++e2e_gi_log_count;
++                        }
+                         X += Width;
+                     }
+                     Y += Height;
+--- a/GI_GraphBuf.cpp
++++ b/GI_GraphBuf.cpp
+@@ -1,3 +0,4 @@
++#include "renderer_platform.hpp"
+ #include "layout/GI_GraphBuf.hpp"
+ #include "types/Direct3D9.hpp"
+ #include "types/EC_BlockPar.hpp"
+@@ -460,6 +460,7 @@
+     }
+ 
+     void TGraphBufGI::Draw(WindowsSdk::TRect ClipRect) {
++        srhd_awa::platform::renderer_platform::SceneCache("draw",MessageLoop,this,GraphBuf,SourceHasPerPixelAlpha,UsesExternalGraphBuf);
+         Direct3D9::IDirect3DTexture9 cpp_result{};
+         std::int32_t Left{};
+         std::int32_t Right{};
+@@ -566,6 +567,7 @@
+ 
+     // Buffer is borrowed; alpha flags are unchanged.
+     void TGraphBufGI::BindExternalGraphBuf(GR_GraphBuf::TGraphBufGR* Buffer) {
++        srhd_awa::platform::renderer_platform::SceneCache("bind",MessageLoop,this,Buffer,SourceHasPerPixelAlpha,true);
+         if (GraphBuf != nullptr && static_cast<std::uint8_t>(UsesExternalGraphBuf ^ 1)) {
+             pas::free(GraphBuf);
+             GraphBuf = nullptr;
+--- a/GI_GraphButton.cpp
++++ b/GI_GraphButton.cpp
+@@ -1,3 +0,6 @@
++#include "e2e_stage.hpp"
++#include "win32_compat_messages.hpp"
++#include <cstdio>
+ #include "layout/GI_GraphButton.hpp"
+ #include "types/EC_BlockPar.hpp"
+ #include "types/GR_GraphBuf.hpp"
+@@ -600,6 +602,22 @@
+ 
+     void TGraphButtonGI::ProcessLeftButtonDown(std::uint32_t KeyState, WindowsSdk::TPoint Point) {
+         GI_MessageLoop::TObjectGI::ProcessLeftButtonDown(KeyState, Point);
++#if defined(SRHD_STAGE_TRACE) && SRHD_STAGE_TRACE
++        if (pas::view(ControlName) == u"New"sv || pas::view(ControlName) == u"Ok"sv) {
++            char detail[224]{};
++            std::snprintf(detail, sizeof(detail),
++                "button=%s press_id=%llu event=down x=%d y=%d hit=%u hovered=%u focused=%u occluded=%u disabled=%u down=%u kind=%u callback=%u",
++                pas::view(ControlName) == u"New"sv ? "New" : "Ok",
++                static_cast<unsigned long long>(srhd_awa::platform::win32_compat::CurrentPressId()),
++                Point.X, Point.Y, static_cast<unsigned>(HitTest(Point)),
++                static_cast<unsigned>(MessageLoop->HoveredControl == this),
++                static_cast<unsigned>(MessageLoop->FocusedControl == this),
++                static_cast<unsigned>(IsOccludedAtPoint(Point)),
++                static_cast<unsigned>(Disabled), static_cast<unsigned>(Down),
++                static_cast<unsigned>(Kind), static_cast<unsigned>(pas::assigned(UpCallback)));
++            srhd_awa::platform::e2e_stage::LogE2E3(detail);
++        }
++#endif
+         if (IsOccludedAtPoint(Point)) {
+             return;
+         }
+@@ -647,6 +665,22 @@
+     void TGraphButtonGI::ProcessLeftButtonUp(std::uint32_t KeyState, WindowsSdk::TPoint Point) {
+         std::uint8_t WasDown{};
+         GI_MessageLoop::TObjectGI::ProcessLeftButtonUp(KeyState, Point);
++#if defined(SRHD_STAGE_TRACE) && SRHD_STAGE_TRACE
++        if (pas::view(ControlName) == u"New"sv || pas::view(ControlName) == u"Ok"sv) {
++            char detail[224]{};
++            std::snprintf(detail, sizeof(detail),
++                "button=%s press_id=%llu event=up x=%d y=%d hit=%u hovered=%u focused=%u occluded=%u disabled=%u down=%u kind=%u callback=%u",
++                pas::view(ControlName) == u"New"sv ? "New" : "Ok",
++                static_cast<unsigned long long>(srhd_awa::platform::win32_compat::CurrentPressId()),
++                Point.X, Point.Y, static_cast<unsigned>(HitTest(Point)),
++                static_cast<unsigned>(MessageLoop->HoveredControl == this),
++                static_cast<unsigned>(MessageLoop->FocusedControl == this),
++                static_cast<unsigned>(IsOccludedAtPoint(Point)),
++                static_cast<unsigned>(Disabled), static_cast<unsigned>(Down),
++                static_cast<unsigned>(Kind), static_cast<unsigned>(pas::assigned(UpCallback)));
++            srhd_awa::platform::e2e_stage::LogE2E3(detail);
++        }
++#endif
+         if (IsOccludedAtPoint(Point)) {
+             return;
+         }
+@@ -662,7 +696,7 @@
+         if (Kind == gbkNormal || Kind == gbkDisable) {
+             WasDown = Down;
+             Down = false;
+-            if (pas::assigned(UpCallback) && MessageLoop->ConsumeTimerTickChange()) {
++            if (pas::assigned(UpCallback) && (MessageLoop->ConsumeTimerTickChange() || WasDown)) {
+                 if (UpOnlyDown == false || WasDown != false) {
+                     UpCallback(this);
+                 }
+--- a/GI_MessageLoop.cpp
++++ b/GI_MessageLoop.cpp
+@@ -1,3 +0,17 @@
++#if defined(E2E5_HOST_SDL_WINDOW)
++#include "e2e516_map_probe.hpp"
++#endif
++#include "types/GI_Image.hpp"
++#include "e2e5_stage_profiler.hpp"
++#include "continuous_time.hpp"
++#include "renderer_platform.hpp"
++#include "e2e_stage.hpp"
++#include <cstdio>
++#include <vector>
++#include "controller_screen_context.hpp"
++#include "win32_compat_messages.hpp"
++#include "e2e5_failure_diagnostics.hpp"
++#include "e2e3_generation_state.hpp"
+ #include "layout/GI_MessageLoop.hpp"
+ #include "types/BreakMessageGIException.hpp"
+ #include "types/Direct3D9.hpp"
+@@ -29,6 +42,16 @@
+ #include "units/WindowsSdk.hpp"
+ #include "units/aMyFunction.hpp"
+ 
++namespace {
++std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
++    for (int id = 0; id < 42; ++id) {
++        if (GlobalsV::RegisteredScreens[static_cast<GlobalsV::TGameScreenId>(id)] == screen)
++            return static_cast<std::uint16_t>(id);
++    }
++    return static_cast<std::uint16_t>(GlobalsV::screenNone);
++}
++}
++
+ namespace GI_MessageLoop {
+     // Nested helper of TObjectGI.LoadFromBlock; creates recognized controls and descends through other blocks.
+     void LoadConfiguredChildren(EC_BlockPar::TBlockParEC* Block, TObjectGI* Self);
+@@ -806,13 +829,40 @@
+         Child = FirstChild;
+         while (Child != nullptr) {
+             if (Child->Active && EC_Struct::IntersectRects(Intersection, ClipRect, Child->HitTestBounds)) {
++                const auto e2e_child_start = std::chrono::steady_clock::now();
+                 Child->Draw(Intersection);
++                const auto e2e_child_us = std::chrono::duration_cast<std::chrono::microseconds>(
++                    std::chrono::steady_clock::now() - e2e_child_start).count();
++                static std::int32_t e2e_slow_child_screen = -1;
++                static std::uint32_t e2e_slow_child_logs = 0;
++                if (e2e_slow_child_screen != GlobalsV::CurrentScreenId) {
++                    e2e_slow_child_screen = GlobalsV::CurrentScreenId;
++                    e2e_slow_child_logs = 0;
++                }
++#if defined(E2E5_HOST_SDL_WINDOW)
++                constexpr auto e2e_slow_child_threshold_us = 500;
++#else
++                constexpr auto e2e_slow_child_threshold_us = 50000;
++#endif
++                if (e2e_child_us >= e2e_slow_child_threshold_us && e2e_slow_child_logs < 8) {
++                    const pas::AnsiString e2e_child_name = static_cast<pas::AnsiString>(Child->ControlName);
++                    const pas::AnsiString e2e_child_type = pas::class_name(pas::class_type(Child));
++                    char e2e_detail[240]{};
++                    std::snprintf(e2e_detail, sizeof(e2e_detail),
++                        "ui child draw screen=%d type=%.60s name=%.60s us=%lld bounds=%d,%d,%d,%d",
++                        GlobalsV::CurrentScreenId, e2e_child_type.c_str(),
++                        e2e_child_name.c_str(), static_cast<long long>(e2e_child_us),
++                        Intersection.Left, Intersection.Top, Intersection.Right, Intersection.Bottom);
++                    srhd_awa::platform::e2e_stage::Log(e2e_detail);
++                    ++e2e_slow_child_logs;
++                }
+             }
+             Child = Child->NextSibling;
+         }
+     }
+ 
+     void TObjectGI::DrawUpdateRects(WindowsSdk::TRect ClipRect) {
++        srhd_awa::platform::e2e5_stage_profiler::ControlVisit();
+         GR_Rect::TRectGR* RectNode{};
+         std::int32_t Stage{};
+         WindowsSdk::TRect DrawRect{};
+@@ -837,6 +887,9 @@
+                     while (RectNode != nullptr) {
+                         Stage = 5;
+                         if (EC_Struct::IntersectRects(DrawRect, RectNode->Bounds, Intersection)) {
++#if defined(E2E5_HOST_SDL_WINDOW)
++                            srhd_awa::platform::map516::Draw map_draw(this,{DrawRect.Left,DrawRect.Top,DrawRect.Right,DrawRect.Bottom});
++#endif
+                             Draw(DrawRect);
+                         }
+                         RectNode = RectNode->Next;
+@@ -1234,15 +1287,31 @@
+ 
+     // Leaves queued rectangles in place.
+     void TMessageLoopGI::DrawQueuedUpdateRects() {
++        srhd_awa::platform::renderer_platform::SceneFrameBegin(this);
++        static srhd_awa::platform::e2e5_stage_profiler::Window e2e_dirty_profile{"dirty"};
++        e2e_dirty_profile.Enter(30);
+         if (RegionDrawPending && RegionDrawControl != nullptr) {
+             RegionDrawControl->PrepareRegionDraw(RegionDrawControl->HitTestBounds);
+         }
+         PendingRedraw = false;
+-        GR_Rect::TRectGR* RectNode = UpdateRects->FirstRect;
+-        while (RectNode != nullptr) {
+-            RootUiObject->Draw(RectNode->Bounds);
+-            RectNode = RectNode->Next;
+-        }
++        e2e_dirty_profile.Enter(31);
++        // Consume the queued coverage before drawing. New invalidations made by
++        // a control during Draw belong to the next frame.
++        std::vector<WindowsSdk::TRect> e2e_pending_rects;
++        for (auto* e2e_node = UpdateRects->FirstRect; e2e_node != nullptr;
++             e2e_node = e2e_node->Next)
++            e2e_pending_rects.push_back(e2e_node->Bounds);
++        UpdateRects->Clear();
++        for (const auto& e2e_rect : e2e_pending_rects) {
++            srhd_awa::platform::e2e5_stage_profiler::QueueRect(
++                e2e_rect.Left, e2e_rect.Top,
++                e2e_rect.Right, e2e_rect.Bottom);
++            srhd_awa::platform::e2e5_stage_profiler::RootDraw();
++            RootUiObject->Draw(e2e_rect);
++
++        }
++        e2e_dirty_profile.Stop();
++        srhd_awa::platform::renderer_platform::SceneFrameEnd(this);
+     }
+ 
+     // Sets PendingRedraw and traverses queued drawing through the root tree.
+@@ -1256,6 +1325,7 @@
+     // Clears RegionDrawPending.
+     void TMessageLoopGI::FinishQueuedDraw() {
+         RegionDrawPending = false;
++        srhd_awa::platform::controller_ui::Draw(this);
+     }
+ 
+     void TMessageLoopGI::CommitFrameDraw() {
+@@ -1271,6 +1341,40 @@
+     }
+ 
+     std::int32_t TMessageLoopGI::Run() {
++        srhd_awa::platform::e2e_stage::UiProgressScope e2e_progress(E2E5ScreenIdOrNone(this), 1);
++        srhd_awa::platform::e2e5_stage_profiler::SetScreen(GlobalsV::CurrentScreenId);
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++        srhd_awa::platform::win32_compat::InputContextScope e2e_input_owner(
++            srhd_awa::platform::controller_screen_context::ForLoop(this), this,
++            &srhd_awa::platform::controller_screen_context::Release);
++        srhd_awa::platform::controller_screen_context::MessageLoopStackGuard e2e_loop_stack(this);
++        const bool e2e_independent_scene =
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenMainMenu] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenNewGame] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenIntroduction] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenLoad] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenGameLoad] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenHangar] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenPlanet] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenPlanetNO] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenEquipmentShop] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenGoodsShop] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenGovernment] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenInfo] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenRuinsTalk] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenStarMap] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenJump] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenArcadeBattle];
++        const bool e2e_nested_canvas = GI_MessageLoop::MessageLoopStack &&
++            pas::list_count(GI_MessageLoop::MessageLoopStack) != 0;
++        const bool e2e_inherit_canvas = e2e_nested_canvas || (!e2e_independent_scene && (
++            ViewportRect.Left != 0 || ViewportRect.Top != 0 ||
++            ViewportRect.Right != GR_Main::GameScreenWidth ||
++            ViewportRect.Bottom != GR_Main::GameScreenHeight ||
++            (ContentPanel && ContentPanel->FindByNameRecursive(u"BGBuf"sv) != nullptr)));
++        srhd_awa::platform::renderer_platform::SceneCanvas e2e_canvas(e2e_inherit_canvas, this);
++        srhd_awa::platform::controller_ui::Scope e2e_controller_ui(this);
++#endif
+         std::int32_t Result{};
+         std::uint32_t LastCaretTick{};
+         std::uint32_t Tick{};
+@@ -1279,17 +1383,31 @@
+         std::uint32_t RecordingTime{};
+         GI_GraphBuf::TGraphBufGI* Background{};
+         std::int32_t Stage = 0;
++        srhd_awa::platform::e2e5_stage_profiler::Window e2e_profile;
++        e2e_profile.Enter(0);
++        bool e2e_first_frame_logged = false;
++        std::uint32_t e2e_frame_count = 0;
++        std::uint32_t e2e_draw_window = 0;
++        std::uint64_t e2e_draw_sum = 0;
++        std::uint32_t e2e_draw_max = 0;
++        std::uint32_t e2e_draw_count = 0;
+         try {
+             GI_MessageLoop::PushMessageLoop(this);
+             ExitCode = 0;
+             ContinuousLoop = false;
++            e2e_profile.Enter(1);
+             Stage = 1;
++            e2e_progress.Mark(1);
+             FreeSecondaryPixelBuffer();
+             FreeSavedLines();
+             FreeSavedPixels16();
++            e2e_profile.Enter(2);
+             Stage = 2;
++            e2e_progress.Mark(2);
+             SetCursorByName(u"Main"_wref.get());
++            e2e_profile.Enter(3);
+             Stage = 3;
++            e2e_progress.Mark(3);
+             WindowsSdk::GetCursorPos(Point);
+             if (GR_Main::Direct3DPresentParameters.Windowed) {
+                 WindowsSdk::ScreenToClient(GR_Main::MainWindowHandle, Point);
+@@ -1299,41 +1417,104 @@
+                 SetCursorActive(true);
+             }
+             TimerTick = MMSystem::timeGetTime();
++            e2e_profile.Enter(4);
+             Stage = 4;
++            e2e_progress.Mark(4);
++            srhd_awa::platform::e2e_stage::Log("screen Run OnOpen begin");
+             OnOpen();
++            srhd_awa::platform::e2e_stage::Log("screen Run OnOpen ready");
++            e2e_profile.Enter(5);
+             Stage = 5;
++            e2e_progress.Mark(5);
+             RootUiObject->UpdateAbsolutePosition();
++            {
++                const pas::AnsiString name = static_cast<pas::AnsiString>(RegisteredLoopName);
++                char detail[192]{};
++                std::snprintf(detail, sizeof(detail), "loop name=%.120s phase=geometry ready exit=%d requested=%u", name.c_str(), ExitCode, static_cast<unsigned>(GlobalsV::RequestedScreenId));
++                srhd_awa::platform::e2e_stage::Log(detail);
++                std::lock_guard lock(srhd_awa::platform::e2e_stage::g_stage_mutex);
++                if (srhd_awa::platform::e2e_stage::g_log.file)
++                    std::fflush(srhd_awa::platform::e2e_stage::g_log.file);
++            }
+             RootUiObject->UpdateSubtreeHitBounds();
++            {
++                const pas::AnsiString name = static_cast<pas::AnsiString>(RegisteredLoopName);
++                char detail[192]{};
++                std::snprintf(detail, sizeof(detail), "loop name=%.120s phase=bounds ready exit=%d requested=%u", name.c_str(), ExitCode, static_cast<unsigned>(GlobalsV::RequestedScreenId));
++                srhd_awa::platform::e2e_stage::Log(detail);
++                std::lock_guard lock(srhd_awa::platform::e2e_stage::g_stage_mutex);
++                if (srhd_awa::platform::e2e_stage::g_log.file)
++                    std::fflush(srhd_awa::platform::e2e_stage::g_log.file);
++            }
++            for (const auto key : {u"ImageBG"sv, u"BGCity"sv, u"ImageBG2"sv}) {
++                auto* control = ContentPanel->FindByNameRecursive(key);
++                if (auto* image = pas::class_cast_if<GI_Image::TImageGI*>(control)) {
++                    const pas::AnsiString path = static_cast<pas::AnsiString>(image->GetImagePath());
++                    const pas::AnsiString name = static_cast<pas::AnsiString>(RegisteredLoopName);
++                    char detail[320]{};
++                    std::snprintf(detail, sizeof(detail),
++                        "background state loop=%.60s path=%.140s active=%u parent_active=%u bounds=%d,%d,%d,%d hardware=%u",
++                        name.c_str(), path.c_str(), static_cast<unsigned>(image->Active),
++                        static_cast<unsigned>(image->Parent && image->Parent->Active),
++                        image->HitTestBounds.Left, image->HitTestBounds.Top,
++                        image->HitTestBounds.Right, image->HitTestBounds.Bottom,
++                        static_cast<unsigned>(GlobalsV::HardwareRenderingEnabled));
++                    srhd_awa::platform::e2e_stage::Log(detail);
++                }
++            }
+             QueueUpdateRect(ViewportRect);
+             LastCaretTick = 0u;
+             CaretBlinkOn = false;
++            e2e_profile.Enter(6);
+             Stage = 6;
++            e2e_progress.Mark(6);
+             RootUiObject->OnActivate();
++            {
++                const pas::AnsiString name = static_cast<pas::AnsiString>(RegisteredLoopName);
++                char detail[192]{};
++                std::snprintf(detail, sizeof(detail), "loop name=%.120s phase=activate ready exit=%d requested=%u", name.c_str(), ExitCode, static_cast<unsigned>(GlobalsV::RequestedScreenId));
++                srhd_awa::platform::e2e_stage::Log(detail);
++                std::lock_guard lock(srhd_awa::platform::e2e_stage::g_stage_mutex);
++                if (srhd_awa::platform::e2e_stage::g_log.file)
++                    std::fflush(srhd_awa::platform::e2e_stage::g_log.file);
++            }
+             if (ViewportRect.Right - ViewportRect.Left < GR_Main::GameScreenWidth || ViewportRect.Bottom - ViewportRect.Top < GR_Main::GameScreenHeight) {
++                e2e_profile.Enter(7);
+                 Stage = 7;
++                e2e_progress.Mark(7);
+                 if (SavedBackgroundControl == nullptr) {
+                     SavedBackgroundControl = pas::construct_call<GI_GraphBuf::TGraphBufGI>(GI_GraphBuf::TGraphBufGI_Create, BackgroundPanel, GlobalsV::HardwareRenderingEnabled);
+                 }
++                e2e_profile.Enter(8);
+                 Stage = 8;
++                e2e_progress.Mark(8);
+                 Background = pas::checked_cast<GI_GraphBuf::TGraphBufGI*>(SavedBackgroundControl);
+                 Background->SetDepth(1.0E+30);
+                 Background->SetSize(ClassesImports::Point(GR_Main::GameScreenWidth, GR_Main::GameScreenHeight));
+                 Background->AllocateBuffer(GR_Main::GameScreenWidth, GR_Main::GameScreenHeight, false);
+                 Background->CopyScreenRectToBuffer(ClassesImports::Rect(0, 0, GR_Main::GameScreenWidth, GR_Main::GameScreenHeight), ClassesImports::Rect(0, 0, GR_Main::GameScreenWidth, GR_Main::GameScreenHeight));
+             }
++            e2e_profile.Enter(9);
+             Stage = 9;
++            e2e_progress.Mark(9);
+             for (auto cpp_range = pas::for_to<std::int32_t>(0, pas::list_count(SoundGroupList) - 1); cpp_range.next(Index); ) {
+                 pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->ScheduleNextPlayback();
+             }
+             if (PlayTransitionSounds && OpenSoundName != u"") {
+                 GR_Main::SoundManager->PlaySound(OpenSoundName);
+             }
++            e2e_profile.Enter(10);
+             Stage = 10;
+-            while (GR_Main::GR_WinMessage(this->bind_ProcessWindowMessage()) != 0 && ExitCode == 0) {
++            e2e_progress.Mark(10);
++            while (ExitCode == 0 && (srhd_awa::platform::controller_screen_context::Refresh(this), GR_Main::GR_WinMessage(this->bind_ProcessWindowMessage())) != 0) {
++                e2e_profile.Enter(11);
+                 Stage = 11;
++                e2e_progress.Mark(11);
+                 Tick = MMSystem::timeGetTime();
+                 if (Tick - LastCaretTick > 200) {
++                    e2e_profile.Enter(12);
+                     Stage = 12;
++                    e2e_progress.Mark(12);
+                     LastCaretTick = Tick;
+                     if (CaretBlinkOn == true) {
+                         CaretBlinkOn = false;
+@@ -1345,12 +1526,19 @@
+                     }
+                 }
+                 if (!GlobalsV::MemorySnapshotActive) {
++                    e2e_profile.Enter(13);
+                     Stage = 13;
++                    e2e_progress.Mark(13);
++                    const auto e2e_draw_start = MMSystem::timeGetTime();
+                     if (GR_Main::OffscreenTexture != nullptr) {
++                        e2e_profile.Enter(14);
+                         Stage = 14;
++                        e2e_progress.Mark(14);
+                         GR_Main::DrawOffscreenTexture();
+                     } else {
++                        e2e_profile.Enter(15);
+                         Stage = 15;
++                        e2e_progress.Mark(15);
+                         if (PopUp::PopupController == nullptr) {
+                             DrawQueuedUpdateRects();
+                         } else {
+@@ -1364,12 +1552,50 @@
+                         GlobalsV::PostLoadScreenId = GlobalsV::FormToId(this);
+                         break;
+                     }
++                    e2e_profile.Enter(16);
+                     Stage = 16;
++                    e2e_progress.Mark(16);
+                     FinishQueuedDraw();
++                    e2e_profile.Enter(17);
+                     Stage = 17;
++                    e2e_progress.Mark(17);
+                     GR_Main::EndFramePresentation();
++                    const auto e2e_draw_ms = MMSystem::timeGetTime() - e2e_draw_start;
++                    e2e_draw_sum += e2e_draw_ms;
++                    if (e2e_draw_ms > e2e_draw_max) e2e_draw_max = e2e_draw_ms;
++                    ++e2e_draw_count;
++                    if (!e2e_draw_window) e2e_draw_window = MMSystem::timeGetTime();
++                    if (MMSystem::timeGetTime() - e2e_draw_window >= 5000u) {
++                        char e2e_draw_detail[128]{};
++                        std::snprintf(e2e_draw_detail, sizeof(e2e_draw_detail),
++                            "screen draw count=%u avg_ms=%llu max_ms=%u",
++                            e2e_draw_count,
++                            static_cast<unsigned long long>(e2e_draw_count ? e2e_draw_sum / e2e_draw_count : 0),
++                            e2e_draw_max);
++                        srhd_awa::platform::e2e_stage::Log(e2e_draw_detail);
++                        e2e_draw_window = MMSystem::timeGetTime();
++                        e2e_draw_sum = 0;
++                        e2e_draw_max = 0;
++                        e2e_draw_count = 0;
++                    }
++                    if (GlobalsV::CurrentScreenId == GlobalsV::screenMainMenu &&
++                        srhd_awa::platform::renderer_platform::LastPresentationDiagnostics().present_succeeded)
++                        srhd_awa::platform::e2e_stage::MarkBootReady();
++                    ++e2e_frame_count;
++                    if (!e2e_first_frame_logged) {
++                        srhd_awa::platform::e2e_stage::Log("screen Run first frame attempted");
++                        e2e_first_frame_logged = true;
++                    } else if (e2e_frame_count == 2 || e2e_frame_count == 10 ||
++                               e2e_frame_count == 60) {
++                        char detail[96]{};
++                        std::snprintf(detail, sizeof(detail), "screen Run frames=%u",
++                            static_cast<unsigned>(e2e_frame_count));
++                        srhd_awa::platform::e2e_stage::Log(detail);
++                    }
+                     if (GR_Main::RecordingFrames) {
++                        e2e_profile.Enter(18);
+                         Stage = 18;
++                        e2e_progress.Mark(18);
+                         RecordingTime = MMSystem::timeGetTime();
+                         GR_Main::CaptureRecordingFrame();
+                         RecordingTime = MMSystem::timeGetTime() - RecordingTime;
+@@ -1380,18 +1606,26 @@
+                             NextTimerToProcess = NextTimerToProcess->Next;
+                         }
+                     }
++                    e2e_profile.Enter(19);
+                     Stage = 19;
++                    e2e_progress.Mark(19);
+                     if (GlobalsV::MusicEnabled && static_cast<std::uint8_t>(GR_Main::MusicManager->HasSelectedMusic() ^ 1)) {
++                        e2e_profile.Enter(20);
+                         Stage = 20;
++                        e2e_progress.Mark(20);
+                         GR_Main::MusicManager->HasSelectedMusic();
+                         SelectMusic();
+                     }
++                    e2e_profile.Enter(21);
+                     Stage = 21;
++                    e2e_progress.Mark(21);
+                     ProcessCallbackTimers();
+                     if (PopUp::PopupController != nullptr) {
+                         PopUp::PopupController->AdvancePopups(TimerTick);
+                     }
++                    e2e_profile.Enter(22);
+                     Stage = 22;
++                    e2e_progress.Mark(22);
+                     for (auto cpp_range_2 = pas::for_to<std::int32_t>(0, pas::list_count(SoundGroupList) - 1); cpp_range_2.next(Index); ) {
+                         if (pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->Section == 0 || pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->Section == SoundSection) {
+                             pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->PlayIfDue();
+@@ -1399,7 +1633,9 @@
+                     }
+                 }
+             }
++            e2e_profile.Enter(23);
+             Stage = 23;
++            e2e_progress.Mark(23);
+             try {
+                 RootUiObject->OnMouseLeave();
+                 RefreshMouseAfterCode = false;
+@@ -1418,22 +1654,46 @@
+             if (GR_Main::CustomCursorEnabled) {
+                 SetCursorActive(false);
+             }
++            e2e_profile.Enter(24);
+             Stage = 24;
++            e2e_progress.Mark(24);
+             if (PlayTransitionSounds && CloseSoundName != u"") {
+                 GR_Main::SoundManager->PlaySound(CloseSoundName);
+             }
++            e2e_profile.Enter(25);
+             Stage = 25;
++            e2e_progress.Mark(25);
+             ClearTransientControl();
++            e2e_profile.Enter(26);
+             Stage = 26;
++            e2e_progress.Mark(26);
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++            e2e_input_owner.CancelHeldInput();
++#endif
+             OnClose();
++            e2e_profile.Enter(27);
+             Stage = 27;
++            e2e_progress.Mark(27);
+             FreeSavedPixels16();
+             FreeSecondaryPixelBuffer();
+             FreeSavedLines();
+             Result = ExitCode;
++            e2e_profile.Enter(28);
+             Stage = 28;
++            e2e_progress.Mark(28);
+             GI_MessageLoop::PopMessageLoop(this);
+         } catch (...) {
++            char e2e_error[192]{};
++            try { throw; }
++            catch (const std::exception& error) {
++                std::snprintf(e2e_error, sizeof(e2e_error),
++                    "screen Run exception stage=%d what=%.120s", Stage, error.what());
++            }
++            catch (...) {
++                std::snprintf(e2e_error, sizeof(e2e_error),
++                    "screen Run exception stage=%d non-standard", Stage);
++            }
++            srhd_awa::platform::e2e_stage::Log(e2e_error);
+             auto cpp_exception_2 = pas::caught_object();
+             if (pas::Exception* E_2 = pas::class_cast_if<pas::Exception*>(cpp_exception_2)) {
+                 GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({static_cast<pas::AnsiString>(pas::class_name(pas::class_type(E_2))), " ", E_2->message}));
+@@ -1446,6 +1706,40 @@
+     }
+ 
+     std::int32_t TMessageLoopGI::RunContinuous() {
++        srhd_awa::platform::e2e_stage::UiProgressScope e2e_progress(E2E5ScreenIdOrNone(this), 2);
++        srhd_awa::platform::e2e5_stage_profiler::SetScreen(GlobalsV::CurrentScreenId);
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++        srhd_awa::platform::win32_compat::InputContextScope e2e_input_owner(
++            srhd_awa::platform::controller_screen_context::ForLoop(this), this,
++            &srhd_awa::platform::controller_screen_context::Release);
++        srhd_awa::platform::controller_screen_context::MessageLoopStackGuard e2e_loop_stack(this);
++        const bool e2e_independent_scene =
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenMainMenu] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenNewGame] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenIntroduction] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenLoad] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenGameLoad] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenHangar] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenPlanet] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenPlanetNO] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenEquipmentShop] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenGoodsShop] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenGovernment] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenInfo] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenRuinsTalk] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenStarMap] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenJump] ||
++            this == GlobalsV::RegisteredScreens[GlobalsV::screenArcadeBattle];
++        const bool e2e_nested_canvas = GI_MessageLoop::MessageLoopStack &&
++            pas::list_count(GI_MessageLoop::MessageLoopStack) != 0;
++        const bool e2e_inherit_canvas = e2e_nested_canvas || (!e2e_independent_scene && (
++            ViewportRect.Left != 0 || ViewportRect.Top != 0 ||
++            ViewportRect.Right != GR_Main::GameScreenWidth ||
++            ViewportRect.Bottom != GR_Main::GameScreenHeight ||
++            (ContentPanel && ContentPanel->FindByNameRecursive(u"BGBuf"sv) != nullptr)));
++        srhd_awa::platform::renderer_platform::SceneCanvas e2e_canvas(e2e_inherit_canvas, this);
++        srhd_awa::platform::controller_ui::Scope e2e_controller_ui(this);
++#endif
+         std::int32_t Result{};
+         WindowsSdk::TPoint Point{};
+         std::uint32_t FrameTime{};
+@@ -1456,87 +1750,182 @@
+         std::uint32_t RecordingTime{};
+         std::int32_t Index{};
+         std::int32_t Stage = 0;
++        std::uint32_t e2e_continuous_frames = 0;
++        std::uint32_t e2e_debt_log_tick = 0;
++        srhd_awa::platform::ContinuousTimerDebt e2e_timer_debt;
+         try {
+             GI_MessageLoop::PushMessageLoop(this);
+             ExitCode = 0;
+             ContinuousLoop = true;
++            srhd_awa::platform::e2e_stage::Log("screen RunContinuous begin");
+             Stage = 1;
++            e2e_progress.Mark(1);
+             FreeSecondaryPixelBuffer();
+             Stage = 2;
++            e2e_progress.Mark(2);
+             FreeSavedPixels16();
+             Stage = 3;
++            e2e_progress.Mark(3);
+             FreeSavedLines();
+             Stage = 4;
++            e2e_progress.Mark(4);
+             SetCursorByName(u"Main"_wref.get());
+             WindowsSdk::GetCursorPos(Point);
+             if (GR_Main::Direct3DPresentParameters.Windowed) {
+                 WindowsSdk::ScreenToClient(GR_Main::MainWindowHandle, Point);
+             }
+             Stage = 5;
++            e2e_progress.Mark(5);
+             CursorControl->SetPosition(Point);
+             if (GR_Main::CustomCursorEnabled) {
+                 SetCursorActive(true);
+             }
+             TimerTick = MMSystem::timeGetTime();
+             Stage = 6;
++            e2e_progress.Mark(6);
++            srhd_awa::platform::e2e_stage::Log("screen RunContinuous OnOpen begin");
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++            GR_Main::FullFrameRedrawRequested = true;
++#endif
+             OnOpen();
++            srhd_awa::platform::e2e_stage::Log("screen RunContinuous OnOpen ready");
+             Stage = 7;
++            e2e_progress.Mark(7);
+             RootUiObject->UpdateAbsolutePosition();
++            {
++                const pas::AnsiString name = static_cast<pas::AnsiString>(RegisteredLoopName);
++                char detail[192]{};
++                std::snprintf(detail, sizeof(detail), "loop name=%.120s phase=geometry ready exit=%d requested=%u", name.c_str(), ExitCode, static_cast<unsigned>(GlobalsV::RequestedScreenId));
++                srhd_awa::platform::e2e_stage::Log(detail);
++                std::lock_guard lock(srhd_awa::platform::e2e_stage::g_stage_mutex);
++                if (srhd_awa::platform::e2e_stage::g_log.file)
++                    std::fflush(srhd_awa::platform::e2e_stage::g_log.file);
++            }
+             Stage = 8;
++            e2e_progress.Mark(8);
+             RootUiObject->UpdateSubtreeHitBounds();
++            {
++                const pas::AnsiString name = static_cast<pas::AnsiString>(RegisteredLoopName);
++                char detail[192]{};
++                std::snprintf(detail, sizeof(detail), "loop name=%.120s phase=bounds ready exit=%d requested=%u", name.c_str(), ExitCode, static_cast<unsigned>(GlobalsV::RequestedScreenId));
++                srhd_awa::platform::e2e_stage::Log(detail);
++                std::lock_guard lock(srhd_awa::platform::e2e_stage::g_stage_mutex);
++                if (srhd_awa::platform::e2e_stage::g_log.file)
++                    std::fflush(srhd_awa::platform::e2e_stage::g_log.file);
++            }
++            for (const auto key : {u"ImageBG"sv, u"BGCity"sv, u"ImageBG2"sv}) {
++                auto* control = ContentPanel->FindByNameRecursive(key);
++                if (auto* image = pas::class_cast_if<GI_Image::TImageGI*>(control)) {
++                    const pas::AnsiString path = static_cast<pas::AnsiString>(image->GetImagePath());
++                    const pas::AnsiString name = static_cast<pas::AnsiString>(RegisteredLoopName);
++                    char detail[320]{};
++                    std::snprintf(detail, sizeof(detail),
++                        "background state loop=%.60s path=%.140s active=%u parent_active=%u bounds=%d,%d,%d,%d hardware=%u",
++                        name.c_str(), path.c_str(), static_cast<unsigned>(image->Active),
++                        static_cast<unsigned>(image->Parent && image->Parent->Active),
++                        image->HitTestBounds.Left, image->HitTestBounds.Top,
++                        image->HitTestBounds.Right, image->HitTestBounds.Bottom,
++                        static_cast<unsigned>(GlobalsV::HardwareRenderingEnabled));
++                    srhd_awa::platform::e2e_stage::Log(detail);
++                }
++            }
+             Stage = 9;
++            e2e_progress.Mark(9);
+             QueueUpdateRect(ViewportRect);
+             Stage = 10;
++            e2e_progress.Mark(10);
+             CaretBlinkOn = false;
+             RootUiObject->OnActivate();
++            {
++                const pas::AnsiString name = static_cast<pas::AnsiString>(RegisteredLoopName);
++                char detail[192]{};
++                std::snprintf(detail, sizeof(detail), "loop name=%.120s phase=activate ready exit=%d requested=%u", name.c_str(), ExitCode, static_cast<unsigned>(GlobalsV::RequestedScreenId));
++                srhd_awa::platform::e2e_stage::Log(detail);
++                std::lock_guard lock(srhd_awa::platform::e2e_stage::g_stage_mutex);
++                if (srhd_awa::platform::e2e_stage::g_log.file)
++                    std::fflush(srhd_awa::platform::e2e_stage::g_log.file);
++            }
+             Stage = 11;
++            e2e_progress.Mark(11);
+             if (ExitCode == 0) {
+                 DrawFrame();
++                ++e2e_continuous_frames;
++                char e2e_frame[128]{};
++                std::snprintf(e2e_frame, sizeof(e2e_frame),
++                    "screen RunContinuous frames=%u presentations=%llu",
++                    e2e_continuous_frames,
++                    static_cast<unsigned long long>(
++                        srhd_awa::platform::renderer_platform::PresentationCount()));
++                srhd_awa::platform::e2e_stage::Log(e2e_frame);
+             }
+             LastFpsTick = MMSystem::timeGetTime();
+             FrameCount = 0;
+             CarryTicks = 0u;
+             Stage = 12;
++            e2e_progress.Mark(12);
+             for (auto cpp_range = pas::for_to<std::int32_t>(0, pas::list_count(SoundGroupList) - 1); cpp_range.next(Index); ) {
+                 pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->ScheduleNextPlayback();
+             }
+             if (PlayTransitionSounds && OpenSoundName != u"") {
+                 GR_Main::SoundManager->PlaySound(OpenSoundName);
+             }
+-            while (GR_Main::GR_WinMessage(this->bind_ProcessWindowMessage()) != 0 && ExitCode == 0) {
++            while (ExitCode == 0 && (srhd_awa::platform::controller_screen_context::Refresh(this), GR_Main::GR_WinMessage(this->bind_ProcessWindowMessage())) != 0) {
+                 Stage = 13;
++                e2e_progress.Mark(13);
+                 if (!GlobalsV::MemorySnapshotActive) {
+                     Stage = 14;
++                    e2e_progress.Mark(14);
++                    const auto e2e_draw_nested = srhd_awa::platform::renderer_platform::NestedLoopMillis();
+                     FrameTime = MMSystem::timeGetTime();
+                     if (PopUp::PopupController == nullptr) {
+                         Stage = 15;
++                        e2e_progress.Mark(15);
+                         DrawFrame();
+                     } else {
+                         Stage = 16;
++                        e2e_progress.Mark(16);
+                         RootUiObject->AttachOwnedChild(PopUp::PopupController);
+                         Stage = 17;
++                        e2e_progress.Mark(17);
+                         DrawFrame();
+                         Stage = 18;
++                        e2e_progress.Mark(18);
+                         RootUiObject->UnlinkOwnedChild(PopUp::PopupController);
+                     }
+                     Stage = 19;
++                    e2e_progress.Mark(19);
++                    ++e2e_continuous_frames;
++                    if (e2e_continuous_frames == 2 || e2e_continuous_frames == 10 ||
++                        e2e_continuous_frames == 60) {
++                        char e2e_frame[128]{};
++                        std::snprintf(e2e_frame, sizeof(e2e_frame),
++                            "screen RunContinuous frames=%u presentations=%llu",
++                            e2e_continuous_frames,
++                            static_cast<unsigned long long>(
++                                srhd_awa::platform::renderer_platform::PresentationCount()));
++                        srhd_awa::platform::e2e_stage::Log(e2e_frame);
++                    }
+                     SysUtilsImports::Sleep(1u);
+-                    FrameTime = MMSystem::timeGetTime() - FrameTime;
+-                    if (FrameTime > 200) {
+-                        FrameTime = 200u;
+-                    }
++                    FrameTime = srhd_awa::platform::WithoutNestedLoopTime(
++                        MMSystem::timeGetTime() - FrameTime, e2e_draw_nested,
++                        srhd_awa::platform::renderer_platform::NestedLoopMillis());
++
+                     Stage = 20;
++                    e2e_progress.Mark(20);
+                     if (GR_Main::RecordingFrames) {
+                         Stage = 21;
++                        e2e_progress.Mark(21);
+                         RecordingTime = MMSystem::timeGetTime();
+                         GR_Main::CaptureRecordingFrame();
+                         RecordingTime = MMSystem::timeGetTime() - RecordingTime;
+                         LastFpsTick += RecordingTime;
+                     }
++                    const auto e2e_processing_nested = srhd_awa::platform::renderer_platform::NestedLoopMillis();
+                     ProcessingTime = MMSystem::timeGetTime();
+                     ++FrameCount;
+                     if (MMSystem::timeGetTime() - LastFpsTick > 500) {
+                         Stage = 22;
++                        e2e_progress.Mark(22);
+                         FramesPerSecond = FrameCount * 2;
+                         LastFpsTick = MMSystem::timeGetTime();
+                         FrameCount = 0;
+@@ -1546,14 +1935,38 @@
+                             cpp_arg_2->SetText(cpp_arg);
+                         }
+                     }
+-                    for (auto cpp_range_2 = pas::for_to<std::int32_t>(0, static_cast<std::int32_t>(FrameTime + CarryTicks - 1)); cpp_range_2.next(Index); ) {
++                    const bool e2e_arcade = GlobalsV::RegisteredScreens[GlobalsV::screenArcadeBattle] == this;
++                    const auto e2e_film_ms = srhd_awa::platform::ContinuousTimerMillis(FrameTime, CarryTicks, false);
++                    if (e2e_arcade) e2e_timer_debt.Add(FrameTime, CarryTicks);
++                    std::uint32_t e2e_delivered_ms = 0;
++                    for (Index = 0; e2e_arcade ? e2e_timer_debt.TakeOne() :
++                         static_cast<std::uint32_t>(Index) < e2e_film_ms; ++Index) {
++                        ++e2e_delivered_ms;
+                         Stage = 23;
++                        e2e_progress.Mark(23);
+                         AdvanceTimerTick();
+                         if (PopUp::PopupController != nullptr) {
+                             PopUp::PopupController->AdvancePopups(TimerTick);
+                         }
++                        // Yield only between callbacks. The next outer loop
++                        // polls input and presents before consuming more debt.
++                        if (e2e_arcade && (ExitCode != 0 ||
++                            MMSystem::timeGetTime() - ProcessingTime >=
++                                srhd_awa::platform::ContinuousTimerDebt::BatchBudgetMs)) break;
++                    }
++                    if (e2e_arcade) srhd_awa::platform::performance_diagnostics::TickBatch(e2e_timer_debt.Pending(), e2e_delivered_ms);
++                    if (e2e_arcade && MMSystem::timeGetTime() - e2e_debt_log_tick >= 5000u) {
++                        e2e_debt_log_tick = MMSystem::timeGetTime();
++                        char detail[192]{};
++                        std::snprintf(detail, sizeof(detail),
++                            "arcade timer debt pending_ms=%llu delivered_ms=%u batch_ms=%u budget_ms=%u",
++                            static_cast<unsigned long long>(e2e_timer_debt.Pending()), e2e_delivered_ms,
++                            MMSystem::timeGetTime() - ProcessingTime,
++                            srhd_awa::platform::ContinuousTimerDebt::BatchBudgetMs);
++                        srhd_awa::platform::e2e_stage::Log(detail);
+                     }
+                     Stage = 24;
++                    e2e_progress.Mark(24);
+                     for (auto cpp_range_3 = pas::for_to<std::int32_t>(0, pas::list_count(SoundGroupList) - 1); cpp_range_3.next(Index); ) {
+                         if (pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->Section == 0 || pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->Section == SoundSection) {
+                             pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->PlayIfDue();
+@@ -1561,18 +1974,21 @@
+                     }
+                     if (GlobalsV::MusicEnabled && static_cast<std::uint8_t>(GR_Main::MusicManager->HasSelectedMusic() ^ 1)) {
+                         Stage = 25;
++                        e2e_progress.Mark(25);
+                         GR_Main::MusicManager->HasSelectedMusic();
+                         SelectMusic();
+                     }
+-                    ProcessingTime = MMSystem::timeGetTime() - ProcessingTime;
++                    ProcessingTime = srhd_awa::platform::WithoutNestedLoopTime(
++                        MMSystem::timeGetTime() - ProcessingTime, e2e_processing_nested,
++                        srhd_awa::platform::renderer_platform::NestedLoopMillis());
+                     CarryTicks = ProcessingTime;
+-                    if (CarryTicks > 200) {
+-                        CarryTicks = 0u;
+-                    }
++
+                     Stage = 26;
++                    e2e_progress.Mark(26);
+                 }
+             }
+             Stage = 27;
++            e2e_progress.Mark(27);
+             try {
+                 RootUiObject->OnMouseLeave();
+                 RefreshMouseAfterCode = false;
+@@ -1592,21 +2008,31 @@
+                 SetCursorActive(false);
+             }
+             Stage = 28;
++            e2e_progress.Mark(28);
+             if (PlayTransitionSounds && CloseSoundName != u"") {
+                 GR_Main::SoundManager->PlaySound(CloseSoundName);
+             }
+             Stage = 29;
++            e2e_progress.Mark(29);
+             ClearTransientControl();
+             Stage = 30;
++            e2e_progress.Mark(30);
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++            e2e_input_owner.CancelHeldInput();
++#endif
+             OnClose();
+             Stage = 31;
++            e2e_progress.Mark(31);
+             FreeSavedPixels16();
+             Stage = 32;
++            e2e_progress.Mark(32);
+             FreeSecondaryPixelBuffer();
+             Stage = 33;
++            e2e_progress.Mark(33);
+             FreeSavedLines();
+             Result = ExitCode;
+             Stage = 34;
++            e2e_progress.Mark(34);
+             GI_MessageLoop::PopMessageLoop(this);
+         } catch (...) {
+             auto cpp_exception_2 = pas::caught_object();
+@@ -1680,6 +2106,45 @@
+ 
+     // Dispatches mouse/keyboard messages, deferred UI code and layout-inspector keys. Button coordinates are unsigned words; move and wheel coordinates are signed.
+     void TMessageLoopGI::ProcessWindowMessage(std::uint32_t Message, std::uint32_t WParam, std::int32_t LParam) {
++        srhd_awa::platform::e2e_stage::UiProgressScope e2e_progress(E2E5ScreenIdOrNone(this), 3);
++        static std::int32_t input_screen = -1;
++        static unsigned input_moves = 0, input_buttons = 0;
++        static int input_generation = -1;
++        const auto generation = srhd_awa::platform::e2e3_generation_state::Stage();
++        if (input_screen != GlobalsV::CurrentScreenId || input_generation != generation) {
++            input_screen = GlobalsV::CurrentScreenId;
++            input_generation = generation;
++            input_moves = input_buttons = 0;
++        }
++        const bool input_move = Message == MessagesSdk::WM_MOUSEMOVE;
++        const bool input_button = Message == MessagesSdk::WM_LBUTTONDOWN ||
++            Message == MessagesSdk::WM_LBUTTONUP || Message == MessagesSdk::WM_KEYDOWN;
++        const bool trace_input = GlobalsV::CurrentScreenId == 3 &&
++            ((input_move && input_moves++ < 8) || (input_button && input_buttons++ < 32));
++        if (trace_input) {
++            char detail[256]{};
++            std::snprintf(detail, sizeof(detail),
++                "introduction input phase=enter message=%u press_id=%llu touch=%u raw=%d,%d snapshot=%u exit_code=%d root_active=%u cursor_active=%u ignore_warp=%u",
++                Message, static_cast<unsigned long long>(srhd_awa::platform::win32_compat::CurrentPressId()),
++                static_cast<unsigned>(srhd_awa::platform::win32_compat::CurrentMessageIsTouch()),
++                static_cast<std::int16_t>(LParam), static_cast<std::int16_t>(LParam >> 16),
++                static_cast<unsigned>(GlobalsV::MemorySnapshotActive), ExitCode,
++                static_cast<unsigned>(RootUiObject && RootUiObject->Active),
++                static_cast<unsigned>(CursorControl && CursorControl->Active),
++                static_cast<unsigned>(IgnoreWarpMouseMove));
++            srhd_awa::platform::e2e_stage::Log(detail);
++        }
++        pas::ScopeExit input_finished = [&]() noexcept {
++            if (!trace_input) return;
++            char detail[192]{};
++            std::snprintf(detail, sizeof(detail),
++                "introduction input phase=return message=%u press_id=%llu cursor=%d,%d exit_code=%d",
++                Message, static_cast<unsigned long long>(srhd_awa::platform::win32_compat::CurrentPressId()),
++                CursorControl ? CursorControl->LocalPosition.X : -1,
++                CursorControl ? CursorControl->LocalPosition.Y : -1, ExitCode);
++            srhd_awa::platform::e2e5_failure_diagnostics::Write(detail);
++        };
++
+         WindowsSdk::TPoint Point{};
+         std::int32_t MoveStep{};
+         std::uint8_t BreakAfterDoubleClick{};
+@@ -1704,7 +2169,9 @@
+             return;
+         }
+         std::int32_t Stage = 0;
++        e2e_progress.Mark(Message);
+         try {
++            if (srhd_awa::platform::controller_ui::Process(this, Message, WParam, LParam)) return;
+             if (Message == MessagesSdk::WM_MOUSEMOVE) {
+                 Point.X = static_cast<std::int16_t>(LParam);
+                 Point.Y = static_cast<std::int16_t>(pas::shr(LParam, 16));
+@@ -1716,6 +2183,7 @@
+                 }
+                 if (!GlobalsV::ScaleViewportToWindow) {
+                     Stage = 1;
++                    e2e_progress.Mark(1);
+                     NewOffset.X = GR_Main::ViewportOffset.X + (pas::shr(GR_Main::PresentationWidth, 1) - Point.X);
+                     NewOffset.Y = GR_Main::ViewportOffset.Y + (pas::shr(GR_Main::PresentationHeight, 1) - Point.Y);
+                     if (NewOffset.X > 0) {
+@@ -1737,6 +2205,7 @@
+                         Point.Y = pas::shr(GR_Main::PresentationHeight, 1);
+                     }
+                     Stage = 2;
++                    e2e_progress.Mark(2);
+                     if (GR_Main::ViewportOffset.X != NewOffset.X || GR_Main::ViewportOffset.Y != NewOffset.Y) {
+                         IgnoreWarpMouseMove = true;
+                         WindowsSdk::ClientToScreen(GR_Main::MainWindowHandle, Point);
+@@ -1746,75 +2215,93 @@
+                     GR_Main::ViewportOffset = NewOffset;
+                 }
+                 Stage = 3;
++                e2e_progress.Mark(3);
+                 ConvertMousePointToViewport();
+                 if (CursorControl->Active == true) {
+                     pas::checked_cast<GI_Cursor::TCursorGI*>(CursorControl)->SetPosition(Point);
+                 }
+                 Stage = 4;
++                e2e_progress.Mark(4);
+                 if (FocusedControl != nullptr) {
+                     FocusedControl->ProcessMouseMove(WParam, Point);
+                 }
+                 Stage = 5;
++                e2e_progress.Mark(5);
+                 if (RootUiObject->ContainsPoint(Point)) {
+                     if (!RootUiObject->MouseInside) {
+                         Stage = 6;
++                        e2e_progress.Mark(6);
+                         RootUiObject->OnMouseEnter();
+                     }
+                     RootUiObject->ProcessMouseMove(WParam, Point);
+                 } else if (RootUiObject->MouseInside == true) {
+                     Stage = 7;
++                    e2e_progress.Mark(7);
+                     RootUiObject->OnMouseLeave();
+                 }
+             } else if (Message == MessagesSdk::WM_MOUSELEAVE) {
+                 Stage = 8;
++                e2e_progress.Mark(8);
+                 WindowsSdk::GetCursorPos(Point);
+                 WindowsSdk::ScreenToClient(GR_Main::MainWindowHandle, Point);
+                 Stage = 9;
++                e2e_progress.Mark(9);
+                 ProcessWindowMessage(MessagesSdk::WM_MOUSEMOVE, 0u, static_cast<std::uint16_t>(Point.X) | pas::shl(static_cast<std::int32_t>(static_cast<std::uint16_t>(Point.Y)), 16));
+                 Stage = 10;
++                e2e_progress.Mark(10);
+                 GR_Main::LastMouseMessageTick = MMSystem::timeGetTime();
+             } else if (Message == MessagesSdk::WM_MOUSEWHEEL) {
+                 Stage = 11;
++                e2e_progress.Mark(11);
+                 Point = ClassesImports::Point(static_cast<std::int16_t>(LParam), static_cast<std::int16_t>(pas::shr(LParam, 16)));
+                 WindowsSdk::ScreenToClient(GR_Main::MainWindowHandle, Point);
+                 ConvertMousePointToViewport();
+                 ProcessMouseWheel(static_cast<std::uint16_t>(WParam), Point, static_cast<std::int16_t>(WParam >> 16));
+             } else if (Message == MessagesSdk::WM_LBUTTONDOWN) {
+                 Stage = 12;
++                e2e_progress.Mark(12);
+                 Point = ClassesImports::Point(static_cast<std::uint16_t>(LParam), static_cast<std::uint16_t>(pas::shr(LParam, 16)));
+                 ConvertMousePointToViewport();
+                 if (RootUiObject->ContainsPoint(Point)) {
+                     Stage = 13;
++                    e2e_progress.Mark(13);
+                     RootUiObject->ProcessLeftButtonDown(WParam, Point);
+                 }
+             } else if (Message == MessagesSdk::WM_LBUTTONUP) {
+                 Stage = 14;
++                e2e_progress.Mark(14);
+                 Point = ClassesImports::Point(static_cast<std::uint16_t>(LParam), static_cast<std::uint16_t>(pas::shr(LParam, 16)));
+                 ConvertMousePointToViewport();
+                 if (FocusedControl != nullptr) {
+                     Stage = 15;
++                    e2e_progress.Mark(15);
+                     FocusedControl->ProcessLeftButtonUp(WParam, Point);
+                 }
+                 if (RootUiObject->ContainsPoint(Point)) {
+                     Stage = 16;
++                    e2e_progress.Mark(16);
+                     RootUiObject->ProcessLeftButtonUp(WParam, Point);
+                 }
+             } else if (Message == MessagesSdk::WM_RBUTTONDOWN) {
+                 Stage = 17;
++                e2e_progress.Mark(17);
+                 Point = ClassesImports::Point(static_cast<std::uint16_t>(LParam), static_cast<std::uint16_t>(pas::shr(LParam, 16)));
+                 ConvertMousePointToViewport();
+                 if (RootUiObject->ContainsPoint(Point)) {
+                     Stage = 18;
++                    e2e_progress.Mark(18);
+                     RootUiObject->ProcessRightButtonDown(WParam, Point);
+                 }
+                 if (StatusLabel->Active) {
+                     Stage = 19;
++                    e2e_progress.Mark(19);
+                     if (DebugControl == nullptr || DebugControl->Parent == ContentPanel || static_cast<std::uint8_t>(DebugControl->ContainsPoint(Point) ^ 1)) {
+                         DebugControl = ContentPanel->FindDeepestChildAtPoint(Point);
+                     } else {
+                         DebugControl = DebugControl->Parent;
+                     }
+                     Stage = 20;
++                    e2e_progress.Mark(20);
+                     {
+                         const pas::WideString& cpp_arg = pas::concat_wide({DebugControl->ControlName, u" (", static_cast<pas::WideString>(pas::class_name(pas::class_type(DebugControl))), u") Pos=", pas::wide_int_to_str(DebugControl->LocalPosition.X), u",", pas::wide_int_to_str(DebugControl->LocalPosition.Y)});
+                         GI_Label::TLabelGI* cpp_arg_2 = pas::checked_cast<GI_Label::TLabelGI*>(StatusLabel);
+@@ -1823,18 +2310,22 @@
+                 }
+             } else if (Message == MessagesSdk::WM_RBUTTONUP) {
+                 Stage = 21;
++                e2e_progress.Mark(21);
+                 Point = ClassesImports::Point(static_cast<std::uint16_t>(LParam), static_cast<std::uint16_t>(pas::shr(LParam, 16)));
+                 ConvertMousePointToViewport();
+                 if (RootUiObject->ContainsPoint(Point)) {
+                     Stage = 22;
++                    e2e_progress.Mark(22);
+                     RootUiObject->ProcessRightButtonUp(WParam, Point);
+                 }
+             } else if (Message == MessagesSdk::WM_LBUTTONDBLCLK) {
+                 Stage = 23;
++                e2e_progress.Mark(23);
+                 Point = ClassesImports::Point(static_cast<std::uint16_t>(LParam), static_cast<std::uint16_t>(pas::shr(LParam, 16)));
+                 ConvertMousePointToViewport();
+                 if (RootUiObject->ContainsPoint(Point)) {
+                     Stage = 24;
++                    e2e_progress.Mark(24);
+                     BreakAfterDoubleClick = true;
+                     try {
+                         RootUiObject->ProcessLeftButtonDown(WParam, Point);
+@@ -1847,6 +2338,7 @@
+                         }
+                     }
+                     Stage = 25;
++                    e2e_progress.Mark(25);
+                     RootUiObject->ProcessLeftButtonDoubleClick(WParam, Point);
+                     if (BreakAfterDoubleClick) {
+                         GI_Main::BreakUiMessage();
+@@ -1854,10 +2346,12 @@
+                 }
+             } else if (Message == MessagesSdk::WM_RBUTTONDBLCLK) {
+                 Stage = 26;
++                e2e_progress.Mark(26);
+                 Point = ClassesImports::Point(static_cast<std::uint16_t>(LParam), static_cast<std::uint16_t>(pas::shr(LParam, 16)));
+                 ConvertMousePointToViewport();
+                 if (RootUiObject->ContainsPoint(Point)) {
+                     Stage = 27;
++                    e2e_progress.Mark(27);
+                     BreakAfterDoubleClick = true;
+                     try {
+                         RootUiObject->ProcessRightButtonDown(WParam, Point);
+@@ -1870,6 +2364,7 @@
+                         }
+                     }
+                     Stage = 28;
++                    e2e_progress.Mark(28);
+                     RootUiObject->ProcessRightButtonDoubleClick(WParam, Point);
+                     if (BreakAfterDoubleClick) {
+                         GI_Main::BreakUiMessage();
+@@ -1877,38 +2372,48 @@
+                 }
+             } else if (Message == MessagesSdk::WM_CHAR) {
+                 Stage = 29;
++                e2e_progress.Mark(29);
+                 if (WParam >= ' ' && FocusedControl != nullptr) {
+                     Stage = 30;
++                    e2e_progress.Mark(30);
+                     FocusedControl->ProcessCharacter(WParam);
+                 }
+             } else if (Message == MessagesSdk::WM_KEYDOWN || Message == MessagesSdk::WM_SYSKEYDOWN && pas::in_set<WindowsSdk::VK_MENU, WindowsSdk::VK_MENU, WindowsSdk::VK_LEFT, WindowsSdk::VK_DOWN, WindowsSdk::VK_F5, WindowsSdk::VK_F5>(WParam)) {
+                 Stage = 31;
++                e2e_progress.Mark(31);
+                 RootUiObject->BroadcastKeyDown(WParam);
+                 if (FocusedControl != nullptr) {
+                     Stage = 32;
++                    e2e_progress.Mark(32);
+                     FocusedControl->ProcessKeyDown(WParam);
+                 }
+                 Stage = 33;
++                e2e_progress.Mark(33);
+                 if (GR_Main::IsVirtualKeyDown(WindowsSdk::VK_CONTROL) && GR_Main::IsVirtualKeyDown(WindowsSdk::VK_SHIFT) && static_cast<std::uint8_t>(GR_Main::IsVirtualKeyDown(WindowsSdk::VK_MENU) ^ 1) && GR_Main::DebugKeyCallback != nullptr) {
+                     GR_Main::DebugKeyCallback(WParam);
+                 }
+                 Stage = 34;
++                e2e_progress.Mark(34);
+                 if (WParam == WindowsSdk::VK_F9) {
+                     CaptureScreenshot();
+                 }
+                 Stage = 35;
++                e2e_progress.Mark(35);
+                 if (WParam == 'M' && GR_Main::IsVirtualKeyDown(WindowsSdk::VK_CONTROL) && GR_Main::IsVirtualKeyDown(WindowsSdk::VK_SHIFT) && GR_Main::IsVirtualKeyDown(WindowsSdk::VK_MENU)) {
+                     StatusLabel->SetActive(static_cast<std::uint8_t>(StatusLabel->Active ^ 1));
+                 }
+                 Stage = 36;
++                e2e_progress.Mark(36);
+                 if (StatusLabel->Active && DebugControl != nullptr) {
+                     Stage = 37;
++                    e2e_progress.Mark(37);
+                     if ((WindowsSdk::GetAsyncKeyState(WindowsSdk::VK_CONTROL) & 0x00008000) == 0x00008000) {
+                         MoveStep = 10;
+                     } else {
+                         MoveStep = 1;
+                     }
+                     Stage = 38;
++                    e2e_progress.Mark(38);
+                     if (WParam == WindowsSdk::VK_UP) {
+                         DebugControl->SetPosition(ClassesImports::Point(DebugControl->LocalPosition.X, DebugControl->LocalPosition.Y - MoveStep));
+                     } else if (WParam == WindowsSdk::VK_DOWN) {
+@@ -1919,6 +2424,7 @@
+                         DebugControl->SetPosition(ClassesImports::Point(DebugControl->LocalPosition.X + MoveStep, DebugControl->LocalPosition.Y));
+                     }
+                     Stage = 39;
++                    e2e_progress.Mark(39);
+                     {
+                         const pas::WideString& cpp_arg_3 = pas::concat_wide({DebugControl->ControlName, u" (", static_cast<pas::WideString>(pas::class_name(pas::class_type(DebugControl))), u") Pos=", pas::wide_int_to_str(DebugControl->LocalPosition.X), u",", pas::wide_int_to_str(DebugControl->LocalPosition.Y)});
+                         GI_Label::TLabelGI* cpp_arg_4 = pas::checked_cast<GI_Label::TLabelGI*>(StatusLabel);
+@@ -1926,16 +2432,20 @@
+                     }
+                 } else if (StatusLabel->Active && DebugControl == nullptr) {
+                     Stage = 40;
++                    e2e_progress.Mark(40);
+                     pas::checked_cast<GI_Label::TLabelGI*>(StatusLabel)->SetText(u"Not object"_wref.get());
+                 }
+             } else if (Message == MessagesSdk::WM_KEYUP || Message == MessagesSdk::WM_SYSKEYUP && pas::in_set<WindowsSdk::VK_MENU, WindowsSdk::VK_MENU, WindowsSdk::VK_LEFT, WindowsSdk::VK_DOWN>(WParam)) {
+                 Stage = 41;
++                e2e_progress.Mark(41);
+                 RootUiObject->BroadcastKeyUp(WParam);
+             } else if (Message == MessagesSdk::WM_PAINT) {
+                 Stage = 42;
++                e2e_progress.Mark(42);
+                 InvalidateViewport();
+             }
+             Stage = 43;
++            e2e_progress.Mark(43);
+             for (auto cpp_range = pas::for_to<std::int32_t>(0, pas::list_count(DeferredCodeBlocks) - 1); cpp_range.next(Index); ) {
+                 ExecuteUiCode(pas::list_at<EC_BlockPar::TBlockParEC>(DeferredCodeBlocks, Index), 0u);
+             }
+@@ -2109,6 +2619,7 @@
+ 
+     // May wait for a timer or Windows message; zero RepeatMs still repeats.
+     void TMessageLoopGI::ProcessCallbackTimers() {
++        srhd_awa::platform::e2e_stage::UiProgressScope e2e_progress(E2E5ScreenIdOrNone(this), 4);
+         PCallbackTimerGI Timer{};
+         std::int32_t WaitMs{};
+         WindowsImports::THandle Handle{};
+@@ -2130,6 +2641,7 @@
+             NextTimerToProcess = NextTimerToProcess->Next;
+             Timer->DueTick = NowTick + static_cast<std::uint32_t>(Timer->RepeatMs);
+             ReinsertCallbackTimer(Timer);
++            e2e_progress.Mark(static_cast<std::uint32_t>(Timer->RepeatMs));
+             Timer->Callback(Timer, Timer->UserData);
+         }
+         NextTimerToProcess = nullptr;
+@@ -2140,7 +2652,7 @@
+     }
+ 
+     // Computes DueTick from the stored TimerTick, not a new clock sample.
+-    PCallbackTimerGI TMessageLoopGI::ScheduleCallbackTimer(std::int32_t DelayMs, std::int32_t RepeatMs, TCallbackTimerEventGI Callback, std::int32_t UserData) {
++    PCallbackTimerGI TMessageLoopGI::ScheduleCallbackTimer(std::int32_t DelayMs, std::int32_t RepeatMs, TCallbackTimerEventGI Callback, std::intptr_t UserData) {
+         PCallbackTimerGI Timer = static_cast<PCallbackTimerGI>(EC_Mem::AllocEC(static_cast<std::int32_t>(sizeof(TCallbackTimerGI))));
+         if (LastTimer != nullptr) {
+             LastTimer->Next = Timer;
+--- a/GI_PDTurretWeapon.cpp
++++ b/GI_PDTurretWeapon.cpp
+@@ -77,7 +76,7 @@
+         return Result;
+     }
+ 
+-    void TPSPDWeaponGI::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSPDWeaponGI::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         PPDWeaponParticle Particle{};
+         std::int32_t I{};
+         std::int32_t J{};
+--- a/GI_PolyLine.cpp
++++ b/GI_PolyLine.cpp
+@@ -176,7 +175,7 @@
+         }
+     }
+ 
+-    PPolyLineSegmentGI TPolyLineGI::AddParentLine(WindowsSdk::TPoint First, WindowsSdk::TPoint Last, std::uint32_t Color, std::int32_t UserData) {
++    PPolyLineSegmentGI TPolyLineGI::AddParentLine(WindowsSdk::TPoint First, WindowsSdk::TPoint Last, std::uint32_t Color, std::intptr_t UserData) {
+         PPolyLineSegmentGI Segment = AllocateSegment();
+         pas::store_unaligned<WindowsSdk::TPoint>(&Segment->First, ClassesImports::Point(First.X - LocalPosition.X, First.Y - LocalPosition.Y));
+         pas::store_unaligned<WindowsSdk::TPoint>(&Segment->Last, ClassesImports::Point(Last.X - LocalPosition.X, Last.Y - LocalPosition.Y));
+@@ -195,7 +194,7 @@
+         return AddLocalLine(First, Last, Color, 0);
+     }
+ 
+-    PPolyLineSegmentGI TPolyLineGI::AddLocalLine(WindowsSdk::TPoint First, WindowsSdk::TPoint Last, std::uint32_t Color, std::int32_t UserData) {
++    PPolyLineSegmentGI TPolyLineGI::AddLocalLine(WindowsSdk::TPoint First, WindowsSdk::TPoint Last, std::uint32_t Color, std::intptr_t UserData) {
+         PPolyLineSegmentGI Segment = AllocateSegment();
+         pas::store_unaligned<WindowsSdk::TPoint>(&Segment->First, First);
+         pas::store_unaligned<WindowsSdk::TPoint>(&Segment->Last, Last);
+@@ -247,7 +246,7 @@
+         }
+     }
+ 
+-    void TPolyLineGI::AdvanceAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPolyLineGI::AdvanceAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         AnimationPhase += 30;
+         if (AnimationPhase >= 360) {
+             AnimationPhase -= 360;
+--- a/GI_PSEyes.cpp
++++ b/GI_PSEyes.cpp
+@@ -277,7 +276,7 @@
+         }
+     }
+ 
+-    void TPSEyesGI::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSEyesGI::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         PEyesParticle Particle{};
+         PEyesParticle Current{};
+         if (FirstParticle == nullptr && RemainingTicks >= 20) {
+--- a/GI_PSWeapon01Laser.cpp
++++ b/GI_PSWeapon01Laser.cpp
+@@ -194,7 +193,7 @@
+         }
+     }
+ 
+-    void TPSWeapon01Laser::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon01Laser::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         std::int32_t I{};
+         std::int32_t Power{};
+         float Distance{};
+--- a/GI_PSWeapon02FragCannon.cpp
++++ b/GI_PSWeapon02FragCannon.cpp
+@@ -181,7 +180,7 @@
+     void TPSWeapon02FragCannon::Invalidate() {
+     }
+ 
+-    void TPSWeapon02FragCannon::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon02FragCannon::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         float Y{};
+         std::int32_t I{};
+         std::int32_t Power{};
+--- a/GI_PSWeapon03Lezka.cpp
++++ b/GI_PSWeapon03Lezka.cpp
+@@ -183,7 +182,7 @@
+     void TPSWeapon03Lezka::Invalidate() {
+     }
+ 
+-    void TPSWeapon03Lezka::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon03Lezka::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         std::int32_t Y{};
+         float Distance{};
+         float Phase{};
+--- a/GI_PSWeapon05Treton.cpp
++++ b/GI_PSWeapon05Treton.cpp
+@@ -174,7 +173,7 @@
+         }
+     }
+ 
+-    void TPSWeapon05Treton::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon05Treton::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         std::int32_t Y{};
+         std::int32_t I{};
+         float Distance{};
+--- a/GI_PSWeapon06Phaser.cpp
++++ b/GI_PSWeapon06Phaser.cpp
+@@ -189,7 +188,7 @@
+         }
+     }
+ 
+-    void TPSWeapon06Phaser::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon06Phaser::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         PPhaserParticle Particle{};
+         std::int32_t Index{};
+         std::int32_t Step{};
+--- a/GI_PSWeapon07Blaster.cpp
++++ b/GI_PSWeapon07Blaster.cpp
+@@ -180,7 +179,7 @@
+     void TPSWeapon07Blaster::Invalidate() {
+     }
+ 
+-    void TPSWeapon07Blaster::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon07Blaster::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         float Y{};
+         std::int32_t I{};
+         std::int32_t J{};
+--- a/GI_PSWeapon08ECutter.cpp
++++ b/GI_PSWeapon08ECutter.cpp
+@@ -117,7 +116,7 @@
+         return Result;
+     }
+ 
+-    void TPSWeapon08ECutter::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon08ECutter::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         PECutterParticle Particle{};
+         std::int32_t J{};
+         std::int32_t I{};
+--- a/GI_PSWeapon09MResonator.cpp
++++ b/GI_PSWeapon09MResonator.cpp
+@@ -121,7 +120,7 @@
+         return Result;
+     }
+ 
+-    void TPSWeapon09BranchGI::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon09BranchGI::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         PMResonatorParticle Particle{};
+         std::int32_t J{};
+         std::int32_t I{};
+@@ -342,7 +341,7 @@
+         ParticleCapacity = 0;
+     }
+ 
+-    void TPSWeapon09MResonator::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon09MResonator::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         float Angle{};
+         float PX{};
+         float PY{};
+--- a/GI_PSWeapon10AVision.cpp
++++ b/GI_PSWeapon10AVision.cpp
+@@ -121,7 +120,7 @@
+         return Result;
+     }
+ 
+-    void TPSWeapon10AVision::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon10AVision::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         PAVisionParticle Particle{};
+         std::int32_t I{};
+         float Y{};
+--- a/GI_PSWeapon11Desintegrator.cpp
++++ b/GI_PSWeapon11Desintegrator.cpp
+@@ -191,7 +190,7 @@
+         }
+     }
+ 
+-    void TPSWeapon11Desintegrator::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon11Desintegrator::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         float Y{};
+         float Distance{};
+         float Angle{};
+--- a/GI_PSWeapon12Turbogravir.cpp
++++ b/GI_PSWeapon12Turbogravir.cpp
+@@ -191,7 +190,7 @@
+         }
+     }
+ 
+-    void TPSWeapon12Turbogravir::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon12Turbogravir::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         std::int32_t I{};
+         std::int32_t Distance{};
+         PTurbogravirParticle Current{};
+--- a/GI_PSWeapon13IMHO.cpp
++++ b/GI_PSWeapon13IMHO.cpp
+@@ -118,7 +117,7 @@
+         return Result;
+     }
+ 
+-    void TPSWeapon13IMHO::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon13IMHO::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         PIMHOParticle Particle{};
+         std::int32_t J{};
+         std::int32_t I{};
+--- a/GI_PSWeapon16Esodafer.cpp
++++ b/GI_PSWeapon16Esodafer.cpp
+@@ -167,7 +166,7 @@
+         }
+     }
+ 
+-    void TPSWeapon16Esodafer::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon16Esodafer::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         std::int32_t I{};
+         float Distance{};
+         float Angle{};
+--- a/GI_PSWeapon17Kafacitor.cpp
++++ b/GI_PSWeapon17Kafacitor.cpp
+@@ -160,7 +159,7 @@
+         }
+     }
+ 
+-    void TPSWeapon17Kafacitor::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSWeapon17Kafacitor::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         std::int32_t I{};
+         std::int32_t Pass{};
+         std::int32_t Direction{};
+--- a/GI_RadialEffect.cpp
++++ b/GI_RadialEffect.cpp
+@@ -211,7 +210,7 @@
+         }
+     }
+ 
+-    void TPSRadEffectGI::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TPSRadEffectGI::Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         std::int32_t Column{};
+         std::int32_t Row{};
+         std::int32_t Edge{};
+--- a/GI_ScrollBar.cpp
++++ b/GI_ScrollBar.cpp
+@@ -698,7 +697,7 @@
+         RepeatTimer = nullptr;
+     }
+ 
+-    void TScrollBarGI::AutoRepeat(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TScrollBarGI::AutoRepeat(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         if (PressedRegion == 1) {
+             SetPosition_2(Position - SmallChange);
+         } else if (PressedRegion == 2) {
+--- a/GI_SpaceCircle.cpp
++++ b/GI_SpaceCircle.cpp
+@@ -134,7 +133,7 @@
+         }
+     }
+ 
+-    void TSpaceCircleGI::RotateSegments(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TSpaceCircleGI::RotateSegments(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         PSpaceCircleSegmentGI Segment{};
+         std::int32_t I{};
+         float Sine{};
+--- a/GI_SpaceImg.cpp
++++ b/GI_SpaceImg.cpp
+@@ -141,7 +140,7 @@
+         return static_cast<PSpaceImageGI>(EC_Mem::AddPointerOffset(Images, Index * static_cast<std::int32_t>(sizeof(TSpaceImageGI))));
+     }
+ 
+-    void TSpaceImgGI::AnimateImages(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TSpaceImgGI::AnimateImages(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         std::int32_t I{};
+         EC_CacheGAI::TCGaiEC* Data{};
+         PSpaceImageGI Image = Images;
+--- a/GI_StarFieldImg.cpp
++++ b/GI_StarFieldImg.cpp
+@@ -212,7 +211,7 @@
+         }
+     }
+ 
+-    void TStarFieldImgGI::AnimateStars(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TStarFieldImgGI::AnimateStars(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         float Delta{};
+         if (StarCount > 0) {
+             --MotionTicks;
+--- a/GI_StarFieldM.cpp
++++ b/GI_StarFieldM.cpp
+@@ -189,7 +188,7 @@
+         }
+     }
+ 
+-    void TStarFieldMGI::AnimateStars(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TStarFieldMGI::AnimateStars(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         float Delta{};
+         if (StarCount > 0) {
+             --MotionTicks;
+--- a/GI_Tail.cpp
++++ b/GI_Tail.cpp
+@@ -110,7 +109,7 @@
+         return Result;
+     }
+ 
+-    void TTailGI::AdvanceSegmentFrames(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TTailGI::AdvanceSegmentFrames(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         PTailSegmentGI Segment{};
+         std::int32_t I{};
+         for (auto cpp_range = pas::for_to<std::int32_t>(0, SegmentCapacity - 1); cpp_range.next(I); ) {
+@@ -128,7 +127,7 @@
+         }
+     }
+ 
+-    void TTailGI::MoveSegments(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TTailGI::MoveSegments(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         PTailSegmentGI Segment{};
+         std::int32_t I{};
+         for (auto cpp_range = pas::for_to<std::int32_t>(0, SegmentCapacity - 1); cpp_range.next(I); ) {
+@@ -143,7 +142,7 @@
+     }
+ 
+     // Suppresses emission within squared distance 0.001 of the last live segment.
+-    void TTailGI::EmitSegment(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TTailGI::EmitSegment(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         EC_Struct::TPointF Position{};
+         Position.X = SegmentVelocity.X * 1.0L + EmitterPosition.X;
+         Position.Y = SegmentVelocity.Y * 1.0L + EmitterPosition.Y;
+--- a/GR_GraphBuf.cpp
++++ b/GR_GraphBuf.cpp
+@@ -1,3 +0,7 @@
++#include "performance_diagnostics.hpp"
++#include "e2e_stage.hpp"
++#include <cstdio>
++#include <cstdint>
+ #include "layout/GR_GraphBuf.hpp"
+ #include "types/EC_OKGF.hpp"
+ #include "types/SysUtilsImports.hpp"
+@@ -144,7 +147,12 @@
+         Self->StorageKind = 0;
+         Self->BitsPerPixel = 0;
+         Self->BytesPerPixel = 0;
++#if defined(__SWITCH__) || defined(E2E5_HOST_SDL_WINDOW)
++        // The portable software renderer has no Direct3D texture device.
++        Self->UseTexture = false;
++#else
+         Self->UseTexture = AUseTexture;
++#endif
+         Self->UsesTextureStorage = false;
+         Self->KeepTextureUntilReplacement = false;
+         Self->Texture = nullptr;
+@@ -246,6 +254,18 @@
+ 
+     // Software storage uses Width*4 pitch; texture storage uses the returned surface pitch.
+     void TGraphBufGR::AllocateRgbaTight(std::int32_t Width, std::int32_t Height) {
++        const std::int64_t e2e_bytes = static_cast<std::int64_t>(Width) * Height * 4;
++        if (Width <= 0 || Height <= 0 || Width > 16384 || Height > 16384 ||
++            e2e_bytes <= 0 || e2e_bytes > 256LL * 1024 * 1024) {
++            char e2e_detail[160]{};
++            std::snprintf(e2e_detail, sizeof(e2e_detail),
++                "FAIL stage=rgba-allocate width=%d height=%d pitch64=%lld bytes64=%lld",
++                Width, Height, static_cast<long long>(Width) * 4,
++                static_cast<long long>(e2e_bytes));
++            srhd_awa::platform::e2e_stage::Log(e2e_detail);
++            pas::raise(pas::make_exception<pas::Exception>("invalid RGBA dimensions"_a));
++        }
++
+         Direct3D9::IDirect3DTexture9 cpp_result{};
+         Direct3D9::TD3DLockedRect Locked{};
+         Clear();
+@@ -1338,6 +1358,21 @@
+     }
+ 
+     void TGraphBufGR::RescaleWithAspect(std::uint32_t Width, std::uint32_t Height, std::uint8_t CropToAspect, std::int32_t HorizontalAlign, std::int32_t VerticalAlign, std::int32_t Filter) {
++        const std::uint64_t e2e_bytes = static_cast<std::uint64_t>(Width) * Height *
++            static_cast<std::uint64_t>(BytesPerPixel > 0 ? BytesPerPixel : 0);
++        if (Width == 0 || Height == 0 || Width > 16384 || Height > 16384 ||
++            this->Width <= 0 || this->Height <= 0 || PitchBytes <= 0 ||
++            BytesPerPixel <= 0 || BytesPerPixel > 4 ||
++            e2e_bytes == 0 || e2e_bytes > 256ULL * 1024 * 1024) {
++            char e2e_detail[192]{};
++            std::snprintf(e2e_detail, sizeof(e2e_detail),
++                "FAIL stage=aspect-rescale source=%dx%d pitch=%d bpp=%d target=%ux%u bytes64=%llu",
++                this->Width, this->Height, PitchBytes, BytesPerPixel,
++                Width, Height, static_cast<unsigned long long>(e2e_bytes));
++            srhd_awa::platform::e2e_stage::Log(e2e_detail);
++            pas::raise(pas::make_exception<pas::Exception>("invalid rescale dimensions"_a));
++        }
++
+         Direct3D9::IDirect3DTexture9 cpp_result{};
+         std::uint32_t CropWidth{};
+         std::uint32_t CropHeight{};
+@@ -1398,7 +1433,19 @@
+             Source = Pixels;
+             SourcePitch = PitchBytes;
+         }
+-        GR_Main::Ex_OKGF_Rescale(Dest, Width, Height, DestPitch, EC_Mem::AddPointerOffset(Source, Top * SourcePitch + Left * BytesPerPixel), CropWidth, CropHeight, SourcePitch, BytesPerPixel, Filter);
++        try {
++            GR_Main::Ex_OKGF_Rescale(Dest, Width, Height, DestPitch, EC_Mem::AddPointerOffset(Source, Top * SourcePitch + Left * BytesPerPixel), CropWidth, CropHeight, SourcePitch, BytesPerPixel, Filter);
++        } catch (...) {
++            // Commit the replacement only after the resampler has written it.
++            // The original source, dimensions and ownership remain intact.
++            if (UsesTextureStorage && Texture != nullptr)
++                Direct3D9::IDirect3DTexture9_UnlockRect(Texture, 0u);
++            if (UseTexture && BitsPerPixel == 32)
++                Direct3D9::IDirect3DTexture9_UnlockRect(NewTexture, 0u);
++            else
++                EC_Mem::FreeEC(Dest);
++            throw;
++        }
+         if (UseTexture && BitsPerPixel == 32) {
+             if (!KeepTextureUntilReplacement) {
+                 Texture = nullptr;
+@@ -1423,142 +1470,12 @@
+ 
+     // Alignment values: 0=start, 1=center, 2=end.
+     void TGraphBufGR::RescaleRGBA_HW(std::uint32_t Width, std::uint32_t Height, std::uint8_t CropToAspect, std::int32_t HorizontalAlign, std::int32_t VerticalAlign) {
+-        Direct3D9::IDirect3DTexture9 cpp_result{};
+-        std::uint32_t Left{};
+-        std::uint32_t Top{};
+-        std::uint32_t CropWidth{};
+-        std::uint32_t CropHeight{};
+-        void* Dest{};
+-        std::int32_t DestPitch{};
+-        Direct3D9::IDirect3DTexture9 Staging{};
+-        Direct3D9::IDirect3DTexture9 DeviceTexture{};
+-        Direct3D9::IDirect3DSurface9 SourceSurface{};
+-        Direct3D9::IDirect3DSurface9 TargetSurface{};
+-        Direct3D9::TD3DLockedRect Locked{};
+-        WindowsSdk::TRect SourceRect{};
+-        if (Width == static_cast<std::uint32_t>(this->Width) && Height == static_cast<std::uint32_t>(this->Height)) {
+-            return;
+-        }
+-        if (CropToAspect) {
+-            CropWidth = this->Width;
+-            CropHeight = System::Round(pas::real_divide(Height, Width) * static_cast<std::uint32_t>(this->Width));
+-            if (CropHeight > static_cast<std::uint32_t>(this->Height)) {
+-                CropWidth = System::Round(pas::real_divide(Width, Height) * static_cast<std::uint32_t>(this->Height));
+-                CropHeight = this->Height;
+-            }
+-            if (HorizontalAlign == 1) {
+-                Left = static_cast<std::uint32_t>(this->Width) - CropWidth >> 1;
+-            } else if (HorizontalAlign == 2) {
+-                Left = static_cast<std::uint32_t>(this->Width) - CropWidth;
+-            } else {
+-                Left = 0u;
+-            }
+-            if (VerticalAlign == 1) {
+-                Top = static_cast<std::uint32_t>(this->Height) - CropHeight >> 1;
+-            } else if (VerticalAlign == 2) {
+-                Top = static_cast<std::uint32_t>(this->Height) - CropHeight;
+-            } else {
+-                Top = 0u;
+-            }
+-            SourceRect = ClassesImports::Rect(Left, Top, Left + CropWidth, Top + CropHeight);
+-            if (Width == static_cast<std::uint32_t>(this->Width) && Height < static_cast<std::uint32_t>(this->Height) || Height == static_cast<std::uint32_t>(this->Height) && Width < static_cast<std::uint32_t>(this->Width)) {
+-                Crop(SourceRect);
+-                return;
+-            }
+-        } else {
+-            SourceRect = ClassesImports::Rect(0, 0, this->Width, this->Height);
+-        }
+-        LockTexture(true);
+-        {
+-            Direct3D9::IDirect3DTexture9& staging = pas::out_interface(Staging);
+-            std::uint32_t height = this->Height;
+-            std::uint32_t width = this->Width;
+-            pas::ComView<Direct3D9::IDirect3DDevice9_Tag> direct3DDevice = GR_Main::Direct3DDevice;
+-            Direct3D9::IDirect3DDevice9_CreateTexture(direct3DDevice, width, height, 1u, 0u, Direct3D9::D3DFMT_A8R8G8B8, Direct3D9::D3DPOOL_SYSTEMMEM, staging, nullptr);
+-        }
+-        Direct3D9::IDirect3DTexture9_LockRect(Staging, 0u, Locked, nullptr, 0u);
+-        Windows::CopyMemory(Locked.Bits, Pixels, this->Height * PitchBytes);
+-        Direct3D9::IDirect3DTexture9_UnlockRect(Staging, 0u);
+-        UnlockTexture();
+-        if (UsesTextureStorage && Texture != nullptr) {
+-            Direct3D9::IDirect3DTexture9_UnlockRect(Texture, 0u);
+-        }
+-        {
+-            Direct3D9::IDirect3DTexture9& deviceTexture = pas::out_interface(DeviceTexture);
+-            std::uint32_t height_2 = this->Height;
+-            std::uint32_t width_2 = this->Width;
+-            pas::ComView<Direct3D9::IDirect3DDevice9_Tag> direct3DDevice_2 = GR_Main::Direct3DDevice;
+-            Direct3D9::IDirect3DDevice9_CreateTexture(direct3DDevice_2, width_2, height_2, 1u, 0u, Direct3D9::D3DFMT_A8R8G8B8, Direct3D9::D3DPOOL_DEFAULT, deviceTexture, nullptr);
+-        }
+-        if (([&] {
+-            pas::ComView<Direct3D9::IDirect3DBaseTexture9_Tag> deviceTexture_2 = DeviceTexture;
+-            pas::ComView<Direct3D9::IDirect3DBaseTexture9_Tag> staging_2 = Staging;
+-            return Direct3D9::IDirect3DDevice9_UpdateTexture(GR_Main::Direct3DDevice, staging_2, deviceTexture_2);
+-        }()) != 0) {
+-            GR_Main::AppendLogLineThreadSafe("TGraphBufGR.RescaleRGBA_HW(...)::UpdateTexture fail"_a);
+-        }
+-        Staging = nullptr;
+-        {
+-            Direct3D9::IDirect3DSurface9& targetSurface = pas::out_interface(TargetSurface);
+-            pas::ComView<Direct3D9::IDirect3DDevice9_Tag> direct3DDevice_3 = GR_Main::Direct3DDevice;
+-            Direct3D9::IDirect3DDevice9_CreateRenderTarget(direct3DDevice_3, Width, Height, Direct3D9::D3DFMT_A8R8G8B8, Direct3D9::D3DMULTISAMPLE_NONE, 0u, 0, targetSurface, nullptr);
+-        }
+-        {
+-            Direct3D9::IDirect3DSurface9& sourceSurface = pas::out_interface(SourceSurface);
+-            pas::ComView<Direct3D9::IDirect3DTexture9_Tag> deviceTexture_3 = DeviceTexture;
+-            Direct3D9::IDirect3DTexture9_GetSurfaceLevel(deviceTexture_3, 0u, sourceSurface);
+-        }
+-        if (Direct3D9::IDirect3DDevice9_StretchRect(GR_Main::Direct3DDevice, SourceSurface, reinterpret_cast<Types::PRect>(&SourceRect), TargetSurface, nullptr, Direct3D9::D3DTEXF_LINEAR) != 0) {
+-            GR_Main::AppendLogLineThreadSafe("TGraphBufGR.RescaleRGBA_HW(...)::StretchRect fail"_a);
+-        }
+-        SourceSurface = nullptr;
+-        DeviceTexture = nullptr;
+-        {
+-            Direct3D9::IDirect3DTexture9& staging_3 = pas::out_interface(Staging);
+-            pas::ComView<Direct3D9::IDirect3DDevice9_Tag> direct3DDevice_4 = GR_Main::Direct3DDevice;
+-            Direct3D9::IDirect3DDevice9_CreateTexture(direct3DDevice_4, Width, Height, 1u, 0u, Direct3D9::D3DFMT_A8R8G8B8, Direct3D9::D3DPOOL_SYSTEMMEM, staging_3, nullptr);
+-        }
+-        {
+-            Direct3D9::IDirect3DSurface9& sourceSurface_2 = pas::out_interface(SourceSurface);
+-            pas::ComView<Direct3D9::IDirect3DTexture9_Tag> staging_4 = Staging;
+-            Direct3D9::IDirect3DTexture9_GetSurfaceLevel(staging_4, 0u, sourceSurface_2);
+-        }
+-        if (Direct3D9::IDirect3DDevice9_GetRenderTargetData(GR_Main::Direct3DDevice, TargetSurface, SourceSurface) != 0) {
+-            GR_Main::AppendLogLineThreadSafe("TGraphBufGR.RescaleRGBA_HW(...)::GetRenderTargetData fail"_a);
+-        }
+-        SourceSurface = nullptr;
+-        TargetSurface = nullptr;
+-        if (UseTexture) {
+-            if (!KeepTextureUntilReplacement) {
+-                Texture = nullptr;
+-            }
+-            Texture = (GR_DX::GR_CreateTexture(Width, Height, Direct3D9::D3DFMT_A8R8G8B8, Direct3D9::D3DPOOL_MANAGED, cpp_result), cpp_result);
+-            Direct3D9::IDirect3DTexture9_LockRect(Texture, 0u, Locked, nullptr, 0u);
+-            Dest = Locked.Bits;
+-            DestPitch = Locked.Pitch;
+-            UsesTextureStorage = true;
+-        } else {
+-            DestPitch = Width * static_cast<std::int32_t>(sizeof(TColorRGBA));
+-            Dest = EC_Mem::AllocEC(Height * DestPitch);
+-        }
+-        Direct3D9::IDirect3DTexture9_LockRect(Staging, 0u, Locked, nullptr, Direct3D9::D3DLOCK_READONLY);
+-        Windows::CopyMemory(Dest, Locked.Bits, Height * DestPitch);
+-        Direct3D9::IDirect3DTexture9_UnlockRect(Staging, 0u);
+-        Staging = nullptr;
+-        if (UsesTextureStorage) {
+-            Direct3D9::IDirect3DTexture9_UnlockRect(Texture, 0u);
+-            TextureLocked = false;
+-        }
+-        if (!UseTexture) {
+-            if (StorageKind == 0) {
+-                EC_Mem::FreeEC(Pixels);
+-            }
+-            StorageKind = 0;
+-            Pixels = Dest;
+-        }
+-        this->Width = Width;
+-        this->Height = Height;
+-        PitchBytes = DestPitch;
++        
++        // Switch's portable D3D surface path cannot guarantee the original
++        // staging/render-target round trip. Use the existing CPU aspect crop
++        // and RGBA resampler for these load-time UI backgrounds.
++        RescaleWithAspect(Width, Height, CropToAspect,
++                          HorizontalAlign, VerticalAlign, 5);
+     }
+ 
+     void TGraphBufGR::Crop(WindowsSdk::TRect Rect) {
+@@ -1850,6 +1767,7 @@
+                 }
+             }
+         } catch (...) {
++            if(srhd_awa::platform::performance_diagnostics::SceneEnabled()) srhd_awa::platform::performance_diagnostics::AsyncLog("[SCENE] ","event=load-from-screen-failed");
+             Clear();
+             AllocateNative(GR_Main::GameScreenWidth, GR_Main::GameScreenHeight);
+         }
+--- a/SE_Angel.cpp
++++ b/SE_Angel.cpp
+@@ -104,7 +103,7 @@
+         }
+     }
+ 
+-    void TAngelSE::AdvanceMotionTimer(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData) {
++    void TAngelSE::AdvanceMotionTimer(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData) {
+         AdvanceSteps(1);
+     }
+ 
+--- a/SE_Comet.cpp
++++ b/SE_Comet.cpp
+@@ -130,7 +129,7 @@
+         }
+     }
+ 
+-    void TCometSE::AdvanceMotionTimer(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData) {
++    void TCometSE::AdvanceMotionTimer(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData) {
+         AdvanceSteps(1);
+     }
+ 
+--- a/SE_Laser.cpp
++++ b/SE_Laser.cpp
+@@ -128,7 +127,7 @@
+         }
+     }
+ 
+-    void TLaserSE::AdvanceAnimationTimer(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TLaserSE::AdvanceAnimationTimer(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         ++FrameIndex;
+         if (FrameIndex < FrameImages->GetCount()) {
+             UpdateSegmentImages();
+--- a/SE_Meteorite.cpp
++++ b/SE_Meteorite.cpp
+@@ -118,7 +117,7 @@
+         }
+     }
+ 
+-    void TMeteoriteSE::AdvanceMotion(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData) {
++    void TMeteoriteSE::AdvanceMotion(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData) {
+         {
+             float cpp_arg = Position.X + System::Sin(Angle) * Speed;
+             float cpp_arg_2 = Position.Y - System::Cos(Angle) * Speed;
+--- a/SE_Missile.cpp
++++ b/SE_Missile.cpp
+@@ -122,7 +121,7 @@
+         return Image->HitTestPixel(Image->MessageLoop->GetCursorPoint());
+     }
+ 
+-    void TMissileSE::AdvanceAnimationTimer(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData) {
++    void TMissileSE::AdvanceAnimationTimer(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData) {
+         Types::PRect Bounds = reinterpret_cast<Types::PRect>(&Image->HitTestBounds);
+         if (static_cast<std::uint32_t>(GR_Main::GameScreenWidth) * -0.1L <= Bounds->Right && static_cast<std::uint32_t>(GR_Main::GameScreenWidth) * 1.1L >= Bounds->Left && static_cast<std::uint32_t>(GR_Main::GameScreenHeight) * -0.1L <= Bounds->Bottom && static_cast<std::uint32_t>(GR_Main::GameScreenHeight) * 1.1L >= Bounds->Top) {
+             Image->SetFrameIndex(Image->FrameIndex + 1);
+--- a/SE_Planet.cpp
++++ b/SE_Planet.cpp
+@@ -751,14 +750,14 @@
+         }
+     }
+ 
+-    void TPlanetSE::AdvanceRotationTimer(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData) {
++    void TPlanetSE::AdvanceRotationTimer(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData) {
+         if (!IsRuins) {
+             SetSurfaceMapOffset(SurfaceMapOffset + SurfaceMapStep);
+         }
+     }
+ 
+     // UserData selects cloud 1..3.
+-    void TPlanetSE::AdvanceCloudTimer(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData) {
++    void TPlanetSE::AdvanceCloudTimer(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData) {
+         if (IsRuins) {
+             return;
+         }
+--- a/SE_Process.cpp
++++ b/SE_Process.cpp
+@@ -326,7 +325,7 @@
+         }
+     }
+ 
+-    void TProcessSE::AdvanceBackgroundEffects(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData) {
++    void TProcessSE::AdvanceBackgroundEffects(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData) {
+         SE_Space::TObjectSE* Obj{};
+         EC_Struct::TPointF Position{};
+         std::int32_t Index = 0;
+--- a/SE_Ruins.cpp
++++ b/SE_Ruins.cpp
+@@ -181,7 +180,7 @@
+         }
+     }
+ 
+-    void TRuinsSE::AdvanceFade(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TRuinsSE::AdvanceFade(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         if (State == 2) {
+             SetAlpha(std::max<std::int32_t>(0, GetAlpha() - 5));
+             if (GetAlpha() == 0) {
+--- a/SE_Ship2.cpp
++++ b/SE_Ship2.cpp
+@@ -645,7 +644,7 @@
+         }
+     }
+ 
+-    void TShip2SE::AdvanceAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TShip2SE::AdvanceAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         {
+             WindowsSdk::TRect& cpp_with = Image->HitTestBounds;
+             if (static_cast<std::uint32_t>(GR_Main::GameScreenWidth) * -0.1L > cpp_with.Right || static_cast<std::uint32_t>(GR_Main::GameScreenWidth) * 1.1L < cpp_with.Left || static_cast<std::uint32_t>(GR_Main::GameScreenHeight) * -0.1L > cpp_with.Bottom || static_cast<std::uint32_t>(GR_Main::GameScreenHeight) * 1.1L < cpp_with.Top) {
+@@ -680,7 +679,7 @@
+         StartAnimationTimer();
+     }
+ 
+-    void TShip2SE::SelectNextAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TShip2SE::SelectNextAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         std::int32_t Weight{};
+         TShip2AnimSE* Animation{};
+         if (GlobalsV::AnimShipFull) {
+--- a/SE_Space.cpp
++++ b/SE_Space.cpp
+@@ -393,7 +392,7 @@
+     }
+ 
+     // Converts milliseconds to ticks by rounding division by 18. Callback receives Context, Timer, UserData in Delphi registers. Zero delay still waits for AdvanceTimers.
+-    PSpaceTimerSE TSpaceSE::CreateTimer(std::int32_t DelayMs, std::int32_t RepeatMs, TSpaceTimerEventSE Callback, std::int32_t UserData) {
++    PSpaceTimerSE TSpaceSE::CreateTimer(std::int32_t DelayMs, std::int32_t RepeatMs, TSpaceTimerEventSE Callback, std::intptr_t UserData) {
+         PSpaceTimerSE Timer = static_cast<PSpaceTimerSE>(EC_Mem::AllocEC(static_cast<std::int32_t>(sizeof(TSpaceTimerSE))));
+         if (LastTimer != nullptr) {
+             LastTimer->Next = Timer;
+--- a/SE_Sputnik.cpp
++++ b/SE_Sputnik.cpp
+@@ -149,12 +148,12 @@
+         }
+     }
+ 
+-    void TSputnikSE::AdvanceOrbitTimer(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TSputnikSE::AdvanceOrbitTimer(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         OrbitAngle = aMyFunction::WrapHeadingDegrees(static_cast<long double>(OrbitAngle) + OrbitAngleStep);
+         UpdateOrbitDisplay();
+     }
+ 
+-    void TSputnikSE::AdvanceRotationTimer(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
++    void TSputnikSE::AdvanceRotationTimer(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
+         SurfaceMapOffset += SurfaceMapStep;
+         PlanetControl->SetSurfaceMapOffset(SurfaceMapOffset);
+     }
+--- a/SE_Weapon.cpp
++++ b/SE_Weapon.cpp
+@@ -1002,7 +1001,7 @@
+         } else {
+             Item->Lifetime = Item->Image->SequenceFrameCount * AnimationInterval;
+         }
+-        Item->Image->UserValue = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Item));
++        Item->Image->UserValue = reinterpret_cast<std::intptr_t>(Item);
+         if (Item->AutoAnimation && static_cast<std::uint8_t>(Item->LoopAnimation ^ 1)) {
+             Item->Image->CycleCompleteCallback = pas::bind_method<&TWeaponEffect::AnimationComplete>(this);
+         }
+@@ -1056,7 +1055,7 @@
+         } else {
+             Item->Lifetime = Item->Image->SequenceFrameCount * AnimationInterval;
+         }
+-        Item->Image->UserValue = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Item));
++        Item->Image->UserValue = reinterpret_cast<std::intptr_t>(Item);
+         if (Item->AutoAnimation && static_cast<std::uint8_t>(Item->LoopAnimation ^ 1)) {
+             Item->Image->CycleCompleteCallback = pas::bind_method<&TWeaponEffect::AnimationComplete>(this);
+         }
+@@ -1131,7 +1130,7 @@
+     }
+ 
+     void TWeaponEffect::AnimationComplete(GI_MessageLoop::TObjectGI* Sender) {
+-        PWeaponEffectItem Item = reinterpret_cast<PWeaponEffectItem>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Sender->UserValue)));
++        PWeaponEffectItem Item = reinterpret_cast<PWeaponEffectItem>(static_cast<std::uintptr_t>(Sender->UserValue));
+         RemoveItem(Item);
+     }
+ 
+--- a/types/EC_CacheFont.hpp
++++ b/types/EC_CacheFont.hpp
+@@ -49,7 +48,7 @@
+ 
+     #pragma pack(push, 1)
+     struct TFontObjectEC {
+-        std::int32_t ObjectId;
++        std::uintptr_t ObjectId;
+         std::int32_t Width;
+         std::int32_t Height;
+         std::int32_t VerticalMode;
+--- a/types/GI_AImage.hpp
++++ b/types/GI_AImage.hpp
+@@ -26,7 +25,7 @@
+         void SetImageKindY(GI_Main::TImageKindYGI Value);
+         void SetHalfAlpha(std::uint8_t Value);
+         void SetSize(Types::TPoint Size) override;
+-        void AdvanceFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AdvanceFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         // Uses rectangular child bounds, regardless of transparent pixels.
+         std::uint8_t HitTest(Types::TPoint Point);
+         void OnActivate() override;
+--- a/types/GI_CountBar.hpp
++++ b/types/GI_CountBar.hpp
+@@ -33,7 +32,7 @@
+         // Notifies only while Active and when the requested value differs from the previous position.
+         void SetPosition_2(std::int32_t Value);
+         void UpdateLayout();
+-        void AutoRepeat(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AutoRepeat(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void DecreasePressed(GI_MessageLoop::TObjectGI* Sender);
+         void IncreasePressed(GI_MessageLoop::TObjectGI* Sender);
+         void ProcessMouseMove(std::uint32_t KeyState, Types::TPoint Point) override;
+--- a/types/GI_Cursor.hpp
++++ b/types/GI_Cursor.hpp
+@@ -34,7 +33,7 @@
+         // Copies a 32-bit image to a top-down Windows DIB; caller owns the bitmap.
+         static std::uint32_t CreateCursorBitmap(GR_GraphBuf::TGraphBufGR* Buffer);
+         // Timer and UserData are unused; replaces AnimationTimer after advancing the sequence.
+-        void AdvanceAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AdvanceAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         GI_Image::TImageGI* ImageControl;
+         pas::WideString ImagePath;
+         pas::DynArray<std::uint32_t> CursorHandles;
+--- a/types/GI_Door.hpp
++++ b/types/GI_Door.hpp
+@@ -27,7 +26,7 @@
+         void SetSize(Types::TPoint Size) override;
+         void StartStepTimer();
+         void StopStepTimer();
+-        void StepFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void StepFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void OnActivate() override;
+         void OnDeactivate() override;
+         void OnMouseEnter() override;
+--- a/types/GI_GAI.hpp
++++ b/types/GI_GAI.hpp
+@@ -77,7 +76,7 @@
+         void UpdateAutoGeometry() override;
+         // Enables StopAfterOneCycle; frame delays are rounded to milliseconds with a minimum of one.
+         void SetOneCycleDuration(std::int32_t DurationMs);
+-        void AdvanceAutoFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AdvanceAutoFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void Invalidate() override;
+         void SetHardwareMirrorHorizontal(std::uint8_t Value);
+         void Draw(WindowsSdk::TRect ClipRect) override;
+--- a/types/GI_GAIFile.hpp
++++ b/types/GI_GAIFile.hpp
+@@ -52,7 +51,7 @@
+         void LoadFromBlock(EC_BlockPar::TBlockParEC* Block) override;
+         void LoadImageProperties(EC_BlockPar::TBlockParEC* Block);
+         void UpdateAutoGeometry() override;
+-        void AdvanceFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AdvanceFrame(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void Draw(WindowsSdk::TRect ClipRect) override;
+         EC_File::TFileEC* ImageFile;
+         GR_gi::TGaiHeader Header;
+--- a/types/GI_MessageLoop.hpp
++++ b/types/GI_MessageLoop.hpp
+@@ -176,13 +175,13 @@
+         // Controls panel invalidation during scrolling; loaded from ScrollUpdate.
+         std::uint8_t ScrollUpdate;
+         // Per-frame delay in TAImageGI; embedded object ID in TLabelGI.
+-        std::int32_t UserValue;
++        std::intptr_t UserValue;
+         // Embedded object index in TLabelGI; other uses remain unresolved.
+-        std::int32_t UserIndex;
++        std::intptr_t UserIndex;
+         // Fixed-width quest parameter text stores Boolean-as-Integer here; other uses remain unresolved.
+-        std::int32_t UserData;
++        std::intptr_t UserData;
+         // One selects the disabled quest-choice inline image; other uses remain unresolved.
+-        std::int32_t UserState;
++        std::intptr_t UserState;
+         std::uint8_t cpp_padding_3[4];
+         TObjectMouseEventGI MouseMoveCallback;
+         TObjectMouseEventGI LeftButtonDownCallback;
+@@ -218,7 +217,7 @@
+     };
+     #pragma pack(pop)
+ 
+-    using TCallbackTimerEventGI = pas::Method<void(PCallbackTimerGI, std::int32_t)>;
++    using TCallbackTimerEventGI = pas::Method<void(PCallbackTimerGI, std::intptr_t)>;
+ 
+     using PCursorStateGI = TCursorStateGI*;
+ 
+@@ -272,7 +271,7 @@
+         virtual void ProcessCallbackTimers();
+         virtual void SelectMusic();
+         // Computes DueTick from the stored TimerTick, not a new clock sample.
+-        PCallbackTimerGI ScheduleCallbackTimer(std::int32_t DelayMs, std::int32_t RepeatMs, TCallbackTimerEventGI Callback, std::int32_t UserData);
++        PCallbackTimerGI ScheduleCallbackTimer(std::int32_t DelayMs, std::int32_t RepeatMs, TCallbackTimerEventGI Callback, std::intptr_t UserData);
+         void CancelCallbackTimer(PCallbackTimerGI Timer);
+         void UpdateCallbackTimer(PCallbackTimerGI Timer, std::int32_t DelayMs, std::int32_t RepeatMs);
+         // Equal deadlines run in reverse insertion order; clock wraparound is not handled.
+@@ -394,7 +393,7 @@
+     struct TCallbackTimerGI {
+         // Callback ABI: Context in EAX, this timer in EDX, UserData in ECX.
+         TCallbackTimerEventGI Callback;
+-        std::int32_t UserData;
++        std::intptr_t UserData;
+         std::int32_t RepeatMs;
+         std::uint32_t DueTick;
+         PCallbackTimerGI Prev;
+--- a/types/GI_PDTurretWeapon.hpp
++++ b/types/GI_PDTurretWeapon.hpp
+@@ -27,7 +26,7 @@
+         void ClearParticles();
+         void GrowParticles();
+         PPDWeaponParticle AddParticle();
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         PPDWeaponParticle Particles;
+         std::int32_t ParticleCount;
+--- a/types/GI_PolyLine.hpp
++++ b/types/GI_PolyLine.hpp
+@@ -37,14 +36,14 @@
+         // Empty in native code.
+         static void LoadPolyLineProperties(EC_BlockPar::TBlockParEC* Block);
+         void RebuildBounds();
+-        PPolyLineSegmentGI AddParentLine(WindowsSdk::TPoint First, WindowsSdk::TPoint Last, std::uint32_t Color, std::int32_t UserData);
++        PPolyLineSegmentGI AddParentLine(WindowsSdk::TPoint First, WindowsSdk::TPoint Last, std::uint32_t Color, std::intptr_t UserData);
+         PPolyLineSegmentGI AddLine(WindowsSdk::TPoint First, WindowsSdk::TPoint Last, std::uint32_t Color);
+-        PPolyLineSegmentGI AddLocalLine(WindowsSdk::TPoint First, WindowsSdk::TPoint Last, std::uint32_t Color, std::int32_t UserData);
++        PPolyLineSegmentGI AddLocalLine(WindowsSdk::TPoint First, WindowsSdk::TPoint Last, std::uint32_t Color, std::intptr_t UserData);
+         void UpdateSegmentLength(PPolyLineSegmentGI Segment);
+         void RetireSegment(PPolyLineSegmentGI Segment);
+         void StartAnimation();
+         void StopAnimation();
+-        void AdvanceAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AdvanceAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void Invalidate() override;
+         void ErasePreviousFrame() override;
+         void PrepareFrameDraw() override;
+@@ -77,7 +76,7 @@
+         PPolyLineSegmentGI Prev;
+         WindowsSdk::TPoint First;
+         WindowsSdk::TPoint Last;
+-        std::int32_t UserData;
++        std::intptr_t UserData;
+         std::uint8_t Animated;
+         std::uint8_t cpp_padding[3];
+         std::int32_t PixelCount;
+--- a/types/GI_PSEyes.hpp
++++ b/types/GI_PSEyes.hpp
+@@ -36,7 +35,7 @@
+         void Invalidate() override;
+         void InvalidateRect(Types::TRect Rect) override;
+         void EmitBurst(Types::TPoint Point, std::int32_t Radius);
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         std::int32_t HalfWidth;
+         std::int32_t SegmentLength;
+--- a/types/GI_PSWeapon.hpp
++++ b/types/GI_PSWeapon.hpp
+@@ -17,7 +16,7 @@
+         // Cyclic interpolation of normalized RGB triples in the current pixel format. Requires at least one triple and nonnegative Phase; trailing incomplete triples are ignored.
+         static std::uint32_t SampleGradientColor(pas::OpenArray<float> ColorValues, float Phase);
+         virtual void SetTargetPoint(Types::TPoint Point) = 0;
+-        virtual void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) = 0;
++        virtual void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) = 0;
+         Types::TPoint TargetPoint;
+         std::int32_t RemainingTicks;
+         std::int32_t LifetimeTicks;
+--- a/types/GI_PSWeapon01Laser.hpp
++++ b/types/GI_PSWeapon01Laser.hpp
+@@ -29,7 +28,7 @@
+         void RemoveParticle(PBeamLaserParticle Particle);
+         void ClearParticles();
+         void InvalidateRect(Types::TRect Rect) override;
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         float HalfWidth;
+         PBeamLaserParticle FirstParticle;
+--- a/types/GI_PSWeapon02FragCannon.hpp
++++ b/types/GI_PSWeapon02FragCannon.hpp
+@@ -30,7 +29,7 @@
+         void InvalidateRect(Types::TRect Rect) override;
+         // Native empty override.
+         void Invalidate() override;
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         std::int32_t HalfWidth;
+         PFragCannonParticle FirstParticle;
+--- a/types/GI_PSWeapon03Lezka.hpp
++++ b/types/GI_PSWeapon03Lezka.hpp
+@@ -31,7 +30,7 @@
+         void InvalidateRect(Types::TRect Rect) override;
+         // Native empty override.
+         void Invalidate() override;
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         std::int32_t HalfWidth;
+         PLezkaParticle FirstParticle;
+--- a/types/GI_PSWeapon05Treton.hpp
++++ b/types/GI_PSWeapon05Treton.hpp
+@@ -31,7 +30,7 @@
+         // Native empty override.
+         void Invalidate() override;
+         void InvalidateRect(Types::TRect Rect) override;
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         std::int32_t HalfWidth;
+         PTretonParticle FirstParticle;
+--- a/types/GI_PSWeapon06Phaser.hpp
++++ b/types/GI_PSWeapon06Phaser.hpp
+@@ -29,7 +28,7 @@
+         void GrowParticles();
+         PPhaserParticle AddParticle();
+         void AdvanceWave();
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         PPhaserParticle Particles;
+         std::int32_t ParticleCount;
+--- a/types/GI_PSWeapon07Blaster.hpp
++++ b/types/GI_PSWeapon07Blaster.hpp
+@@ -30,7 +29,7 @@
+         void InvalidateRect(Types::TRect Rect) override;
+         // Native empty override.
+         void Invalidate() override;
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         std::int32_t HalfWidth;
+         PBlasterParticle FirstParticle;
+--- a/types/GI_PSWeapon08ECutter.hpp
++++ b/types/GI_PSWeapon08ECutter.hpp
+@@ -28,7 +27,7 @@
+         void ClearParticles();
+         void GrowParticles();
+         PECutterParticle AddParticle();
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         PECutterParticle Particles;
+         std::int32_t ParticleCount;
+--- a/types/GI_PSWeapon09MResonator.hpp
++++ b/types/GI_PSWeapon09MResonator.hpp
+@@ -37,7 +36,7 @@
+         void ClearParticles();
+         void GrowParticles();
+         PMResonatorParticle AddParticle();
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         // Explicitly zeroed by the constructor.
+         std::int32_t Unknown130;
+@@ -80,7 +79,7 @@
+         void SetTargetPoint(Types::TPoint Point) override;
+         void UpdateHitTestBounds() override;
+         void ClearParticles();
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         // Explicitly zeroed by the constructor.
+         std::int32_t Unknown130;
+--- a/types/GI_PSWeapon10AVision.hpp
++++ b/types/GI_PSWeapon10AVision.hpp
+@@ -30,7 +29,7 @@
+         void ClearParticles();
+         void GrowParticles();
+         PAVisionParticle AddParticle();
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         // Explicitly zeroed by the constructor.
+         std::int32_t Unknown130;
+--- a/types/GI_PSWeapon11Desintegrator.hpp
++++ b/types/GI_PSWeapon11Desintegrator.hpp
+@@ -31,7 +30,7 @@
+         // Native empty override.
+         void Invalidate() override;
+         void InvalidateRect(Types::TRect Rect) override;
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void AdvanceImpactSparks(Types::TRect ClipRect);
+         void Draw(Types::TRect ClipRect) override;
+         std::int32_t HalfWidth;
+--- a/types/GI_PSWeapon12Turbogravir.hpp
++++ b/types/GI_PSWeapon12Turbogravir.hpp
+@@ -33,7 +32,7 @@
+         // Native empty override.
+         void Invalidate() override;
+         void InvalidateRect(Types::TRect Rect) override;
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         pas::Array<std::int32_t, 0, 63> OffsetTable;
+         pas::Array<std::uint8_t, 0, 63> AlphaTable;
+--- a/types/GI_PSWeapon13IMHO.hpp
++++ b/types/GI_PSWeapon13IMHO.hpp
+@@ -28,7 +27,7 @@
+         void ClearParticles();
+         void GrowParticles();
+         PIMHOParticle AddParticle();
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         PIMHOParticle Particles;
+         std::int32_t ParticleCount;
+--- a/types/GI_PSWeapon16Esodafer.hpp
++++ b/types/GI_PSWeapon16Esodafer.hpp
+@@ -29,7 +28,7 @@
+         PEsodaferParticle AddParticle();
+         void ClearParticles();
+         void InvalidateRect(Types::TRect Rect) override;
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         std::int32_t HalfWidth;
+         PEsodaferParticle FirstParticle;
+--- a/types/GI_PSWeapon17Kafacitor.hpp
++++ b/types/GI_PSWeapon17Kafacitor.hpp
+@@ -30,7 +29,7 @@
+         Types::TRect GetLocalBounds() override;
+         PKafacitorParticle AddParticle();
+         void InvalidateRect(Types::TRect Rect) override;
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         std::int32_t HalfWidth;
+         PKafacitorParticle FirstParticle;
+--- a/types/GI_RadialEffect.hpp
++++ b/types/GI_RadialEffect.hpp
+@@ -29,7 +28,7 @@
+         PRadiationParticle AddParticle();
+         void ClearParticles();
+         void InvalidateRect(Types::TRect Rect) override;
+-        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) override;
++        void Advance(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) override;
+         void Draw(Types::TRect ClipRect) override;
+         PRadiationParticle FirstParticle;
+         PRadiationParticle LastParticle;
+--- a/types/GI_ScrollBar.hpp
++++ b/types/GI_ScrollBar.hpp
+@@ -69,7 +68,7 @@
+         void ProcessLeftButtonDoubleClick(std::uint32_t KeyState, Types::TPoint Point) override;
+         void StartAutoRepeat(std::int32_t DelayMs, std::int32_t RepeatMs);
+         void StopAutoRepeat();
+-        void AutoRepeat(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AutoRepeat(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void virtual_TObjectGI_LoadFromConfigPath(const pas::WideString& Path) override;
+         void LoadFromBlock(EC_BlockPar::TBlockParEC* Block) override;
+         void LoadScrollBarProperties(EC_BlockPar::TBlockParEC* Block);
+--- a/types/GI_SpaceCircle.hpp
++++ b/types/GI_SpaceCircle.hpp
+@@ -32,7 +31,7 @@
+         void ClearPreviousLines();
+         void RebuildSegments();
+         void ProjectAndClipSegments();
+-        void RotateSegments(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void RotateSegments(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         // Deactivation is deferred until CommitFrameDraw.
+         void SetActive(std::uint8_t Enabled) override;
+         void OnActivate() override;
+--- a/types/GI_SpaceImg.hpp
++++ b/types/GI_SpaceImg.hpp
+@@ -31,7 +30,7 @@
+         static void UpdateImageOrbitAndFrame(PSpaceImageGI Image);
+         void ProjectImages();
+         PSpaceImageGI GetImage(std::int32_t Index);
+-        void AnimateImages(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AnimateImages(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void SetViewPosition(EC_Struct::TPointF Position);
+         void Invalidate() override;
+         void OnActivate() override;
+--- a/types/GI_StarFieldImg.hpp
++++ b/types/GI_StarFieldImg.hpp
+@@ -35,7 +34,7 @@
+         void SeedStars();
+         void AdvanceStars();
+         void RedirectStars();
+-        void AnimateStars(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AnimateStars(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void SetViewPosition(EC_Struct::TPointF Position);
+         void Invalidate() override;
+         void OnActivate() override;
+--- a/types/GI_StarFieldM.hpp
++++ b/types/GI_StarFieldM.hpp
+@@ -36,7 +35,7 @@
+         void SeedStars();
+         void AdvanceStars();
+         void RedirectStars();
+-        void AnimateStars(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AnimateStars(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void SetViewPosition(EC_Struct::TPointF Position);
+         void Invalidate() override;
+         void ErasePreviousFrame() override;
+--- a/types/GI_Tail.hpp
++++ b/types/GI_Tail.hpp
+@@ -45,10 +44,10 @@
+         pas::WideString GetImagePath();
+         // Reuses the last inactive slot or grows by 16. Growth can invalidate earlier pointers; only Active is initialized.
+         PTailSegmentGI AllocateSegment();
+-        void AdvanceSegmentFrames(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
+-        void MoveSegments(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AdvanceSegmentFrames(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
++        void MoveSegments(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         // Suppresses emission within squared distance 0.001 of the last live segment.
+-        void EmitSegment(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void EmitSegment(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void OffsetSegments(EC_Struct::TPointF Delta);
+         // Deactivation cancels timers. Drawing restarts them when Emitting is true.
+         void SetActive(std::uint8_t Enabled) override;
+--- a/types/SE_Angel.hpp
++++ b/types/SE_Angel.hpp
+@@ -39,7 +38,7 @@
+         void StopMotionTimer();
+         std::int32_t GetFrameCount(PAngelEntry Entry);
+         void ToggleFrameVariants();
+-        void AdvanceMotionTimer(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData);
++        void AdvanceMotionTimer(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData);
+         void AppendEntry();
+         void RemoveEntry(PAngelEntry Entry);
+         void AdvanceEntry(PAngelEntry Entry);
+--- a/types/SE_Comet.hpp
++++ b/types/SE_Comet.hpp
+@@ -37,7 +36,7 @@
+         void ResetTrajectory(float Angle);
+         void StartMotionTimer();
+         void StopMotionTimer();
+-        void AdvanceMotionTimer(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData);
++        void AdvanceMotionTimer(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData);
+         void ApplyAttraction(EC_Struct::TPointF Center, float Strength);
+         void ExplosionFinished(GI_MessageLoop::TObjectGI* Sender);
+         void RemoveTrailEntry(PCometTrailEntry Entry);
+--- a/types/SE_Laser.hpp
++++ b/types/SE_Laser.hpp
+@@ -31,7 +30,7 @@
+         void UpdateSegmentImages();
+         void StartAnimationTimer();
+         void StopAnimationTimer();
+-        void AdvanceAnimationTimer(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AdvanceAnimationTimer(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void LoadTemplate(EC_BlockPar::TBlockParEC* Block) override;
+         void ApplyConfig(EC_BlockPar::TBlockParEC* Block) override;
+         void QueueImageLoad(pas::List* PendingLoads, GI_MessageLoop::TObjectGI* Owner) override;
+--- a/types/SE_Meteorite.hpp
++++ b/types/SE_Meteorite.hpp
+@@ -28,7 +27,7 @@
+         static std::uint8_t IsNearView(EC_Struct::TPointF Point);
+         void PlaceRandomly();
+         void RestartOutsideView();
+-        void AdvanceMotion(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData);
++        void AdvanceMotion(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData);
+         void LoadTemplate(EC_BlockPar::TBlockParEC* Block) override;
+         void ApplyConfig(EC_BlockPar::TBlockParEC* Block) override;
+         pas::WideString ImagePath;
+--- a/types/SE_Missile.hpp
++++ b/types/SE_Missile.hpp
+@@ -34,7 +33,7 @@
+         std::uint8_t GetAngle() override;
+         void SetAngle(std::uint8_t Value) override;
+         std::uint8_t HitTestCursor() override;
+-        void AdvanceAnimationTimer(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData);
++        void AdvanceAnimationTimer(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData);
+         void DrawMap() override;
+         void LoadTemplate(EC_BlockPar::TBlockParEC* Block) override;
+         // Native empty override.
+--- a/types/SE_Planet.hpp
++++ b/types/SE_Planet.hpp
+@@ -81,9 +80,9 @@
+         void SetSurfaceAnimationMask(std::int32_t Mask);
+         void UpdateLightAngleFromStar();
+         void SurfaceAnimationFinished(GI_MessageLoop::TObjectGI* Sender);
+-        void AdvanceRotationTimer(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData);
++        void AdvanceRotationTimer(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData);
+         // UserData selects cloud 1..3.
+-        void AdvanceCloudTimer(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData);
++        void AdvanceCloudTimer(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData);
+         std::uint8_t HitTestCursor() override;
+         void DrawMap() override;
+         // SmallPreview affects detached normal planets only. Attached planets reuse their current surface renderer; ruins use their static image.
+--- a/types/SE_Process.hpp
++++ b/types/SE_Process.hpp
+@@ -42,7 +41,7 @@
+         void PopulateAmbientObjects(std::int32_t Radius, std::int32_t BackgroundImage, std::uint32_t Seed);
+         void StartBackgroundEffects();
+         void StopBackgroundEffects();
+-        void AdvanceBackgroundEffects(SE_Space::PSpaceTimerSE Timer, std::int32_t UserData);
++        void AdvanceBackgroundEffects(SE_Space::PSpaceTimerSE Timer, std::intptr_t UserData);
+         void UpdateViewRect();
+         static pas::WideString SelectBackgroundAnimation();
+         virtual void LoadFromBlock(EC_BlockPar::TBlockParEC* Block);
+--- a/types/SE_Ruins.hpp
++++ b/types/SE_Ruins.hpp
+@@ -31,7 +30,7 @@
+         void DetachFromSpace() override;
+         void SetState(std::int32_t Value);
+         void AnimationCycleComplete(GI_MessageLoop::TObjectGI* Sender);
+-        void AdvanceFade(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AdvanceFade(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void SetPosition(EC_Struct::TPointF APosition) override;
+         void SetDepth(float Value) override;
+         float GetDepth() override;
+--- a/types/SE_Ship2.hpp
++++ b/types/SE_Ship2.hpp
+@@ -70,8 +69,8 @@
+         void StopAnimationTimer();
+         void StartStateTimer();
+         void StopStateTimer();
+-        void AdvanceAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
+-        void SelectNextAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AdvanceAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
++        void SelectNextAnimation(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void DrawMap() override;
+         void LoadTemplate(EC_BlockPar::TBlockParEC* Block) override;
+         void ApplyConfig(EC_BlockPar::TBlockParEC* Block) override;
+--- a/types/SE_Space.hpp
++++ b/types/SE_Space.hpp
+@@ -139,7 +138,7 @@
+ 
+     using TSpaceScrollEventSE = pas::Method<void()>;
+ 
+-    using TSpaceTimerEventSE = pas::Method<void(PSpaceTimerSE, std::int32_t)>;
++    using TSpaceTimerEventSE = pas::Method<void(PSpaceTimerSE, std::intptr_t)>;
+ 
+     #if INTPTR_MAX == INT32_MAX
+     #pragma pack(push, 4)
+@@ -152,7 +151,7 @@
+         // Does not release Obj or clear its links.
+         void UnlinkObject(TObjectSE* Obj);
+         // Converts milliseconds to ticks by rounding division by 18. Callback receives Context, Timer, UserData in Delphi registers. Zero delay still waits for AdvanceTimers.
+-        PSpaceTimerSE CreateTimer(std::int32_t DelayMs, std::int32_t RepeatMs, TSpaceTimerEventSE Callback, std::int32_t UserData);
++        PSpaceTimerSE CreateTimer(std::int32_t DelayMs, std::int32_t RepeatMs, TSpaceTimerEventSE Callback, std::intptr_t UserData);
+         // Raises if Timer is NextTimerToProcess.
+         void DeleteTimer(PSpaceTimerSE Timer);
+         void AdvanceTimers();
+@@ -208,7 +207,7 @@
+         std::int32_t TicksRemaining;
+         std::int32_t RepeatTicks;
+         TSpaceTimerEventSE Callback;
+-        std::int32_t UserData;
++        std::intptr_t UserData;
+         std::uint8_t cpp_padding[4];
+     };
+     #pragma pack(pop)
+--- a/types/SE_Sputnik.hpp
++++ b/types/SE_Sputnik.hpp
+@@ -39,8 +38,8 @@
+         void RebuildOrbitTransform();
+         // Requires a nonzero depth range when attached; updates position, apparent radius and drawing depth.
+         void UpdateOrbitDisplay();
+-        void AdvanceOrbitTimer(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
+-        void AdvanceRotationTimer(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData);
++        void AdvanceOrbitTimer(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
++        void AdvanceRotationTimer(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData);
+         void LoadTemplate(EC_BlockPar::TBlockParEC* Block) override;
+         void ApplyConfig(EC_BlockPar::TBlockParEC* Block) override;
+         void QueueImageLoad(pas::List* PendingLoads, GI_MessageLoop::TObjectGI* Owner) override;

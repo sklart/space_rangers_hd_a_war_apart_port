@@ -3,43 +3,75 @@ project(MatrixGameNativeEngine LANGUAGES CXX)
 include(CTest)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(PORT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
-include("${CMAKE_CURRENT_LIST_DIR}/../deko/materials.cmake")
+option(SRHD_SWITCH_PRODUCT "Build the integrated Space Rangers application from source" OFF)
 set(ENGINE_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/source")
+if(SRHD_SWITCH_PRODUCT)
+    set(ENGINE_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/prepared-engine")
+endif()
+option(MATRIXGAME_NORMALIZE_GENERATED_PATHS "Use stable locations for generated source diagnostics" OFF)
+if(MATRIXGAME_NORMALIZE_GENERATED_PATHS AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set(SRHD_GENERATED_PATH_ROOT "${CMAKE_CURRENT_BINARY_DIR}")
+    set(SRHD_GENERATED_PATH_LABEL "generated/matrixgame")
+    include("${PORT_ROOT}/cmake/NormalizeGeneratedPaths.cmake")
+    if(SRHD_SWITCH_PRODUCT)
+        # Preserve source identifiers used in cache and error diagnostics.
+        set(SRHD_GENERATED_PATH_ROOT "${ENGINE_SOURCE}")
+        set(SRHD_GENERATED_PATH_LABEL "generated/matrixgame/source")
+        include("${PORT_ROOT}/cmake/NormalizeGeneratedPaths.cmake")
+        set(SRHD_GENERATED_PATH_ROOT "${CMAKE_CURRENT_BINARY_DIR}/core/prepared-source")
+        set(SRHD_GENERATED_PATH_LABEL "generated/matrixgame/core/source")
+        include("${PORT_ROOT}/cmake/NormalizeGeneratedPaths.cmake")
+    endif()
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/../deko/materials.cmake")
 file(GLOB_RECURSE ENGINE_INPUTS CONFIGURE_DEPENDS
+    "${PORT_ROOT}/upstream/matrixgame/MatrixGame/*.c"
     "${PORT_ROOT}/upstream/matrixgame/MatrixGame/*.cpp"
     "${PORT_ROOT}/upstream/matrixgame/MatrixGame/*.h"
     "${PORT_ROOT}/upstream/matrixgame/MatrixGame/*.hpp"
+    "${PORT_ROOT}/upstream/matrixgame/MatrixGame/*.inl"
+    "${PORT_ROOT}/upstream/matrixgame/MatrixLib/*.c"
     "${PORT_ROOT}/upstream/matrixgame/MatrixLib/*.cpp"
     "${PORT_ROOT}/upstream/matrixgame/MatrixLib/*.h"
-    "${PORT_ROOT}/upstream/matrixgame/MatrixLib/*.hpp")
-file(GLOB ENGINE_PREPARERS CONFIGURE_DEPENDS "${PORT_ROOT}/tools/matrixgame_*prepare.py"
-    "${PORT_ROOT}/tools/matrixgame_*overrides.py")
+    "${PORT_ROOT}/upstream/matrixgame/MatrixLib/*.hpp"
+    "${PORT_ROOT}/upstream/matrixgame/MatrixLib/*.inl")
+if(SRHD_SWITCH_PRODUCT)
+    set(ENGINE_PREPARER "${PORT_ROOT}/tools/prepare_matrixgame_sources.py")
+    file(GLOB ENGINE_PATCHES CONFIGURE_DEPENDS "${PORT_ROOT}/patches/matrixgame/*.patch")
+    set(ENGINE_PREPARERS "${ENGINE_PREPARER}" "${PORT_ROOT}/tools/source_patches.py"
+        "${PORT_ROOT}/patches/matrixgame/manifest.json" ${ENGINE_PATCHES})
+else()
+    set(ENGINE_PREPARER "${PORT_ROOT}/tools/matrixgame_engine_prepare.py")
+    file(GLOB ENGINE_PREPARERS CONFIGURE_DEPENDS "${PORT_ROOT}/tools/matrixgame_*prepare.py"
+        "${PORT_ROOT}/tools/matrixgame_*overrides.py")
+endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ENGINE_INPUTS} ${ENGINE_PREPARERS})
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${PORT_ROOT}/tools/matrixgame_engine_prepare.py"
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${ENGINE_PREPARER}"
     --output "${ENGINE_SOURCE}" RESULT_VARIABLE SOURCE_RESULT)
 if(NOT SOURCE_RESULT EQUAL 0)
     message(FATAL_ERROR "Native engine source preparation failed")
 endif()
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../native-core" "${CMAKE_CURRENT_BINARY_DIR}/core")
+get_target_property(CORE_SOURCE matrixgame-native-core MATRIXGAME_CORE_SOURCE)
 if(CORE_SANITIZERS)
     target_compile_options(matrixgame-material-combiner PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(matrixgame-material-combiner PUBLIC -fsanitize=address,undefined)
 endif()
 # Explicit original VectorObject CPU subset, not a full engine/GPU target.
-add_library(matrixgame-native-vector-object STATIC "${CMAKE_CURRENT_BINARY_DIR}/core/source/VectorObjectCpu.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/core/source/VectorObjectAnimNative.cpp")
+add_library(matrixgame-native-vector-object STATIC "${CORE_SOURCE}/VectorObjectCpu.cpp"
+    "${CORE_SOURCE}/VectorObjectAnimNative.cpp")
 target_link_libraries(matrixgame-native-vector-object PUBLIC matrixgame-native-core)
 add_library(matrixgame-native-cache STATIC
     native_diagnostic_journal.cpp
     "${ENGINE_SOURCE}/MatrixGame/src/OriginalTextureUnions.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/core/source/CacheNative.cpp" cache_resources.cpp cache_owner_state.cpp platform_globals.cpp
-    "${CMAKE_CURRENT_BINARY_DIR}/core/source/L3GCpuPhase.cpp" init_runtime.cpp original_game.cpp cached_frame.cpp
-    "${CMAKE_CURRENT_BINARY_DIR}/core/source/3GPlatformNative.cpp" platform_3g.cpp map_device_backend.cpp debug_font_backend.cpp native_debug_font.cpp offscreen_backend.cpp offscreen_scope.cpp native_surfaces.cpp
-    "${CMAKE_CURRENT_BINARY_DIR}/core/source/3GDeviceDefaults.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/source/MatrixLib/3G/DeviceState.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/source/MatrixGame/src/GameDefaultsNative.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/source/MatrixGame/src/MatrixConfig.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/source/MatrixGame/src/MatrixGame.cpp"
+    "${CORE_SOURCE}/CacheNative.cpp" cache_resources.cpp cache_owner_state.cpp platform_globals.cpp
+    "${CORE_SOURCE}/L3GCpuPhase.cpp" init_runtime.cpp original_game.cpp cached_frame.cpp
+    "${CORE_SOURCE}/3GPlatformNative.cpp" platform_3g.cpp map_device_backend.cpp debug_font_backend.cpp native_debug_font.cpp offscreen_backend.cpp offscreen_scope.cpp native_surfaces.cpp
+    "${CORE_SOURCE}/3GDeviceDefaults.cpp"
+    "${ENGINE_SOURCE}/MatrixLib/3G/DeviceState.cpp"
+    "${ENGINE_SOURCE}/MatrixGame/src/GameDefaultsNative.cpp"
+    "${ENGINE_SOURCE}/MatrixGame/src/MatrixConfig.cpp"
+    "${ENGINE_SOURCE}/MatrixGame/src/MatrixGame.cpp"
     "${ENGINE_SOURCE}/MatrixGame/src/MatrixLogic.cpp"
     "${ENGINE_SOURCE}/MatrixGame/src/MatrixMap.cpp"
     "${ENGINE_SOURCE}/MatrixGame/src/MatrixTerSurface.cpp"
@@ -110,8 +142,8 @@ add_library(matrixgame-native-cache STATIC
     "${ENGINE_SOURCE}/MatrixGame/src/MatrixDebugInfo.cpp"
     "${ENGINE_SOURCE}/MatrixGame/src/OriginalTransition.cpp" transition_backend.cpp native_screenshot.cpp
     "${ENGINE_SOURCE}/MatrixGame/src/input.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/source/MatrixGame/src/GameStaticResources.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/source/MatrixGame/src/MatrixLoadProgress.cpp"
+    "${ENGINE_SOURCE}/MatrixGame/src/GameStaticResources.cpp"
+    "${ENGINE_SOURCE}/MatrixGame/src/MatrixLoadProgress.cpp"
     "${ENGINE_SOURCE}/MatrixGame/src/MatrixRenderPipeline.cpp"
     "${ENGINE_SOURCE}/MatrixGame/src/OriginalRendererOps.cpp"
     "${ENGINE_SOURCE}/MatrixLib/3G/OriginalManagedTexture.cpp" legacy_texture_backend.cpp native_texture.cpp native_device_state.cpp native_stored_state.cpp
@@ -122,8 +154,8 @@ add_library(matrixgame-native-cache STATIC
     "${ENGINE_SOURCE}/MatrixGame/src/Text/Render.cpp" text_backend.cpp native_text.cpp native_text_backend.cpp
     "${ENGINE_SOURCE}/MatrixGame/src/MatrixCamera.cpp"
     "${ENGINE_SOURCE}/MatrixGame/src/MatrixInstantDraw.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/source/MatrixGame/src/MatrixSampleStateManager.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/core/source/SkinResourcesNative.cpp" native_skin.cpp skin_pipeline.cpp)
+    "${ENGINE_SOURCE}/MatrixGame/src/MatrixSampleStateManager.cpp"
+    "${CORE_SOURCE}/SkinResourcesNative.cpp" native_skin.cpp skin_pipeline.cpp)
 target_link_libraries(matrixgame-native-cache PUBLIC matrixgame-native-vector-object matrixgame-material-combiner)
 # Compile the complete original CGame TU; link only the original methods whose
 # dependencies are actually closed. This is not a full-engine link claim.
@@ -356,21 +388,25 @@ if(MATRIXGAME_DEVKITPRO)
         target_sources(matrixgame-native-cache PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/text-font/font${id}.o")
     endforeach()
     target_sources(matrixgame-native-cache PRIVATE native_text_asset.cpp)
-    option(MATRIXGAME_INTEGRATED_OPTIMIZATION_AB "Read the optimization mask from the isolated v30 profile" OFF)
-    set(MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET "" CACHE STRING "Fixed test mask (0 or 7), with no SD card override")
-    option(MATRIXGAME_INTEGRATED_BATTLE_AB "Select the battle-only test mask from the NRO filename" OFF)
-    if(MATRIXGAME_INTEGRATED_BATTLE_AB AND NOT MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET STREQUAL "0")
-        message(FATAL_ERROR "The battle A/B build requires startup mask 0")
-    endif()
-    if(NOT MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET STREQUAL "")
-        if(NOT MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET MATCHES "^[07]$" OR MATRIXGAME_INTEGRATED_OPTIMIZATION_AB)
-            message(FATAL_ERROR "The fixed test mask must be 0 or 7 and cannot be combined with the file override")
+    if(SRHD_SWITCH_PRODUCT)
+        set_property(SOURCE platform_switch.cpp APPEND PROPERTY COMPILE_DEFINITIONS SRHD_PRODUCT_RENDERER)
+    else()
+        option(MATRIXGAME_INTEGRATED_OPTIMIZATION_AB "Read the optimization mask from the isolated v30 profile" OFF)
+        set(MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET "" CACHE STRING "Fixed test mask (0 or 7), with no SD card override")
+        option(MATRIXGAME_INTEGRATED_BATTLE_AB "Select the battle-only test mask from the NRO filename" OFF)
+        if(MATRIXGAME_INTEGRATED_BATTLE_AB AND NOT MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET STREQUAL "0")
+            message(FATAL_ERROR "The battle A/B build requires startup mask 0")
         endif()
-        set_property(SOURCE platform_switch.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-            MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET=${MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET})
-    endif()
-    if(MATRIXGAME_INTEGRATED_OPTIMIZATION_AB)
-        set_property(SOURCE platform_switch.cpp APPEND PROPERTY COMPILE_DEFINITIONS MATRIXGAME_INTEGRATED_OPTIMIZATION_AB)
+        if(NOT MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET STREQUAL "")
+            if(NOT MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET MATCHES "^[07]$" OR MATRIXGAME_INTEGRATED_OPTIMIZATION_AB)
+                message(FATAL_ERROR "The fixed test mask must be 0 or 7 and cannot be combined with the file override")
+            endif()
+            set_property(SOURCE platform_switch.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+                MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET=${MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET})
+        endif()
+        if(MATRIXGAME_INTEGRATED_OPTIMIZATION_AB)
+            set_property(SOURCE platform_switch.cpp APPEND PROPERTY COMPILE_DEFINITIONS MATRIXGAME_INTEGRATED_OPTIMIZATION_AB)
+        endif()
     endif()
     target_sources(matrixgame-native-cache PRIVATE platform_switch.cpp native_rangers_canvas.cpp native_diagnostic_smoke.cpp applet_window_lifecycle.cpp applet_engine_events.cpp
         native_input_switch.cpp native_input_engine.cpp native_input.cpp native_form_backend.cpp native_form_session.cpp
@@ -382,6 +418,8 @@ if(MATRIXGAME_DEVKITPRO)
     target_link_directories(matrixgame-native-cache PUBLIC "${MATRIXGAME_DEVKITPRO}/libnx/lib")
     # materials.cmake selects the SDK once for every native consumer.
     target_link_libraries(matrixgame-native-cache PUBLIC ${MATRIXGAME_DEKO_LIBRARY} nx)
+endif()
+if(MATRIXGAME_DEVKITPRO AND NOT SRHD_SWITCH_PRODUCT)
     # Full original Init/form/loop target, separate from the minimal bootstrap.
     # Font creation/draw happens through the original map debug-info path;
     # standalone font diagnostics are not mandatory steps of the game launcher.
@@ -492,6 +530,10 @@ if(BUILD_TESTING AND NOT MATRIXGAME_DEVKITPRO)
     target_compile_features(matrixgame-rangers-canvas-pixels PRIVATE cxx_std_20)
     target_compile_options(matrixgame-rangers-canvas-pixels PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+    if(CORE_SANITIZERS)
+        target_compile_options(matrixgame-rangers-canvas-pixels PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(matrixgame-rangers-canvas-pixels PRIVATE -fsanitize=address,undefined)
+    endif()
     add_test(NAME matrixgame-rangers-canvas-pixels COMMAND matrixgame-rangers-canvas-pixels)
     if(NOT WIN32)
         add_executable(matrixgame-native-bc1 "${PORT_ROOT}/tests/test_matrixgame_bc1.cpp"
@@ -540,6 +582,11 @@ if(BUILD_TESTING AND NOT MATRIXGAME_DEVKITPRO)
     target_compile_options(matrixgame-native-applet-lifecycle PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
     add_test(NAME matrixgame-native-applet-lifecycle COMMAND matrixgame-native-applet-lifecycle)
+    add_executable(matrixgame-native-frame-profiler "${PORT_ROOT}/tests/test_matrixgame_frame_profiler.cpp")
+    target_link_libraries(matrixgame-native-frame-profiler PRIVATE matrixgame-native-core)
+    target_compile_options(matrixgame-native-frame-profiler PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
+        $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+    add_test(NAME matrixgame-native-frame-profiler COMMAND matrixgame-native-frame-profiler)
     add_executable(matrixgame-native-state-contract "${PORT_ROOT}/tests/test_matrixgame_native_state.cpp"
         native_device_state.cpp "${CMAKE_CURRENT_LIST_DIR}/../deko/fixed_vertex.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/../deko/material_combiner.cpp")
@@ -549,12 +596,8 @@ if(BUILD_TESTING AND NOT MATRIXGAME_DEVKITPRO)
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
     add_test(NAME matrixgame-native-state-contract COMMAND matrixgame-native-state-contract)
     add_executable(matrixgame-texture-residency-contract
-        "${PORT_ROOT}/tests/test_matrixgame_texture_residency.cpp" native_texture.cpp platform_3g.cpp)
-    target_include_directories(matrixgame-texture-residency-contract PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
-    target_link_libraries(matrixgame-texture-residency-contract PRIVATE matrixgame-native-core)
-    if(NOT WIN32)
-        target_sources(matrixgame-texture-residency-contract PRIVATE legacy_texture_backend.cpp unmanaged_texture_backend.cpp)
-    endif()
+        "${PORT_ROOT}/tests/test_matrixgame_texture_residency.cpp")
+    target_link_libraries(matrixgame-texture-residency-contract PRIVATE matrixgame-native-cache)
     target_compile_options(matrixgame-texture-residency-contract PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
     add_test(NAME matrixgame-texture-residency-contract COMMAND matrixgame-texture-residency-contract)
@@ -708,59 +751,100 @@ if(MATRIXGAME_BUILD_RANGERS_RUN)
     endif()
     target_link_libraries(matrixgame-native-rangers-interface PUBLIC matrixgame-native-rangers-run)
     if(MATRIXGAME_DEVKITPRO)
-        # Shared production owners only; the original screen loop and the
-        # executable entry are supplied by the integrating application.
-        add_library(matrixgame-rangers-integrated-session STATIC rangers_integrated_session.cpp)
-        target_compile_features(matrixgame-rangers-integrated-session PRIVATE cxx_std_20)
-        target_include_directories(matrixgame-rangers-integrated-session PRIVATE
-            "${PORT_ROOT}/port/switch/platform")
-        target_link_libraries(matrixgame-rangers-integrated-session PUBLIC
-            matrixgame-native-rangers-interface matrixgame-rangers-ui-context
-            matrixgame-rangers-native-input matrixgame-rangers-global-ui
-            matrixgame-rangers-achievements)
-        option(MATRIXGAME_BUILD_INTEGRATED_APP "Link the experimental integrated Switch application (hardware not verified)" OFF)
-        option(MATRIXGAME_INTEGRATED_ISOLATED_TEST "Use an isolated profile and logs for the experimental application" ON)
-        option(MATRIXGAME_INTEGRATED_E2E516_STARTUP "Use the original E2E516 game startup" OFF)
-        set(MATRIXGAME_INTEGRATED_OUTPUT_NAME "matrixgame-integrated-app" CACHE STRING "Integrated ELF basename")
-        if(MATRIXGAME_BUILD_INTEGRATED_APP)
+        if(SRHD_SWITCH_PRODUCT)
+            set(application_output "space-rangers-hd")
+            set(rangers_startup_library matrixgame-native-rangers-interface)
+        else()
+            add_library(matrixgame-rangers-integrated-session STATIC rangers_integrated_session.cpp)
+            target_compile_features(matrixgame-rangers-integrated-session PRIVATE cxx_std_20)
+            target_include_directories(matrixgame-rangers-integrated-session PRIVATE
+                "${PORT_ROOT}/port/switch/platform")
+            target_link_libraries(matrixgame-rangers-integrated-session PUBLIC
+                matrixgame-native-rangers-interface matrixgame-rangers-ui-context
+                matrixgame-rangers-native-input matrixgame-rangers-global-ui
+                matrixgame-rangers-achievements)
+            set(rangers_startup_library matrixgame-rangers-integrated-session)
+            option(MATRIXGAME_BUILD_INTEGRATED_APP "Link the historical integrated Switch application" OFF)
+            option(MATRIXGAME_INTEGRATED_ISOLATED_TEST "Use the isolated profile for the historical application" ON)
+            option(MATRIXGAME_INTEGRATED_E2E516_STARTUP "Use the original E2E516 game startup" OFF)
+            set(MATRIXGAME_INTEGRATED_OUTPUT_NAME "matrixgame-integrated-app" CACHE STRING "Integrated ELF basename")
+            set(application_output "${MATRIXGAME_INTEGRATED_OUTPUT_NAME}")
+        endif()
+        set(MATRIXGAME_PRODUCT_VERSION "0.1.0-test" CACHE STRING "Application version stored in metadata")
+        set(MATRIXGAME_PRODUCT_GIT_SHA "" CACHE STRING "Source revision for launch diagnostics")
+        set(MATRIXGAME_PRODUCT_DIRTY "0" CACHE STRING "Source modifications for launch diagnostics")
+        set(MATRIXGAME_PRODUCT_PROFILE "release" CACHE STRING "Build profile for launch diagnostics")
+        if(SRHD_SWITCH_PRODUCT OR MATRIXGAME_BUILD_INTEGRATED_APP)
             if(NOT EXISTS "${BRIDGE_RANGERS_HOST_ARCHIVE}" OR NOT EXISTS "${BRIDGE_RANGERS_OKGF_ARCHIVE}" OR NOT EXISTS "${BRIDGE_RANGERS_SOFTFLOAT_ARCHIVE}")
                 message(FATAL_ERROR "Integrated application requires verified Rangers, OKGF and softfloat SDK archives")
             endif()
-            if(NOT MATRIXGAME_INTEGRATED_OUTPUT_NAME MATCHES "^[A-Za-z0-9_.-]+$")
+            if(NOT application_output MATCHES "^[A-Za-z0-9_.-]+$")
                 message(FATAL_ERROR "Integrated ELF basename must not contain a path")
             endif()
-            if(MATRIXGAME_INTEGRATED_E2E516_STARTUP)
-                add_executable(matrixgame-integrated-app rangers_e2e516_main.cpp)
+            if(SRHD_SWITCH_PRODUCT)
+                string(LENGTH "${MATRIXGAME_PRODUCT_GIT_SHA}" SRHD_REVISION_LENGTH)
+                if(NOT SRHD_REVISION_LENGTH EQUAL 40 OR
+                   NOT MATRIXGAME_PRODUCT_GIT_SHA MATCHES "^[0-9a-f]+$" OR
+                   NOT MATRIXGAME_PRODUCT_DIRTY MATCHES "^[01]$" OR
+                   NOT MATRIXGAME_PRODUCT_PROFILE MATCHES "^(release|benchmark|debug)$")
+                    message(FATAL_ERROR "Invalid source revision or application build profile")
+                endif()
+                add_executable(matrixgame-integrated-app
+                    "${PORT_ROOT}/port/switch/app/main.cpp"
+                    "${PORT_ROOT}/port/switch/app/original_game.cpp")
+                target_compile_definitions(matrixgame-integrated-app PRIVATE
+                    "MATRIXGAME_PRODUCT_VERSION=\"${MATRIXGAME_PRODUCT_VERSION}\""
+                    "MATRIXGAME_PRODUCT_GIT_SHA=\"${MATRIXGAME_PRODUCT_GIT_SHA}\""
+                    "MATRIXGAME_PRODUCT_DIRTY=${MATRIXGAME_PRODUCT_DIRTY}"
+                    "MATRIXGAME_PRODUCT_PROFILE=\"${MATRIXGAME_PRODUCT_PROFILE}\"")
+                target_link_options(matrixgame-integrated-app PRIVATE
+                    "-Wl,--defsym=__srhd_build_id=ADDR(.note.gnu.build-id)")
+                if(MATRIXGAME_PRODUCT_PROFILE STREQUAL "benchmark")
+                    target_compile_definitions(matrixgame-integrated-app PRIVATE SRHD_RENDERER_BENCHMARK)
+                endif()
+                if(NOT MATRIXGAME_PRODUCT_PROFILE STREQUAL "release")
+                    target_compile_definitions(matrixgame-integrated-app PRIVATE SRHD_TEST_STORAGE)
+                endif()
+            elseif(MATRIXGAME_INTEGRATED_E2E516_STARTUP)
+                add_executable(matrixgame-integrated-app rangers_e2e516_main.cpp
+                    "${PORT_ROOT}/port/switch/app/original_game.cpp")
                 if(MATRIXGAME_INTEGRATED_OUTPUT_NAME MATCHES "^srhd-v([1-9][0-9]*)([-.].*)?$")
                     target_compile_definitions(matrixgame-integrated-app PRIVATE "MATRIXGAME_E2E516_VERSION=${CMAKE_MATCH_1}")
                 endif()
-                target_link_options(matrixgame-integrated-app PRIVATE -Wl,--wrap=_ZN5Robot22InitializeRobotRuntimeEv)
             else()
                 add_executable(matrixgame-integrated-app rangers_switch_main.cpp)
             endif()
-            if(MATRIXGAME_INTEGRATED_ISOLATED_TEST)
-                target_compile_definitions(matrixgame-integrated-app PRIVATE MATRIXGAME_ISOLATED_TEST)
+            if(SRHD_SWITCH_PRODUCT OR MATRIXGAME_INTEGRATED_E2E516_STARTUP)
+                target_link_options(matrixgame-integrated-app PRIVATE -Wl,--wrap=_ZN5Robot22InitializeRobotRuntimeEv)
+            endif()
+            if(SRHD_SWITCH_PRODUCT OR MATRIXGAME_INTEGRATED_ISOLATED_TEST)
                 target_sources(matrixgame-integrated-app PRIVATE rangers_com_throw_trace.cpp)
                 target_link_options(matrixgame-integrated-app PRIVATE -Wl,--wrap=__cxa_throw)
             endif()
-            if(NOT MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET STREQUAL "")
-                target_compile_definitions(matrixgame-integrated-app PRIVATE MATRIXGAME_FIXED_PRESET_NO_PERF_WRITER)
-            endif()
-            if(MATRIXGAME_INTEGRATED_BATTLE_AB)
-                target_compile_definitions(matrixgame-integrated-app PRIVATE MATRIXGAME_INTEGRATED_BATTLE_AB)
+            if(NOT SRHD_SWITCH_PRODUCT)
+                if(MATRIXGAME_INTEGRATED_ISOLATED_TEST)
+                    target_compile_definitions(matrixgame-integrated-app PRIVATE MATRIXGAME_ISOLATED_TEST)
+                endif()
+                if(NOT MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET STREQUAL "")
+                    target_compile_definitions(matrixgame-integrated-app PRIVATE MATRIXGAME_FIXED_PRESET_NO_PERF_WRITER)
+                endif()
+                if(MATRIXGAME_INTEGRATED_BATTLE_AB)
+                    target_compile_definitions(matrixgame-integrated-app PRIVATE MATRIXGAME_INTEGRATED_BATTLE_AB)
+                endif()
             endif()
             target_compile_features(matrixgame-integrated-app PRIVATE cxx_std_20)
-            target_include_directories(matrixgame-integrated-app PRIVATE "${PORT_ROOT}/port/switch/platform")
+            target_include_directories(matrixgame-integrated-app PRIVATE
+                "${PORT_ROOT}/port/switch/platform" "${PORT_ROOT}/port/switch/app")
             target_link_directories(matrixgame-integrated-app PRIVATE "${MATRIXGAME_DEVKITPRO}/libnx/lib" "${MATRIXGAME_DEVKITPRO}/portlibs/switch/lib")
             target_link_libraries(matrixgame-integrated-app PRIVATE
-                -Wl,--start-group matrixgame-rangers-integrated-session matrixgame-native-cache
+                -Wl,--start-group ${rangers_startup_library} matrixgame-native-cache
                 "${BRIDGE_RANGERS_HOST_ARCHIVE}" "${BRIDGE_RANGERS_OKGF_ARCHIVE}" "${BRIDGE_RANGERS_SOFTFLOAT_ARCHIVE}"
                 png z jpeg vorbisfile vorbis ogg m SDL2 EGL glapi drm_nouveau nx pthread -Wl,--end-group)
             # SDL's video object references the SDK default window even when
             # this application only uses SDL audio. Share our VI owner instead
             # of linking libnx's separate default-window startup owner.
             target_link_options(matrixgame-integrated-app PRIVATE "-specs=${MATRIXGAME_DEVKITPRO}/libnx/switch.specs" -fPIE -Wl,--gc-sections -Wl,--build-id=sha1 -Wl,--wrap=nwindowGetDefault)
-            set_target_properties(matrixgame-integrated-app PROPERTIES OUTPUT_NAME "${MATRIXGAME_INTEGRATED_OUTPUT_NAME}" SUFFIX ".elf")
+            set_target_properties(matrixgame-integrated-app PROPERTIES OUTPUT_NAME "${application_output}" SUFFIX ".elf")
         endif()
     endif()
 endif()

@@ -1,4 +1,4 @@
-#include "e2e4_quicksave_transaction.hpp"
+#include "quicksave_transaction.hpp"
 #include <cerrno>
 #include <filesystem>
 #include <fstream>
@@ -9,7 +9,7 @@
 #include <unistd.h>
 
 namespace fs = std::filesystem;
-using namespace srhd_awa::platform::e2e4_quicksave;
+using namespace srhd_awa::platform::quicksave;
 static unsigned chmod_calls{}, sync_calls{};
 static bool fail_sync{};
 // Export from the executable (-rdynamic) to reproduce libnx's missing

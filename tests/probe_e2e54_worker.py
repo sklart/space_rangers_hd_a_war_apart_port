@@ -62,6 +62,6 @@ int main() {
 }
 '''.replace('BODY',body)
 (out/'worker-failure.cpp').write_text(code)
-subprocess.run(['g++','-std=c++20','-O1','-g','-pthread','-fsanitize=address,undefined','-Iport/switch/platform',str(out/'worker-failure.cpp'),'port/switch/platform/e2e_threads.cpp','port/switch/platform/e2e_events.cpp','-o',str(out/'worker-failure')],check=True)
+subprocess.run(['g++','-std=c++20','-O1','-g','-pthread','-fsanitize=address,undefined','-Iport/switch/platform',str(out/'worker-failure.cpp'),'port/switch/platform/threading.cpp','port/switch/platform/e2e_events.cpp','-o',str(out/'worker-failure')],check=True)
 subprocess.run([str(out/'worker-failure')],check=True)
 print('actual ProcessRequests + real event/thread backends: bad_alloc releases idle/running events and marks dead worker unusable PASS')

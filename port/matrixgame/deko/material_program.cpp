@@ -54,14 +54,20 @@ DekoCombinerProgram::Packet DekoCombinerProgram::PrepareUniforms(Uniforms value,
     return out;
 }
 DekoCombinerProgram::Binding DekoCombinerProgram::PrepareUniformSlice(
-    Uniforms value,const std::array<DkResHandle,8>& textures,const VertexUniforms* vertex,bool alpha_target,
+    const Uniforms& value,const std::array<DkResHandle,8>& textures,const VertexUniforms* vertex,bool alpha_target,
     const PixelFogUniforms* fog,std::uint32_t shade,std::span<std::byte> storage,DkGpuAddr address)const{
+    const PixelFogUniforms disabled;
+    return PrepareUniformSlice(uniform_packet::Fragment{value,fog?*fog:disabled,shade,alpha_target},
+        textures,vertex,storage,address);
+}
+DekoCombinerProgram::Binding DekoCombinerProgram::PrepareUniformSlice(
+    const uniform_packet::Fragment& fragment,const std::array<DkResHandle,8>& textures,
+    const VertexUniforms* vertex,std::span<std::byte> storage,DkGpuAddr address)const{
+    const auto shade=fragment.controls[0];
     if(shade!=1 && shade!=2)throw Incomplete("native material shading mode outside FLAT/GOURAUD");
-    AlphaTarget(value,alpha_target);
     if(vertex && !VertexReady())throw Incomplete("material vertex program unavailable");
     if(address%DK_UNIFORM_BUF_ALIGNMENT)throw std::invalid_argument("material uniform slice alignment");
-    const PixelFogUniforms disabled;
-    uniform_packet::Write(storage,value,vertex,fog?*fog:disabled,shade);
+    uniform_packet::Write(storage,fragment.material,vertex,fragment.fog,shade);
     return {address,vertex!=nullptr,textures};
 }
 DekoCombinerProgram::Binding DekoCombinerProgram::PrepareVertexSlice(
@@ -87,11 +93,8 @@ void DekoCombinerProgram::Bind(dk::CmdBuf commands,const Binding& packet,bool bi
         if(bind_fixed_state || bind_vertex_uniforms)
             commands.bindUniformBuffer(DkStage_Vertex,0,packet.VertexAddress(),sizeof(VertexUniforms));
     }
-    if(bind_fixed_state || bind_fragment_uniforms){
-        commands.bindUniformBuffer(DkStage_Fragment,0,fragment,sizeof(Uniforms));
-        commands.bindUniformBuffer(DkStage_Fragment,1,fragment+uniform_packet::FogOffset,sizeof(PixelFogUniforms));
-        commands.bindUniformBuffer(DkStage_Fragment,2,fragment+uniform_packet::RasterOffset,16);
-    }
+    if(bind_fixed_state || bind_fragment_uniforms)
+        commands.bindUniformBuffer(DkStage_Fragment,0,fragment,sizeof(uniform_packet::Fragment));
     if(bind_fixed_state)commands.bindTextures(DkStage_Fragment,0,packet.textures);
 }
 }

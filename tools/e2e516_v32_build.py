@@ -29,10 +29,14 @@ def sha(path):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--version", type=int, choices=range(32,44), default=32)
-    version=parser.parse_args().version
+    parser.add_argument("--version", type=int, choices=range(32,64), default=32)
+    parser.add_argument("--date", default="20261130")
+    args=parser.parse_args()
+    if len(args.date)!=8 or not args.date.isascii() or not args.date.isdecimal():
+        parser.error("--date must use YYYYMMDD")
+    version=args.version
     name=f"srhd-v{version}"
-    work=ROOT / f"build/matrixgame/e2e516-v{version}-20261130"
+    work=ROOT / f"build/matrixgame/e2e516-v{version}-{args.date}"
     work.mkdir()
     env = dict(os.environ, DEVKITPRO="C:/devkitPro")
 

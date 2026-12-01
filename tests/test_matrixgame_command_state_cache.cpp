@@ -1,10 +1,91 @@
 #include "native_command_state_cache.hpp"
+#include "legacy_battle_profiles.hpp"
+#include "../port/matrixgame/deko/raster_state.hpp"
 #include <array>
 #include <cassert>
 #include <cstdio>
 using srhd_awa::matrixgame::platform3g::NativeCommandStateCache;
 int main(){
+ using namespace srhd_awa::matrixgame::platform3g;
+ static_assert(BattleCoreOptions == BattleV42Mask);
+ static_assert(BattleOptions(RendererProfile::BenchmarkControl) == BattleV62Mask);
+ static_assert(BattleOptions(RendererProfile::BenchmarkReference) == BattleV43Mask);
+ static_assert(BattleOptions(RendererProfile::Release) == BattleV63Mask);
+ static_assert(ParseBenchmarkProfile("reference\r\n") == RendererProfile::BenchmarkReference);
+ static_assert(ParseBenchmarkProfile("1\n") == RendererProfile::BenchmarkControl);
+ static_assert(ParseBenchmarkProfile("reference-other") == RendererProfile::Release);
+ static_assert(ParseBenchmarkProfile("") == RendererProfile::Release);
+ NativeOptimizationMask mask{7};
+ const auto previous=mask.Exchange(BattleV47Mask);
+ assert(previous==7 && unsigned(mask)==268435327u);
+ for(unsigned flag:{AssociativeGeometry,FusedIndexedGather,UniformHistory,DescriptorHistory})assert(mask&flag);
+ assert(mask.Exchange(BattleV42Mask)==BattleV47Mask);
+ assert(!(mask&ExtendedBattleOptimizations));
+ assert(mask.Exchange(previous)==BattleV42Mask && unsigned(mask)==7);
+ const auto future=1u<<31;
+ assert(mask.Exchange(future)==7 && unsigned(mask)==future);
+ assert(mask.Exchange(previous)==future && unsigned(mask)==7);
+ assert(mask.Exchange(BattleV48Mask)==7 && unsigned(mask)==536870783u);
+ assert(mask&OpportunisticSubmission);
+ assert(mask.Exchange(BattleV47Mask)==BattleV48Mask && !(mask&OpportunisticSubmission));
+ assert(mask.Exchange(BattleV49Mask)==BattleV47Mask && unsigned(mask)==1073741695u);
+ assert(mask&CachedPrimaryTargets);
+ assert(mask.Exchange(BattleV50Mask)==BattleV49Mask && unsigned(mask)==2147483519u);
+ assert(mask&ReuseIndexedVertexStorage);
+ assert(mask.Exchange(BattleV51Mask)==BattleV50Mask && unsigned(mask)==4294967167u);
+ assert(mask&CachedDrawValidation);
+ assert(mask.Exchange(BattleV53Mask)==BattleV51Mask && OptimizationBits(mask)==8589934463ull);
+ assert((mask&RepeatedSmallResidentMeshes) && (mask&CachedDrawValidation));
+ assert(mask.Exchange(0)==BattleV53Mask && OptimizationBits(mask)==0);
+ assert(mask.Exchange(BattleV54Mask)==0 && OptimizationBits(mask)==17179869055ull);
+ assert((mask&ReuseDecodedVertexRanges) && (mask&RepeatedSmallResidentMeshes));
+ assert(mask.Exchange(BattleV55Mask)==BattleV54Mask && OptimizationBits(mask)==34359738239ull);
+ assert(mask&RetainCombinerOnFactorChange);
+ assert(mask.Exchange(BattleV56Mask)==BattleV55Mask && OptimizationBits(mask)==274877906815ull);
+ assert(mask.Exchange(BattleV57Mask)==BattleV56Mask && OptimizationBits(mask)==2199023255423ull);
+ assert(mask.Exchange(BattleV58Mask)==BattleV57Mask && OptimizationBits(mask)==8796093022079ull);
+ assert(mask.Exchange(BattleV61Mask)==BattleV58Mask && OptimizationBits(mask)==281474976710527ull);
+ assert(mask.Exchange(BattleV62Mask)==BattleV61Mask && OptimizationBits(mask)==1125899906842495ull);
+ assert(mask.Exchange(BattleV63Mask)==BattleV62Mask && OptimizationBits(mask)==9007199254740863ull);
  NativeCommandStateCache cache;
+ {
+  srhd_awa::matrixgame::MeshStencilState stencil;
+  stencil.reference=0x101;stencil.read_mask=0x1aa;stencil.write_mask=0x255;
+  assert(stencil.DynamicKey()==0x55aa01 && stencil.PipelineState()==srhd_awa::matrixgame::MeshStencilState{});
+  stencil.enabled=true;
+  stencil.clockwise={3,4,5,6};
+  stencil.counterclockwise={7,8,1,2};
+  auto pipeline=stencil.PipelineState();
+  assert(pipeline.Face(true)==stencil.Face(true) && pipeline.Face(false)==stencil.Face(false));
+  stencil.two_sided=true;
+  assert(stencil.PipelineState().Face(false)==stencil.counterclockwise);
+  stencil.two_sided=false;
+  stencil.reference=13;
+  assert(stencil.PipelineState()==pipeline);
+  cache.StencilMasksBound(stencil.DynamicKey());
+  assert(!cache.NeedsStencilMasks(stencil.DynamicKey()));
+  cache.Invalidate();
+  assert(cache.NeedsStencilMasks(stencil.DynamicKey()));
+ }
+ {
+  using C=NativeCommandStateCache;
+  srhd_awa::matrixgame::MeshRasterState r;
+  assert(cache.ColorChanges(r.Words())==C::AllColorCommands);
+  cache.ColorBound(r.Words());
+  r.depth_write=false;
+  r.alpha_compare=srhd_awa::matrixgame::RasterCompare::Equal;
+  assert(cache.NeedsColor(r.Words()) && cache.ColorChanges(r.Words())==0);
+  r.alpha_test=true;
+  assert(cache.ColorChanges(r.Words())==C::ColorState);
+  cache.ColorBound(r.Words());
+  r.color_write=1;r.alpha_reference=9;
+  assert(cache.ColorChanges(r.Words())==(C::ColorWrite|C::AlphaRef));
+  cache.ColorBound(r.Words());
+  r.operation=srhd_awa::matrixgame::RasterBlendOperation::Maximum;
+  assert(cache.ColorChanges(r.Words())==C::BlendState);
+  cache.Invalidate();
+  assert(cache.ColorChanges(r.Words())==C::AllColorCommands);
+ }
  const std::array<float,4> a{.5f,.5f,1280,720},b{10.5f,.5f,100,80};
  assert(cache.NeedsVertexLayout() && cache.NeedsViewport(a));
  cache.VertexLayoutBound();cache.ViewportBound(a);
@@ -54,6 +135,9 @@ int main(){
  cache.Invalidate();assert(cache.NeedsSamplerSet(0x1000));
  assert(cache.NeedsImageSet(0x3000));cache.ImageSetBound(0x3000);
  assert(!cache.NeedsImageSet(0x3000) && cache.NeedsImageSet(0x4000));
+ assert(cache.NeedsImageSet(0x3000,3));
+ cache.ImageSetBound(0x3000,3);
+ assert(cache.NeedsImageSet(0x3000,8));
  cache.Invalidate();assert(cache.NeedsImageSet(0x3000));
  cache.VertexUniformsBound(0x4000);
  cache.VertexBufferBound(0x5000,192);cache.IndexBufferBound(0x6000,2);

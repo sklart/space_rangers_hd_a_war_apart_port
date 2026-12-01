@@ -136,7 +136,8 @@ public:
     // Diagnostic A/B for draw-count drains. Other completion paths keep their
     // explicit flush and every drain still waits for completion.
     void SetDrawDrainSdkFlush(bool enabled)noexcept;
-    unsigned ExchangeOptimizationMask(unsigned mask)noexcept;
+    std::uint64_t ExchangeOptimizationMask(std::uint64_t mask)noexcept;
+    std::uint64_t OptimizationMask()const noexcept;
     DeviceResult AbortNativeFrame()noexcept override;
     enum class BlockKind : unsigned {Draw,CommandSpill,CommandFixed,Count};
     static constexpr std::array<unsigned,5> BlockBucketLimits{16*1024,32*1024,64*1024,256*1024,1024*1024};
@@ -158,7 +159,15 @@ public:
         std::uint64_t extended_material_draws{};
         std::uint64_t packed_vertex_bytes_saved{},shader_invalidations_omitted{},descriptor_invalidations_omitted{};
         std::uint64_t short_vertex_uploads{};
+        std::uint64_t fused_index_draws{},fused_index_elements{};
+        std::uint64_t early_after_drain{};
+        std::uint64_t primary_target_fast_hits{};
+        std::uint64_t indexed_vertex_defaults_omitted{};
+        std::uint64_t cached_draw_rule_checks{};
+        std::uint64_t small_resident_hits{},small_resident_draws{};
+        std::uint64_t decoded_vertex_range_hits{},decoded_vertex_range_hit_bytes{};
         std::uint64_t vertex_layout_reuses{},viewport_reuses{},scissor_reuses{},multisample_reuses{},sampler_descriptor_reuses{},sampler_set_reuses{},sampler_slices_omitted{},sampler_bind_reuses{},image_descriptor_reuses{},image_set_reuses{},image_bind_reuses{},material_binding_reuses{},raster_reuses{},color_reuses{},line_reuses{},depth_reuses{};
+        std::uint64_t color_commands_omitted{},sampler_key_slots_omitted{};
         std::uint64_t block_pool_hits{},block_pool_misses{},block_pool_bytes{},texture_pressure_events{};
         std::uint64_t block_pool_larger_hits{},upload_requested_bytes{},upload_reserved_bytes{};
         ProfileTotals draw_cpu,vertex_decode,block_create,residency,command_encode,batch_wait,state_validation;

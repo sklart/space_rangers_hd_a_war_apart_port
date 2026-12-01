@@ -33,7 +33,7 @@ def main():
         extra_frozen[str(p)]={'bytes':p.stat().st_size,'sha256':sha(p)}
     cumulative=ROOT/'Switch-E2E5-TEST.nro';cumulative_hash='b1ef8236adc8cda13229e3f2d72851928d05214c4102758207bd188b6ade874c'
     assert sha(cumulative)==cumulative_hash
-    assert cumulative_hash.upper() in (ROOT/'docs/e2e5-coverage-matrix.md').read_text(encoding='utf-8')
+    assert cumulative_hash.upper() in (ROOT/'docs/archive/integration/e2e5-coverage-matrix.md').read_text(encoding='utf-8')
     primary=ROOT/'port/switch/Space Rangers HD - A War Apart.nro'
     hardware=read(ROOT/'build/hardware-20261023/input-manifest.json')
     for n,v in hardware.items():assert sha(ROOT/'logs/2026.10.23'/n)==v['sha256'],n

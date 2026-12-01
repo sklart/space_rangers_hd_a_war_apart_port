@@ -60,7 +60,7 @@ NRO, NACP/icon, пять оригинальных font assets и обе DKSH sha
 На SD копируется только новая NRO в `switch/matrixgame-diag/`;
 три прежних ресурса остаются в `switch/matrixgame-diag/game/`.
 Новый журнал и readbacks появятся в отдельном `logs/run-…/` рядом с первым
-каталогом. [Инструкция второго запуска](../docs/matrixgame-e2e527-second-run.md).
+каталогом. [Инструкция второго запуска](../docs/archive/integration/matrixgame-e2e527-second-run.md).
 
 Перед упаковкой и после неё проверяются fingerprints 15 защищённых объектов
 и 107 аппаратных файлов; первая NRO остаётся с SHA-256

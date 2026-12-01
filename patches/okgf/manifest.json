@@ -1,0 +1,14 @@
+{
+  "revision": "c01aa7a168a6f1772541501074b7bba1b96550ef",
+  "groups": [
+    {
+      "patch": "rescale.patch",
+      "files": {
+        "src/rescale.c": {
+          "before": "ff1dcf2d14818ea274c79062959e9100a1f89ccb547a7d04c036a2121bfe0d8c",
+          "after": "00d80fe60855f41639c39a4b1efba05cc7c999a3b843bee3d2ae9ea0860e0b44"
+        }
+      }
+    }
+  ]
+}

@@ -27,7 +27,7 @@ public:
     Combiner();
     void Set(std::uint32_t stage,std::uint32_t reg,std::uint32_t value);
     std::uint32_t Get(std::uint32_t stage,std::uint32_t reg)const;
-    void Factor(std::uint32_t argb)noexcept;
+    void Factor(std::uint32_t argb,bool retain_prepared=false)noexcept;
     void Bind(std::uint32_t stage,bool present);
     // This validates a draw, not individual setters: the original callbacks
     // change op/arguments/result in separate calls and leave transient states.

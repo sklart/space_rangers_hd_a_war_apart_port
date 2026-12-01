@@ -9,6 +9,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  switch-port-contracts:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        preset: [host-fast, host-sanitizers]
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y cmake zlib1g-dev
+      - run: python3 tools/test.py --suite fast ${{ matrix.preset == 'host-sanitizers' && '--sanitizers' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.preset }}-logs
+          path: build/checks/runs/fast-*/*.log
+      - name: Verify the product source overlay
+        if: matrix.preset == 'host-fast'
+        run: |
+          git submodule update --init upstream/cpp upstream/matrixgame
+          python3 tools/prepare_rangers_sources.py --runtime-output build/checks/rangers-runtime/source
+          python3 tools/prepare_matrixgame_sources.py --output build/checks/matrixgame/prepared-engine
+          python3 tools/prepare_matrixlib_core_sources.py --output build/checks/matrixlib-core/prepared-source
+
   e2e5-fast:
     runs-on: ubuntu-24.04
     steps:
@@ -62,14 +84,6 @@ jobs:
             $(pkg-config --cflags --libs sdl2) -pthread \
             -o build/e2e4-sanitizers/sdl_audio
           build/e2e4-sanitizers/sdl_audio
-          g++ -std=gnu++20 -O1 -g -fno-omit-frame-pointer \
-            -fsanitize=address,undefined -Iport/switch/platform \
-            tests/test_e2e4_quicksave_transaction.cpp \
-            port/switch/platform/e2e4_quicksave_transaction.cpp \
-            port/switch/platform/user_root.cpp -lz \
-            -o build/e2e4-sanitizers/quicksave_transaction
-          build/e2e4-sanitizers/quicksave_transaction \
-            build/e2e4-sanitizers/quicksave-test
           g++ -std=c++20 -O1 -g -fno-omit-frame-pointer \
             -fsanitize=address,undefined -Iport/switch/platform \
             tests/e2e5_pointer_payload_test.cpp -pthread \
@@ -281,13 +295,13 @@ jobs:
           cmake --build build/mg-core-asan --parallel 2
           ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
             ctest --test-dir build/mg-core-asan --output-on-failure
-      - name: Original MatrixGame navigation lifecycle and buffers with ASan and UBSan
-        run: |
-          cmake -S port/matrixgame/native-engine -B build/mg-navigation-asan \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCORE_SANITIZERS=ON -DBUILD_TESTING=ON
-          cmake --build build/mg-navigation-asan --target matrixgame-native-navigation-test matrixgame-native-lifecycle-test matrixgame-native-big-buffer-test matrixgame-native-buffer-fault-test --parallel 2
-          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
-            ctest --test-dir build/mg-navigation-asan -R '^matrixgame-native-(navigation-contract|lifecycle-contract|big-buffer-contract|buffer-allocation-fault)$' --output-on-failure --no-tests=error
+      - name: MatrixGame input, applets, navigation and buffers with ASan and UBSan
+        run: python3 tools/test.py --suite matrixgame --jobs 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matrixgame-sanitizer-logs
+          path: build/checks/runs/matrixgame-*/*.log
       - name: Native MatrixLib CFile and RNG threads with ThreadSanitizer
         run: |
           cmake -S port/matrixgame/native-core -B build/mg-core-tsan \
@@ -358,8 +372,6 @@ jobs:
         run: make -C port/switch host-e2e4-protected-state-test
       - name: E2E-4 save replacement failure paths
         run: make -C port/switch host-e2e4-save-replace-test
-      - name: E2E-4 recoverable quicksave transaction
-        run: make -C port/switch host-e2e4-quicksave-transaction-test
       - name: E2E-4 PCM mixer
         run: make -C port/switch host-e2e4-audio-mixer-test
       - name: E2E-4 streaming PCM ring

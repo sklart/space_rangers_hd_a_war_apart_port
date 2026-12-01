@@ -118,7 +118,8 @@ def run(binary: Path, game_root: Path, library_dir: Path, timeout: int,
         expect_load_rejection: bool = False,
         preserve_save: Path | None = None,
         load_end_turns: int = 1,
-        resave_after_load: bool = False) -> dict:
+        resave_after_load: bool = False,
+        exit_from_menu: bool = False) -> dict:
     binary = binary.resolve(strict=True)
     game_root = game_root.resolve(strict=True)
     library_dir = library_dir.resolve(strict=True)
@@ -197,6 +198,8 @@ def run(binary: Path, game_root: Path, library_dir: Path, timeout: int,
         env["SDL_AUDIODRIVER"] = "disk"
         env["SDL_DISKAUDIOFILE"] = str(audio_path)
         env["SDL_DISKAUDIODELAY"] = "11"
+    if exit_from_menu:
+        env["E2E5_HOST_EXIT_FROM_MENU"] = "1"
     if auto_new_game or auto_start_game or auto_select_dialog or mouse_new_game or auto_advance_dialog or auto_quicksave or auto_takeoff or manual_save:
         env["E2E5_HOST_AUTO_NEW_GAME"] = "1"
     if mouse_new_game:
@@ -251,6 +254,10 @@ def run(binary: Path, game_root: Path, library_dir: Path, timeout: int,
             current = ""
             if seen_frame is None and e2e_log.is_file():
                 seen_frame = FRAME.search(read_log(e2e_log))
+            if exit_from_menu:
+                # This scenario ends only when the game returns on its own.
+                time.sleep(0.1)
+                continue
             if (auto_new_game or auto_start_game or auto_select_dialog or mouse_new_game or
                     auto_advance_dialog or auto_quicksave or auto_takeoff or manual_save or load_save is not None or
                     auto_options or os.environ.get("E2E5_HOST_MENU_PROBE")) and e2e_log.is_file():
@@ -394,6 +401,9 @@ def run(binary: Path, game_root: Path, library_dir: Path, timeout: int,
         state = "EXIT_BEFORE_FIRST_FRAME"
     full_e2e_log = read_log(e2e_log)
     full_game_log = read_log(game_log)
+    exit_requested = "HOST main menu exit requested" in full_e2e_log
+    exit_confirmed = "HOST main menu exit confirmed" in full_e2e_log
+    program_returned = "HOST ProgramMain returned after menu exit" in full_stderr
     callback_offset = full_e2e_log.find("dialog choice callback complete")
     after_callback = full_e2e_log[callback_offset:] if callback_offset >= 0 else ""
     dispatches = [int(match.group(1)) for match in SCREEN_DISPATCH.finditer(full_e2e_log)]
@@ -464,6 +474,10 @@ def run(binary: Path, game_root: Path, library_dir: Path, timeout: int,
         },
         "status": state,
         "menu_probe_completed": "HOST menu probe completed" in full_e2e_log,
+        "menu_exit_requested": exit_requested,
+        "menu_exit_confirmed": exit_confirmed,
+        "menu_exit_completed": (exit_from_menu and exit_requested and exit_confirmed
+                                and program_returned and process.returncode == 0 and not stopped_by_probe),
         "arcade_60_frames": "screen RunContinuous frames=60" in full_e2e_log[
             full_e2e_log.find("screen dispatch id=21 "):] if "screen dispatch id=21 " in full_e2e_log else False,
         "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
@@ -644,6 +658,8 @@ def main() -> None:
     parser.add_argument("--capture-audio", action="store_true")
     parser.add_argument("--auto-options", action="store_true")
     parser.add_argument("--auto-takeoff", action="store_true")
+    parser.add_argument("--exit-from-menu", action="store_true",
+                        help="confirm quit in the main menu and wait for ProgramMain to return")
     parser.add_argument("--cfg-file", type=Path,
                         help="copy this CFG.TXT into the isolated user directory")
     parser.add_argument("--new-game-file", type=Path,
@@ -655,6 +671,11 @@ def main() -> None:
         parser.error("--game-root or GAME_ROOT and a positive --timeout are required")
     if args.capture_audio and args.timeout > 80:
         parser.error("--capture-audio requires --timeout at most 80 seconds")
+    if args.exit_from_menu and any((args.auto_new_game, args.auto_start_game, args.auto_select_dialog,
+                                    args.auto_advance_dialog, args.auto_quicksave, args.manual_save,
+                                    args.load_save, args.load_manual_save, args.mouse_new_game,
+                                    args.capture_audio, args.auto_options, args.auto_takeoff)):
+        parser.error("--exit-from-menu requires a separate run from the other scenarios")
     print(json.dumps(run(args.binary, args.game_root, args.library_dir,
                          args.timeout, args.crash_trace,
                          args.continue_after_frame, args.auto_new_game,
@@ -665,7 +686,7 @@ def main() -> None:
                          args.lang_file, args.auto_takeoff, args.new_game_file,
                          args.manual_save, args.load_manual_save,
                          args.expect_load_rejection, args.preserve_save,
-                         args.load_end_turns, args.resave_after_load), indent=2))
+                         args.load_end_turns, args.resave_after_load, args.exit_from_menu), indent=2))
 
 
 if __name__ == "__main__":

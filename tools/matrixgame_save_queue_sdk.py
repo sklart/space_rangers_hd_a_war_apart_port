@@ -42,7 +42,7 @@ try:
     source = OUT / 'aSaveLoad.cpp'
     generated_source(OVERLAY, source, audio_on=True, e2e5_profile=True, script_width=True)
     text = source.read_text(encoding='utf-8')
-    assert text.count('e2e5_save_commit_wait::SaveCall save_call;') == 1
+    assert text.count('save_queue::SaveCall save_call;') == 1
     obj = OUT / 'aSaveLoad.o'
     run('compile', [flags['compiler'], *flags['flags'], '-c', source, '-o', obj])
     archive = OUT / 'liboriginal-rangers-host-savequeue.a'
@@ -57,7 +57,7 @@ try:
                   archive_sha256=sha(archive), old_archive_sha256=old_hash, changed_members=changed,
                   old_members_sha256=before, members_sha256=after,
                   source_sha256=sha(source), overlay_sha256=sha(OVERLAY),
-                  guard_sha256=sha(ROOT / 'port/switch/platform/e2e5_save_commit_wait.hpp'),
+                  guard_sha256=sha(ROOT / 'port/switch/platform/save_queue.hpp'),
                   transform_sha256=sha(ROOT / 'tools/matrixgame_save_commit_wait.py'))
 finally:
     (OUT / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')

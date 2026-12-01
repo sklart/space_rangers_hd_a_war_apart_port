@@ -35,7 +35,7 @@ Switch ещё не запускалась. Первый точный аппар�
 manifest.json, build-inputs.json, resources.json, README.md и SHA256SUMS.txt.
 Для hbmenu на SD нужна только NRO плюс три личных игровых файла по инструкции.
 
-[Инструкция первого запуска](../docs/matrixgame-e2e527-first-run.md) описывает
+[Инструкция первого запуска](../docs/archive/integration/matrixgame-e2e527-first-run.md) описывает
 ожидаемые экраны, возможные ошибки и извлечение всего уникального каталога
 `sd:/switch/matrixgame-diag/logs/run-…/` после завершения приложения.
 Он может содержать run.jsonl, smoke.bgra, original-first.bgra и output/.

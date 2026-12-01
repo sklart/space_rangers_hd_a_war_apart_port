@@ -231,6 +231,6 @@ MatrixGame и dependency pins чистые; игровые bytes не заком
 Основная NRO и GPU smoke **не пересобирались и не менялись**. Основные renderer,
 карта, аркада, save/recovery/Unicode, input и timer не редактировались.
 Причины фонов и задержек карты по-прежнему не установлены; hardware PASS нет.
-[Вечерний сценарий](../docs/e2e517-evening-switch-check.md) оставлен без изменений:
+[Вечерний сценарий](../docs/archive/integration/e2e517-evening-switch-check.md) оставлен без изменений:
 фактического недостатка инструкции не обнаружено. Новый SDK ELF E2E-5.18 в
 старый matrixgame-gpu-smoke.nro не включён. OC/Atmosphère/Horizon не менялись.

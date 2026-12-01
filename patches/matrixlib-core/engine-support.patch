@@ -1,0 +1,4179 @@
+--- /dev/null
++++ b/3GDeviceDefaults.cpp
+@@ -0,0 +1,51 @@
++// Original 3g.cpp S3D_Default; GPL-2.0-or-later. Not the full TU.
++#include "device_defaults.hpp"
++#include "platform_3g.hpp"
++#include "MatrixSampleStateManager.hpp"
++#include "math_types.hpp"
++#include <bit>
++using namespace srhd_awa::matrixgame;
++#define ASSERT_DX(call) platform3g::CheckDeviceResult((call),#call)
++void S3D_Default() {
++    auto& device=platform3g::ReadyDevice();
++    D3DXMATRIX mWorld;
++    D3DXMatrixIdentity(&mWorld);
++    ASSERT_DX(device.SetWorldTransform(std::bit_cast<platform3g::WorldMatrix>(mWorld)));
++
++    float fBias = -1.0f;
++
++    for (int i = 0; i < 8; i++) {
++        ASSERT_DX(g_Sampler.SetState(i, SamplerRegister::MagFilter, static_cast<std::uint32_t>(TextureFilter::Linear)));
++        ASSERT_DX(g_Sampler.SetState(i, SamplerRegister::MinFilter, static_cast<std::uint32_t>(TextureFilter::Linear)));
++
++        ASSERT_DX(device.SetSamplerState(i, SamplerRegister::AddressU, static_cast<std::uint32_t>(TextureAddress::Repeat)));
++        ASSERT_DX(device.SetSamplerState(i, SamplerRegister::AddressV, static_cast<std::uint32_t>(TextureAddress::Repeat)));
++
++        ASSERT_DX(g_Sampler.SetState(i, SamplerRegister::MipFilter, static_cast<std::uint32_t>(TextureFilter::Linear)));
++        ASSERT_DX(device.SetSamplerState(i, SamplerRegister::LodBias, std::bit_cast<std::uint32_t>(fBias)));
++
++        ASSERT_DX(device.ClearTexture(i));
++        ASSERT_DX(device.SetTextureStageState(i, platform3g::TextureStageRegister::TexcoordIndex, 0));
++    }
++
++    ASSERT_DX(device.SetRenderState(RasterRegister::ShadeMode, 2u));
++
++    // ASSERT_DX(device.SetRenderState(D3DRS_TEXTUREFACTOR,		0xffffffff ));
++
++    ASSERT_DX(device.SetRenderState(RasterRegister::BlendEnable, 0u));
++    ASSERT_DX(device.SetRenderState(RasterRegister::SourceBlend, static_cast<std::uint32_t>(RasterBlendFactor::SourceAlpha)));
++    ASSERT_DX(device.SetRenderState(RasterRegister::DestinationBlend, static_cast<std::uint32_t>(RasterBlendFactor::InverseSourceAlpha)));
++    ASSERT_DX(device.SetRenderState(RasterRegister::AlphaTest, 0u));
++    ASSERT_DX(device.SetRenderState(RasterRegister::AlphaReference, 0x08));
++    ASSERT_DX(device.SetRenderState(RasterRegister::AlphaCompare, static_cast<std::uint32_t>(RasterCompare::GreaterEqual)));
++
++    ASSERT_DX(device.SetRenderState(RasterRegister::CullMode, 3u));
++
++    ASSERT_DX(device.SetRenderState(RasterRegister::Lighting, 0u));
++
++    ASSERT_DX(device.SetRenderState(RasterRegister::DepthTest, 1u));
++    ASSERT_DX(device.SetRenderState(RasterRegister::DepthWrite, 1u));
++    ASSERT_DX(device.SetRenderState(RasterRegister::DepthCompare, static_cast<std::uint32_t>(RasterCompare::LessEqual)));
++    // ASSERT_DX(device.SetRenderState(RasterRegister::DepthCompare,				D3DCMP_LESS));
++}
++#undef ASSERT_DX
+--- /dev/null
++++ b/3GPlatformNative.cpp
+@@ -0,0 +1,190 @@
++// Original 3g.cpp DLL/input/WndProc paths; GPL-2.0-or-later.
++#include "platform_3g.hpp"
++#include "Form.hpp"
++#include "BaseDef.hpp"
++#include <algorithm>
++#ifdef DO_SMART_COLOROPS
++#error Native DLL bootstrap requires explicit texture-stage support for DO_SMART_COLOROPS.
++#endif
++namespace srhd_awa::matrixgame::platform3g {
++constexpr std::uint32_t WM_PAINT=15;
++constexpr std::uint32_t WM_ACTIVATEAPP=28;
++constexpr std::uint32_t WM_SETCURSOR=32;
++constexpr std::uint32_t WM_DESTROY=2;
++constexpr std::uint32_t WM_CLOSE=16;
++constexpr std::uint32_t WM_QUIT=18;
++constexpr std::uint32_t WM_MOUSEWHEEL=522;
++constexpr std::uint32_t WM_MOUSEMOVE=512;
++constexpr std::uint32_t WM_LBUTTONDOWN=513;
++constexpr std::uint32_t WM_LBUTTONDBLCLK=515;
++constexpr std::uint32_t WM_RBUTTONDOWN=516;
++constexpr std::uint32_t WM_RBUTTONDBLCLK=518;
++constexpr std::uint32_t WM_MBUTTONDOWN=519;
++constexpr std::uint32_t WM_LBUTTONUP=514;
++constexpr std::uint32_t WM_RBUTTONUP=517;
++constexpr std::uint32_t WM_MBUTTONUP=520;
++constexpr std::uint32_t WM_KEYDOWN=256;
++constexpr std::uint32_t WM_SYSKEYDOWN=260;
++constexpr std::uint32_t WM_KEYUP=257;
++constexpr std::uint32_t WM_SYSKEYUP=261;
++constexpr std::uint32_t VK_LBUTTON=1;
++constexpr std::uint32_t VK_RBUTTON=2;
++constexpr std::uint32_t VK_MBUTTON=4;
++constexpr std::uint32_t GFLAG_KEEPALIVE=512;
++constexpr std::uint32_t GFLAG_APPACTIVE=1;
++constexpr std::uint32_t GFLAG_FULLSCREEN=8;
++constexpr std::uint32_t GFLAG_APPCLOSE=4;
++static std::uint16_t HIWORD(std::uintptr_t x){return std::uint16_t(x>>16);}
++static std::uint16_t LOWORD(std::uintptr_t x){return std::uint16_t(x);}
++void InitAsDLL(void* hinst,Window& window,Device& device) {
++    try {
++
++    // RECT tr;
++
++    Deinit();
++    auto& s=Current();
++
++    s.module = hinst;
++    s.window_identity = window.Identity();
++    s.external = true;
++
++    s.device = &device;
++    s.window = &window;
++    s.attachment=window.Attach(WindowProcedure);
++    if(!s.attachment)throw std::logic_error("window returned no attachment");
++    s.caps=device.ReadCaps();
++
++    if(s.caps.calibrate_gamma)s.flags |= 1u<<5;else s.flags &= ~(1u<<5);
++
++    if(s.caps.calibrate_gamma)for(std::uint32_t i=0;i<std::min(2u,s.caps.swapchain_count);++i) {
++        s.saved_gamma[i]=device.ReadGamma(i);s.gamma_saved[i]=true;
++    }
++
++    s.available_texture_mib=static_cast<int>(device.AvailableTextureBytes()/(1024*1024));
++
++    Current().ready=true;
++    } catch(...) {Deinit();throw;}
++}
++bool processInput(std::uint32_t message,std::uintptr_t wParam,std::intptr_t lParam)
++{
++    int16_t mouse_y = HIWORD(lParam);
++    int16_t mouse_x = LOWORD(lParam);
++    int16_t hi_wparam = HIWORD(wParam);
++
++    bool propagate = false;
++
++    switch (message)
++    {
++        case WM_MOUSEWHEEL:
++            g_FormCur->MouseKey(B_WHEEL, hi_wparam / 120, mouse_x, mouse_y);
++            break;
++        case WM_MOUSEMOVE:
++            g_FormCur->MouseMove(mouse_x, mouse_y);
++            break;
++        case WM_LBUTTONDOWN:
++            g_FormCur->MouseKey(B_DOWN, VK_LBUTTON, mouse_x, mouse_y);
++            break;
++        case WM_LBUTTONDBLCLK:
++            g_FormCur->MouseKey(B_DOUBLE, VK_LBUTTON, mouse_x, mouse_y);
++            break;
++        case WM_RBUTTONDOWN:
++            g_FormCur->MouseKey(B_DOWN, VK_RBUTTON, mouse_x, mouse_y);
++            break;
++        case WM_RBUTTONDBLCLK:
++            g_FormCur->MouseKey(B_DOUBLE, VK_RBUTTON, mouse_x, mouse_y);
++            break;
++        case WM_MBUTTONDOWN:
++            g_FormCur->MouseKey(B_DOWN, VK_MBUTTON, mouse_x, mouse_y);
++            break;
++        case WM_LBUTTONUP:
++            g_FormCur->MouseKey(B_UP, VK_LBUTTON, mouse_x, mouse_y);
++            break;
++        case WM_RBUTTONUP:
++            g_FormCur->MouseKey(B_UP, VK_RBUTTON, mouse_x, mouse_y);
++            break;
++        case WM_MBUTTONUP:
++            g_FormCur->MouseKey(B_UP, VK_MBUTTON, mouse_x, mouse_y);
++            break;
++        case WM_KEYDOWN:
++        case WM_SYSKEYDOWN:
++            g_FormCur->Keyboard(true, wParam);
++            propagate = true;
++            break;
++        case WM_KEYUP:
++        case WM_SYSKEYUP:
++            g_FormCur->Keyboard(false, wParam);
++            propagate = true;
++            break;
++        default:
++            propagate = true;
++            break;
++    }
++
++    return propagate;
++}
++std::intptr_t WindowProcedure(Window& window,std::uint32_t message,std::uintptr_t wParam,std::intptr_t lParam)
++{
++    switch (message)
++    {
++        case WM_PAINT:
++            break;
++        // case WM_ACTIVATE:
++        case WM_ACTIVATEAPP:
++        {
++            if (FLAG(Current().flags, GFLAG_KEEPALIVE))
++            {
++                // don't minimize or pause the game when keepalive flag is set
++                break;
++            }
++            if (wParam != 0)
++            {
++                SETFLAG(Current().flags, GFLAG_APPACTIVE);
++                if (FLAG(Current().flags, GFLAG_FULLSCREEN))
++                {
++                    window.Show(Visibility::Maximized);
++                }
++                else
++                {
++                    window.Show(Visibility::Restored);
++                }
++                // if (g_D3DD->TestCooperativeLevel() == D3DERR_DEVICENOTRESET) {g_D3DD->Reset(&g_D3Dpp);}
++                if (g_FormCur)
++                {
++                    g_FormCur->SystemEvent(SYSEV_ACTIVATED);
++                }
++            }
++            else
++            {
++                RESETFLAG(Current().flags, GFLAG_APPACTIVE);
++                if (g_FormCur)
++                {
++                    g_FormCur->SystemEvent(SYSEV_DEACTIVATING);
++                }
++
++                window.Show(Visibility::Minimized);
++                window.ReleaseCursor();
++            }
++            break;
++        }
++        case WM_SETCURSOR:
++            return true;  // prevent Windows from setting cursor to window class cursor
++        case WM_DESTROY:
++        case WM_CLOSE:
++        case WM_QUIT:
++            SETFLAG(Current().flags, GFLAG_APPCLOSE);
++            //          PostQuitMessage(0);
++            return 0;
++    }
++
++    if (g_FormCur && FLAG(Current().flags, GFLAG_APPACTIVE))
++    {
++        bool propagate = processInput(message, wParam, lParam);
++        if (!propagate)
++        {
++            return 0;
++        }
++    }
++
++    return window.DefaultMessage(message,wParam,lParam);
++}
++}
+--- a/BigIB.hpp
++++ b/BigIB.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_C92EF5672FE98A1E
++#define SRHD_MATRIXGAME_SOURCE_HEADER_C92EF5672FE98A1E
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -6,7 +8,7 @@
+ #ifndef BIGIB_INCLUDE
+ #define BIGIB_INCLUDE
+ 
+-#include "D3DControl.hpp"
++#include "big_buffer_bridge.hpp"
+ 
+ #define BIB_DIRTY_PART  SETBIT(0)
+ #define BIB_NONEED_PART SETBIT(1)
+@@ -35,12 +37,12 @@
+     void MarkNoNeed(CBigIB *bib);
+ 
+     int size;  // in bytes
+-    WORD *inds;
++    std::uint16_t *inds;
+ };
+ 
+ struct SBigIBPart {
+     SBigIBSource *source;
+-    DWORD flags;
++    std::uint32_t flags;
+ };
+ 
+ struct SBigIBOne {
+@@ -48,7 +50,7 @@
+     int count;
+     int noneedcount;
+     int ibsize;  // in bytes
+-    D3D_IB ib;
++    ::srhd_awa::matrixgame::buffers::IndexBuffer* ib;
+ 
+     void PrepareIB(void);
+     void SetOneIndex(int one) {
+@@ -67,7 +69,13 @@
+     int m_LastOne;
+ 
+     CBigIB(CHeap *heap) : CMain(), m_IB_array(NULL), m_IB_count(0), m_LastOne(-1), m_Heap(heap){};
+-    ~CBigIB(){};
++    ~CBigIB() {
++        if (m_IB_array) {
++            ReleaseBuffers();
++            for (int i=0;i<m_IB_count;++i) HFree(m_IB_array[i].parts,m_Heap);
++            HFree(m_IB_array,m_Heap);
++        }
++    };
+ 
+ public:
+     friend struct SBigIBSource;
+@@ -82,10 +90,10 @@
+ };
+ 
+ __inline void SBigIBOne::PrepareIB(void) {
+-    if (IS_IB(ib))
++    if (NATIVE_BUF_IS(ib))
+         return;
+     // CREATE_IBM16(ibsize, ib);
+-    CREATE_IB16(ibsize, ib);
++    NATIVE_BUF_CREATE_IB16(ibsize, ib);
+ }
+ 
+ __inline int SBigIBSource::Select(CBigIB *bib) {
+@@ -94,7 +102,7 @@
+         return -1;
+ 
+     if (bib->m_LastOne != one) {
+-        ASSERT_DX(g_D3DD->SetIndices(GET_IB(bib->m_IB_array[one].ib)));
++        ::srhd_awa::matrixgame::buffers::Current().BindIndex(NATIVE_BUF_GET(bib->m_IB_array[one].ib));
+         bib->m_LastOne = one;
+     }
+     return base;
+@@ -117,10 +125,10 @@
+         bibo->PrepareIB();
+         if (bibo->ib == NULL)
+             return true;
+-        WORD *idx;
+-        LOCKP_IB(bibo->ib, base * sizeof(WORD), size, &idx);
++        std::uint16_t *idx;
++        NATIVE_BUF_LOCK_PART(bibo->ib, base * sizeof(std::uint16_t), size, &idx);
+         memcpy(idx, inds, size);
+-        UNLOCK_IB(bibo->ib);
++        NATIVE_BUF_UNLOCK(bibo->ib);
+ 
+         RESETFLAG(bibo->parts[part].flags, BIB_DIRTY_PART);
+         RESETFLAG(bibo->parts[part].flags, BIB_NONEED_PART);
+@@ -152,7 +160,7 @@
+                 SETFLAG(bibo->parts[i].flags, BIB_DIRTY_PART);
+                 SETFLAG(bibo->parts[i].flags, BIB_NONEED_PART);
+             }
+-            DESTROY_IB(bibo->ib);
++            NATIVE_BUF_DESTROY(bibo->ib);
+         }
+         else {
+             // there are some need parts. just mark current as "no need"
+@@ -172,7 +180,7 @@
+         bibo->noneedcount = bibo->count;
+ 
+         if (bibo->ib)
+-            DESTROY_IB(bibo->ib);
++            NATIVE_BUF_DESTROY(bibo->ib);
+     }
+ }
+ 
+@@ -205,7 +213,8 @@
+                         m_IB_array[i].parts[j].flags = BIB_DIRTY_PART | BIB_NONEED_PART;
+                     }
+ 
+-                    DESTROY_IB(m_IB_array[i].ib);
++                    NATIVE_BUF_DESTROY(m_IB_array[i].ib);
++                    m_IB_array[i].noneedcount = m_IB_array[i].count;
+                 }
+ 
+                 m_IB_array[i].parts = (SBigIBPart *)HAllocEx(m_IB_array[i].parts,
+@@ -239,7 +248,7 @@
+ 
+     int part = m_IB_array[index].count - 1;
+ 
+-    src->base = m_IB_array[index].ibsize / sizeof(WORD);
++    src->base = m_IB_array[index].ibsize / sizeof(std::uint16_t);
+     src->one = index;
+     src->part = part;
+     m_IB_array[index].parts[part].flags = BIB_DIRTY_PART | BIB_NONEED_PART;
+@@ -271,7 +280,7 @@
+             // so, whole vbone should be dirty...
+ 
+             ASSERT(m_IB_array[src->one].ib != NULL);
+-            DESTROY_VB(m_IB_array[src->one].ib);
++            NATIVE_BUF_DESTROY(m_IB_array[src->one].ib);
+ 
+             // mark all as dirty
+             for (i = 0; i < src->part; ++i) {
+@@ -280,7 +289,7 @@
+         }
+     }
+ 
+-    int dbase = src->size / sizeof(WORD);
++    int dbase = src->size / sizeof(std::uint16_t);
+ 
+     for (int i = src->part + 1; i < m_IB_array[src->one].count; ++i) {
+         m_IB_array[src->one].parts[i - 1].flags = BIB_NONEED_PART | BIB_DIRTY_PART;
+@@ -296,7 +305,7 @@
+         // lets destroy this vbone
+         HFree(m_IB_array[src->one].parts, m_Heap);
+         if (m_IB_array[src->one].ib) {
+-            DESTROY_IB(m_IB_array[src->one].ib);
++            NATIVE_BUF_DESTROY(m_IB_array[src->one].ib);
+         }
+ 
+         if (src->one < (m_IB_count - 1)) {
+@@ -317,4 +326,5 @@
+     return false;
+ }
+ 
+-#endif
+\ No newline at end of file
++#endif
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_C92EF5672FE98A1E
+--- a/BigVB.hpp
++++ b/BigVB.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_A36D179ED21D486E
++#define SRHD_MATRIXGAME_SOURCE_HEADER_A36D179ED21D486E
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -6,7 +8,7 @@
+ #ifndef BIGVB_INCLUDE
+ #define BIGVB_INCLUDE
+ 
+-#include "D3DControl.hpp"
++#include "big_buffer_bridge.hpp"
+ 
+ #define BVB_DIRTY_PART  SETBIT(0)
+ #define BVB_NONEED_PART SETBIT(1)
+@@ -47,7 +49,7 @@
+ template <class V>
+ struct SBigVBPart {
+     SBigVBSource<V> *source;
+-    DWORD flags;
++    std::uint32_t flags;
+ };
+ 
+ template <class V>
+@@ -56,7 +58,7 @@
+     int count;
+     int noneedcount;
+     int vbsize;  // in bytes
+-    D3D_VB vb;
++    ::srhd_awa::matrixgame::buffers::VertexBuffer* vb;
+ 
+     void PrepareVB(void);
+     void SetOneIndex(int one) {
+@@ -80,7 +82,13 @@
+ #endif
+ 
+     CBigVB(CHeap *heap) : CMain(), m_VB_array(NULL), m_VB_count(0), m_LastOne(-1), m_Heap(heap){};
+-    ~CBigVB(){};
++    ~CBigVB() {
++        if (m_VB_array) {
++            ReleaseBuffers();
++            for (int i=0;i<m_VB_count;++i) HFree(m_VB_array[i].parts,m_Heap);
++            HFree(m_VB_array,m_Heap);
++        }
++    };
+ 
+ public:
+     friend struct SBigVBSource<V>;
+@@ -103,13 +111,13 @@
+ 
+ template <class V>
+ inline void SBigVBOne<V>::PrepareVB(void) {
+-    if (IS_VB(vb))
++    if (NATIVE_BUF_IS(vb))
+         return;
+     // CREATE_VBM(vbsize, V::FVF, vb);
+ 
+     for (;;) {
+-        CREATE_VB(vbsize, V::FVF, vb);
+-        if (!(IS_VB(vb))) {
++        NATIVE_BUF_CREATE_VB(vbsize, V::FVF, vb);
++        if (!(NATIVE_BUF_IS(vb))) {
+ #ifdef _DEBUG
+             SETFLAG(g_Flags, GFLAG_EXTRAFREERES);  // extra free resources
+             RESETFLAG(g_Flags, GFLAG_RENDERINPROGRESS);
+@@ -127,7 +135,7 @@
+         return -1;
+ 
+     if (bvb->m_LastOne != one) {
+-        ASSERT_DX(g_D3DD->SetStreamSource(0, GET_VB(bvb->m_VB_array[one].vb), 0, sizeof(V)));
++        ::srhd_awa::matrixgame::buffers::Current().BindVertex(NATIVE_BUF_GET(bvb->m_VB_array[one].vb), 0, sizeof(V));
+         bvb->m_LastOne = one;
+     }
+     return base;
+@@ -145,7 +153,7 @@
+ 
+ template <class V>
+ inline bool SBigVBSource<V>::Prepare(CBigVB<V> *bvb, int stl) {
+-    DTRACE();
++    
+ #ifdef _DEBUG
+     bvb->m_Preparewas = true;
+ #endif
+@@ -159,9 +167,9 @@
+         if (bvbo->vb == NULL)
+             return true;
+         V *v;
+-        LOCKP_VB(bvbo->vb, base * sizeof(V), stl, &v);
++        NATIVE_BUF_LOCK_PART(bvbo->vb, base * sizeof(V), stl, &v);
+         memcpy(v, verts, stl);
+-        UNLOCK_VB(bvbo->vb);
++        NATIVE_BUF_UNLOCK(bvbo->vb);
+ 
+         RESETFLAG(bvbo->parts[part].flags, BVB_DIRTY_PART);
+         RESETFLAG(bvbo->parts[part].flags, BVB_NONEED_PART);
+@@ -180,7 +188,7 @@
+ 
+ template <class V>
+ inline bool SBigVBSource<V>::Prepare(CBigVB<V> *bvb) {
+-    DTRACE();
++    
+ #ifdef _DEBUG
+     bvb->m_Preparewas = true;
+ #endif
+@@ -194,9 +202,9 @@
+         if (bvbo->vb == NULL)
+             return true;
+         V *v;
+-        LOCKP_VB(bvbo->vb, base * sizeof(V), size, &v);
++        NATIVE_BUF_LOCK_PART(bvbo->vb, base * sizeof(V), size, &v);
+         memcpy(v, verts, size);
+-        UNLOCK_VB(bvbo->vb);
++        NATIVE_BUF_UNLOCK(bvbo->vb);
+ 
+         RESETFLAG(bvbo->parts[part].flags, BVB_DIRTY_PART);
+         RESETFLAG(bvbo->parts[part].flags, BVB_NONEED_PART);
+@@ -238,7 +246,7 @@
+                 SETFLAG(bvbo->parts[i].flags, BVB_DIRTY_PART);
+                 SETFLAG(bvbo->parts[i].flags, BVB_NONEED_PART);
+             }
+-            DESTROY_VB(bvbo->vb);
++            NATIVE_BUF_DESTROY(bvbo->vb);
+         }
+         else {
+             // there are some need parts. just mark current as "no need"
+@@ -259,7 +267,7 @@
+         bvbo->noneedcount = bvbo->count;
+ 
+         if (bvbo->vb)
+-            DESTROY_VB(bvbo->vb);
++            NATIVE_BUF_DESTROY(bvbo->vb);
+     }
+ }
+ 
+@@ -293,14 +301,15 @@
+                         m_VB_array[i].parts[j].flags = BVB_DIRTY_PART | BVB_NONEED_PART;
+                     }
+ 
+-                    DESTROY_VB(m_VB_array[i].vb);
++                    NATIVE_BUF_DESTROY(m_VB_array[i].vb);
++                    m_VB_array[i].noneedcount = m_VB_array[i].count;
+                 }
+ 
+                 int cc = m_VB_array[i].count;
+-                m_VB_array[i].count = cc + 1;
+                 m_VB_array[i].parts =
+                         (SBigVBPart<V> *)HAllocEx(m_VB_array[i].parts, sizeof(SBigVBPart<V>) * (cc + 1), m_Heap);
+                 m_VB_array[i].parts[cc].source = src;
++                m_VB_array[i].count = cc + 1;
+                 index = i;
+                 break;
+             }
+@@ -361,7 +370,7 @@
+             // so, whole vbone should be dirty...
+ 
+             ASSERT(m_VB_array[src->one].vb != NULL);
+-            DESTROY_VB(m_VB_array[src->one].vb);
++            NATIVE_BUF_DESTROY(m_VB_array[src->one].vb);
+ 
+             // mark all as dirty
+             for (i = 0; i < src->part; ++i) {
+@@ -386,7 +395,7 @@
+         // lets destroy this vbone
+         HFree(m_VB_array[src->one].parts, m_Heap);
+         if (m_VB_array[src->one].vb) {
+-            DESTROY_VB(m_VB_array[src->one].vb);
++            NATIVE_BUF_DESTROY(m_VB_array[src->one].vb);
+         }
+ 
+         if (src->one < (m_VB_count - 1)) {
+@@ -416,4 +425,5 @@
+     }
+ }
+ 
+-#endif
+\ No newline at end of file
++#endif
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_A36D179ED21D486E
+--- a/Cache.hpp
++++ b/Cache.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_9BB3CBD7F1D86DA4
++#define SRHD_MATRIXGAME_SOURCE_HEADER_9BB3CBD7F1D86DA4
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -113,3 +115,5 @@
+ 
+ void CacheReplaceFileExt(std::wstring &outname, const std::wstring_view mname, const std::wstring_view ext);
+ void CacheReplaceFileNameAndExt(std::wstring &outname, const std::wstring_view mname, const std::wstring_view replname);
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_9BB3CBD7F1D86DA4
+--- /dev/null
++++ b/CacheNative.cpp
+@@ -0,0 +1,312 @@
++// MatrixGame - SR2 Planetary battles engine
++// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
++// Licensed under GPLv2 or any later version
++// Refer to the LICENSE file included
++
++#include "cache_resources.hpp"
++
++#include "Cache.hpp"
++#include "CFile.hpp"
++#include "VectorObjectCpu.hpp"
++
++#include <utils.hpp>
++
++#include <fstream>
++#include <filesystem>
++
++void CacheReplaceFileExt(std::wstring& outname, std::wstring_view mname, std::wstring_view ext) {
++    outname=srhd_awa::matrixgame::ReplaceTextureFileExt(mname,ext);
++}
++
++void CacheReplaceFileNameAndExt(std::wstring& outname, std::wstring_view mname, std::wstring_view replacement) {
++    const auto query=mname.find(L'?');
++    const auto file=mname.substr(0,query);
++    const auto slash=file.find_last_of(L"/\\");
++    outname=(slash==file.npos?std::wstring{}:std::wstring(file.substr(0,slash+1)));
++    outname+=replacement;
++    if(query!=mname.npos)outname+=mname.substr(query);
++}
++
++////////////////////////////////////////////////////////////////////////////////
++////////////////////////////////////////////////////////////////////////////////
++////////////////////////////////////////////////////////////////////////////////
++
++void CCacheData::Prepare()
++{
++    
++    if (!IsLoaded())
++    {
++        Load();
++    }
++    if (m_Cache)
++    {
++        m_Cache->Up(this);
++    }
++}
++
++void CCacheData::LoadFromFile(CBuf &buf, const wchar *exts) {
++    
++
++    std::wstring tstr, tname;
++
++    tname = ParamParser{m_Name}.GetStrPar(0, L"?");
++
++    if (!CFile::FileExist(tstr, tname.c_str(), exts, false)) {
++        ERROR_S(utils::format(L"File not found: %ls   Exts: %ls", tname.c_str(), exts));
++    }
++
++    buf.LoadFromFile(tstr);
++
++    /*	ASSERT(m_Name.Len()>0);
++
++        int len=m_Name.Len();
++        wchar * str=m_Name.c_str();
++
++        int lenfile=0; while(lenfile<len && str[lenfile]!='?') lenfile++;
++        ASSERT(lenfile>0);
++
++        CFile fi(g_CacheHeap);
++        fi.Init(str,lenfile);
++        if(fi.OpenReadNE()) {
++            buf.Len(fi.Size());
++            fi.Read(buf.c_str(),buf.Len());
++            buf.Pointer(0);
++            return;
++        }
++
++        WIN32_FIND_DATA fd;
++        HANDLE fh=FindFirstFile(utils::from_wstring(std::wstring(str,lenfile,g_CacheHeap)+L".*").c_str()).c_str(),&fd);
++        if(fh==INVALID_HANDLE_VALUE) ERROR_S2(L"File not found: ",m_Name.c_str());
++        FindClose(fh);
++
++        int lenpath=lenfile; while(lenpath>0 && str[lenpath-1]!='\\' && str[lenpath-1]!='/') lenpath--;
++
++        if(lenpath>0) fi.Init(std::wstring(str,lenpath)+std::wstring(fd.cFileName),g_CacheHeap));
++        else fi.Init(std::wstring(fd.cFileName),g_CacheHeap));
++
++        if(fi.OpenReadNE()) {
++            buf.Len(fi.Size());
++            fi.Read(buf.c_str(),buf.Len());
++            buf.Pointer(0);
++            return;
++        }
++
++        ERROR_S2(L"Error open file: ",m_Name.c_str());*/
++}
++
++////////////////////////////////////////////////////////////////////////////////
++////////////////////////////////////////////////////////////////////////////////
++////////////////////////////////////////////////////////////////////////////////
++
++void CCache::Add(CCacheData *cd)
++{
++    
++
++    ASSERT(cd);
++
++    _data.push_back(cd);
++    cd->m_Cache = this;
++}
++
++void CCache::Delete(CCacheData *cd)
++{
++    
++
++    ASSERT(cd);
++    ASSERT(cd->m_Cache == this);
++
++    _data.remove(cd);
++    cd->m_Cache = NULL;
++}
++
++void CCache::Up(CCacheData *cd)
++{
++    
++
++    ASSERT(cd);
++    ASSERT(cd->m_Cache == this);
++
++    _data.remove(cd);
++    _data.push_front(cd);
++}
++
++void CCache::PreLoad(void)
++{
++    for (auto cd : _data)
++    {
++        if (cd->m_Type == CacheClass::VO)
++        {
++            if (!cd->IsLoaded())
++                cd->Load();
++        }
++    }
++}
++
++CCacheData* CCache::Find(CacheClass cc, const std::wstring_view name)
++{
++    
++
++    for (auto cd : _data)
++    {
++        if (cd->m_Type == cc && cd->m_Name == name)
++        {
++            return cd;
++        }
++    }
++    return NULL;
++}
++
++CCacheData* CCache::Get(CacheClass cc, const std::wstring_view name)
++{
++    
++
++    CCacheData *cd = Find(cc, name);
++    if (cd)
++    {
++        return cd;
++    }
++
++#ifdef _DEBUG
++    cd = Create(cc, __FILE__, __LINE__);
++#else
++    cd = Create(cc);
++#endif
++    try { cd->m_Name = name; Add(cd); }
++    catch (...) { Destroy(cd); throw; }
++
++    return cd;
++}
++
++#ifdef _DEBUG
++static std::list<CCacheData*> _debug_data;
++CCacheData *CCache::Create(CacheClass cc, const char *file, int line)
++#else
++CCacheData *CCache::Create(CacheClass cc)
++#endif
++{
++    
++
++    CCacheData *el;
++
++    switch (cc) {
++        case CacheClass::Texture: {
++            el = srhd_awa::matrixgame::CreateCacheTexture(CacheClass::Texture);
++            break;
++        }
++        case CacheClass::TextureManaged: {
++            el = srhd_awa::matrixgame::CreateCacheTexture(CacheClass::TextureManaged);
++            break;
++        }
++        case CacheClass::VO: {
++            el = HNew(g_CacheHeap) CVectorObject;
++            break;
++        }
++        default:
++            ERROR_E;
++    }
++
++#ifdef _DEBUG
++    el->d_file = file;
++    el->d_line = line;
++    _debug_data.push_back(el);
++#endif
++    return el;
++}
++
++void CCache::Destroy(CCacheData *cd)
++{
++    
++
++    ASSERT(cd);
++
++#ifdef _DEBUG
++    _debug_data.remove(cd);
++#endif
++
++    HDelete(CCacheData, cd, g_CacheHeap);
++}
++
++#ifdef _DEBUG
++void CCache::Dump(void) {
++    std::string buf{"Cache Dump\n"};
++    int cnt = 0;
++    for (auto cd : _debug_data)
++    {
++        ++cnt;
++        const char* type = "Unknown       ";
++
++        if (cd->m_Type == CacheClass::Texture)
++            type = "Texture       ";
++        if (cd->m_Type == CacheClass::TextureManaged)
++            type = "TextureManaged";
++        if (cd->m_Type == CacheClass::VO)
++            type = "Object        ";
++
++        std::string name{(cd->m_Name.empty()) ? std::string{"NULL"} : utils::from_wstring(cd->m_Name.c_str())};
++
++        const char* loaded;
++        if (cd->IsLoaded())
++            loaded = "+";
++        else
++            loaded = "-";
++
++        if (buf.length() < 65000) {
++            buf += utils::format("%s%s : %s (%s : %i)\n", loaded, type, name.c_str(), cd->d_file, cd->d_line);
++        }
++    }
++
++    buf += utils::format("count: %i\n", cnt);
++
++    // MessageBox(g_Wnd, buf, "D3D Dump", MB_ICONINFORMATION);
++
++    std::ofstream out("debug_dump.txt");
++    out << buf;
++}
++#endif
++
++void CCache::Clear(void)
++{
++    for (auto it = _data.begin(); it != _data.end();)
++    {
++        auto cd = *it;
++        it++;
++
++        Delete(cd);
++        CCache::Destroy(cd);
++    }
++
++    _data.clear();
++}
++
++////////////////////////////////////////////////////////////////////////////////
++////////////////////////////////////////////////////////////////////////////////
++////////////////////////////////////////////////////////////////////////////////
++CCache *g_Cache;
++CHeap *g_CacheHeap;
++const wchar *CacheExtsTex = L"png~jpg~bmp~dds~strg";
++
++void CacheInit(void) {
++    
++
++    if (g_Cache || g_CacheHeap) throw std::logic_error("CacheInit already active");
++    CHeap* heap = HNew(NULL) CHeap();
++    try { g_Cache = HNew(heap) CCache; }
++    catch (...) { HDelete(CHeap, heap, NULL); throw; }
++    g_CacheHeap = heap;
++}
++
++void CacheDeinit() {
++    
++
++    if (g_Cache) {
++        ASSERT(g_CacheHeap);
++        g_Cache->Clear();
++        HDelete(CCache, g_Cache, g_CacheHeap);
++        g_Cache = NULL;
++    }
++
++    if (g_CacheHeap) {
++        HDelete(CHeap, g_CacheHeap, NULL);
++        g_CacheHeap = NULL;
++    }
++}
+--- a/DeviceState.cpp
++++ b/DeviceState.cpp
+@@ -3,126 +3,133 @@
+ // Licensed under GPLv2 or any later version
+ // Refer to the LICENSE file included
+ 
+-#include "3g.hpp"
++
+ 
+ #include "DeviceState.hpp"
++#include <cassert>
++#include <cstring>
++#define ASSERT(x) assert(x)
++#define DTRACE()
+ 
+-static D3DRENDERSTATETYPE IndexToRenderState[] = {D3DRS_ZENABLE,
+-                                                  D3DRS_FILLMODE,
+-                                                  D3DRS_SHADEMODE,
+-                                                  D3DRS_ZWRITEENABLE,
+-                                                  D3DRS_ALPHATESTENABLE,
+-                                                  D3DRS_LASTPIXEL,
+-                                                  D3DRS_SRCBLEND,
+-                                                  D3DRS_DESTBLEND,
+-                                                  D3DRS_CULLMODE,
+-                                                  D3DRS_ZFUNC,
+-                                                  D3DRS_ALPHAREF,
+-                                                  D3DRS_ALPHAFUNC,
+-                                                  D3DRS_DITHERENABLE,
+-                                                  D3DRS_ALPHABLENDENABLE,
+-                                                  D3DRS_FOGENABLE,
+-                                                  D3DRS_SPECULARENABLE,
+-                                                  D3DRS_FOGCOLOR,
+-                                                  D3DRS_FOGTABLEMODE,
+-                                                  D3DRS_FOGSTART,
+-                                                  D3DRS_FOGEND,
+-                                                  D3DRS_FOGDENSITY,
+-                                                  D3DRS_RANGEFOGENABLE,
+-                                                  D3DRS_STENCILENABLE,
+-                                                  D3DRS_STENCILFAIL,
+-                                                  D3DRS_STENCILZFAIL,
+-                                                  D3DRS_STENCILPASS,
+-                                                  D3DRS_STENCILFUNC,
+-                                                  D3DRS_STENCILREF,
+-                                                  D3DRS_STENCILMASK,
+-                                                  D3DRS_STENCILWRITEMASK,
+-                                                  D3DRS_TEXTUREFACTOR,
+-                                                  D3DRS_WRAP0,
+-                                                  D3DRS_WRAP1,
+-                                                  D3DRS_WRAP2,
+-                                                  D3DRS_WRAP3,
+-                                                  D3DRS_WRAP4,
+-                                                  D3DRS_WRAP5,
+-                                                  D3DRS_WRAP6,
+-                                                  D3DRS_WRAP7,
+-                                                  D3DRS_CLIPPING,
+-                                                  D3DRS_LIGHTING,
+-                                                  D3DRS_AMBIENT,
+-                                                  D3DRS_FOGVERTEXMODE,
+-                                                  D3DRS_COLORVERTEX,
+-                                                  D3DRS_LOCALVIEWER,
+-                                                  D3DRS_NORMALIZENORMALS,
+-                                                  D3DRS_DIFFUSEMATERIALSOURCE,
+-                                                  D3DRS_SPECULARMATERIALSOURCE,
+-                                                  D3DRS_AMBIENTMATERIALSOURCE,
+-                                                  D3DRS_EMISSIVEMATERIALSOURCE,
+-                                                  D3DRS_VERTEXBLEND,
+-                                                  D3DRS_CLIPPLANEENABLE,
+-                                                  D3DRS_POINTSIZE,
+-                                                  D3DRS_POINTSIZE_MIN,
+-                                                  D3DRS_POINTSPRITEENABLE,
+-                                                  D3DRS_POINTSCALEENABLE,
+-                                                  D3DRS_POINTSCALE_A,
+-                                                  D3DRS_POINTSCALE_B,
+-                                                  D3DRS_POINTSCALE_C,
+-                                                  D3DRS_MULTISAMPLEANTIALIAS,
+-                                                  D3DRS_MULTISAMPLEMASK,
+-                                                  D3DRS_PATCHEDGESTYLE,
+-                                                  D3DRS_DEBUGMONITORTOKEN,
+-                                                  D3DRS_POINTSIZE_MAX,
+-                                                  D3DRS_INDEXEDVERTEXBLENDENABLE,
+-                                                  D3DRS_COLORWRITEENABLE,
+-                                                  D3DRS_TWEENFACTOR,
+-                                                  D3DRS_BLENDOP,
+-                                                  D3DRS_POSITIONDEGREE,
+-                                                  D3DRS_NORMALDEGREE,
+-                                                  D3DRS_SCISSORTESTENABLE,
+-                                                  D3DRS_SLOPESCALEDEPTHBIAS,
+-                                                  D3DRS_ANTIALIASEDLINEENABLE,
+-                                                  D3DRS_MINTESSELLATIONLEVEL,
+-                                                  D3DRS_MAXTESSELLATIONLEVEL,
+-                                                  D3DRS_ADAPTIVETESS_X,
+-                                                  D3DRS_ADAPTIVETESS_Y,
+-                                                  D3DRS_ADAPTIVETESS_Z,
+-                                                  D3DRS_ADAPTIVETESS_W,
+-                                                  D3DRS_ENABLEADAPTIVETESSELLATION,
+-                                                  D3DRS_TWOSIDEDSTENCILMODE,
+-                                                  D3DRS_CCW_STENCILFAIL,
+-                                                  D3DRS_CCW_STENCILZFAIL,
+-                                                  D3DRS_CCW_STENCILPASS,
+-                                                  D3DRS_CCW_STENCILFUNC,
+-                                                  D3DRS_COLORWRITEENABLE1,
+-                                                  D3DRS_COLORWRITEENABLE2,
+-                                                  D3DRS_COLORWRITEENABLE3,
+-                                                  D3DRS_BLENDFACTOR,
+-                                                  D3DRS_SRGBWRITEENABLE,
+-                                                  D3DRS_DEPTHBIAS,
+-                                                  D3DRS_WRAP8,
+-                                                  D3DRS_WRAP9,
+-                                                  D3DRS_WRAP10,
+-                                                  D3DRS_WRAP11,
+-                                                  D3DRS_WRAP12,
+-                                                  D3DRS_WRAP13,
+-                                                  D3DRS_WRAP14,
+-                                                  D3DRS_WRAP15,
+-                                                  D3DRS_SEPARATEALPHABLENDENABLE,
+-                                                  D3DRS_SRCBLENDALPHA,
+-                                                  D3DRS_DESTBLENDALPHA,
+-                                                  D3DRS_BLENDOPALPHA};
++static srhd_awa::matrixgame::platform3g::StoredRenderRegister IndexToRenderState[] = {srhd_awa::matrixgame::platform3g::StoredRenderRegister::ZENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::FILLMODE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::SHADEMODE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::ZWRITEENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::ALPHATESTENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::LASTPIXEL,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::SRCBLEND,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::DESTBLEND,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::CULLMODE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::ZFUNC,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::ALPHAREF,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::ALPHAFUNC,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::DITHERENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::ALPHABLENDENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::FOGENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::SPECULARENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::FOGCOLOR,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::FOGTABLEMODE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::FOGSTART,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::FOGEND,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::FOGDENSITY,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::RANGEFOGENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::STENCILENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::STENCILFAIL,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::STENCILZFAIL,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::STENCILPASS,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::STENCILFUNC,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::STENCILREF,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::STENCILMASK,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::STENCILWRITEMASK,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::TEXTUREFACTOR,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP0,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP1,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP2,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP3,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP4,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP5,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP6,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP7,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::CLIPPING,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::LIGHTING,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::AMBIENT,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::FOGVERTEXMODE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::COLORVERTEX,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::LOCALVIEWER,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::NORMALIZENORMALS,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::DIFFUSEMATERIALSOURCE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::SPECULARMATERIALSOURCE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::AMBIENTMATERIALSOURCE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::EMISSIVEMATERIALSOURCE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::VERTEXBLEND,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::CLIPPLANEENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::POINTSIZE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::POINTSIZE_MIN,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::POINTSPRITEENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::POINTSCALEENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::POINTSCALE_A,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::POINTSCALE_B,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::POINTSCALE_C,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::MULTISAMPLEANTIALIAS,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::MULTISAMPLEMASK,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::PATCHEDGESTYLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::DEBUGMONITORTOKEN,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::POINTSIZE_MAX,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::INDEXEDVERTEXBLENDENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::COLORWRITEENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::TWEENFACTOR,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::BLENDOP,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::POSITIONDEGREE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::NORMALDEGREE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::SCISSORTESTENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::SLOPESCALEDEPTHBIAS,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::ANTIALIASEDLINEENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::MINTESSELLATIONLEVEL,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::MAXTESSELLATIONLEVEL,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::ADAPTIVETESS_X,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::ADAPTIVETESS_Y,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::ADAPTIVETESS_Z,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::ADAPTIVETESS_W,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::ENABLEADAPTIVETESSELLATION,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::TWOSIDEDSTENCILMODE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::CCW_STENCILFAIL,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::CCW_STENCILZFAIL,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::CCW_STENCILPASS,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::CCW_STENCILFUNC,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::COLORWRITEENABLE1,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::COLORWRITEENABLE2,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::COLORWRITEENABLE3,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::BLENDFACTOR,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::SRGBWRITEENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::DEPTHBIAS,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP8,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP9,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP10,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP11,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP12,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP13,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP14,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::WRAP15,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::SEPARATEALPHABLENDENABLE,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::SRCBLENDALPHA,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::DESTBLENDALPHA,
++                                                  srhd_awa::matrixgame::platform3g::StoredRenderRegister::BLENDOPALPHA};
+ 
+-static D3DSAMPLERSTATETYPE IndexToSamplerState[] = {
+-        D3DSAMP_ADDRESSU,    D3DSAMP_ADDRESSV,     D3DSAMP_ADDRESSW,      D3DSAMP_BORDERCOLOR, D3DSAMP_MAGFILTER,
+-        D3DSAMP_MINFILTER,   D3DSAMP_MIPFILTER,    D3DSAMP_MIPMAPLODBIAS, D3DSAMP_MAXMIPLEVEL, D3DSAMP_MAXANISOTROPY,
+-        D3DSAMP_SRGBTEXTURE, D3DSAMP_ELEMENTINDEX, D3DSAMP_DMAPOFFSET};
++static srhd_awa::matrixgame::platform3g::StoredSamplerRegister IndexToSamplerState[] = {
++        srhd_awa::matrixgame::platform3g::StoredSamplerRegister::ADDRESSU,    srhd_awa::matrixgame::platform3g::StoredSamplerRegister::ADDRESSV,     srhd_awa::matrixgame::platform3g::StoredSamplerRegister::ADDRESSW,      srhd_awa::matrixgame::platform3g::StoredSamplerRegister::BORDERCOLOR, srhd_awa::matrixgame::platform3g::StoredSamplerRegister::MAGFILTER,
++        srhd_awa::matrixgame::platform3g::StoredSamplerRegister::MINFILTER,   srhd_awa::matrixgame::platform3g::StoredSamplerRegister::MIPFILTER,    srhd_awa::matrixgame::platform3g::StoredSamplerRegister::MIPMAPLODBIAS, srhd_awa::matrixgame::platform3g::StoredSamplerRegister::MAXMIPLEVEL, srhd_awa::matrixgame::platform3g::StoredSamplerRegister::MAXANISOTROPY,
++        srhd_awa::matrixgame::platform3g::StoredSamplerRegister::SRGBTEXTURE, srhd_awa::matrixgame::platform3g::StoredSamplerRegister::ELEMENTINDEX, srhd_awa::matrixgame::platform3g::StoredSamplerRegister::DMAPOFFSET};
+ 
+-void CDeviceState::StoreState(DWORD states) {
++void CDeviceState::StoreState(std::uint32_t states) {
++    if(states!=std::uint32_t(DEVSTATE_ALL) && (states & ~15u))throw std::invalid_argument("unknown device-state groups");
++    const auto groups=states & 15u;
++    m_StoredGroups &= ~groups;
+     DTRACE();
+     if (FLAG(states, DEVSTATE_RENDERSTATES)) {
+         const int cnt = sizeof(IndexToRenderState) / sizeof(IndexToRenderState[0]);
+         ASSERT(cnt == RS_COUNT);
+         for (int i = 0; i < cnt; ++i) {
+-            m_Device->GetRenderState(IndexToRenderState[i], m_RenderStates + i);
++            srhd_awa::matrixgame::platform3g::CheckDeviceResult(m_Device->GetRenderState(IndexToRenderState[i], m_RenderStates + i),"CDeviceState backend");
+         }
+     }
+ 
+@@ -132,7 +139,7 @@
+ 
+         for (int l = 0; l < 8; ++l) {
+             for (int i = 0; i < cnt; ++i) {
+-                m_Device->GetSamplerState(l, IndexToSamplerState[i], m_SamplerStates + (l * SS_COUNT + i));
++                srhd_awa::matrixgame::platform3g::CheckDeviceResult(m_Device->GetSamplerState(l, IndexToSamplerState[i], m_SamplerStates + (l * SS_COUNT + i)),"CDeviceState backend");
+             }
+         }
+     }
+@@ -140,21 +147,24 @@
+     if (FLAG(states, DEVSTATE_LIGHTS)) {
+         memset(m_Lights, 0, sizeof(m_Lights));
+         for (int i = 0; i < LI_COUNT; ++i) {
+-            m_Device->GetLight(i, m_Lights + i);
+-            m_Device->GetLightEnable(i, m_LightsEnabled + i);
++            m_Device->CaptureLightSlot(i, m_Lights + i, m_LightsEnabled + i);
+         }
+     }
+ 
+     if (FLAG(states, DEVSTATE_MATERIAL)) {
+-        m_Device->GetMaterial(&m_Material);
++        srhd_awa::matrixgame::platform3g::CheckDeviceResult(m_Device->GetMaterial(&m_Material),"CDeviceState backend");
+     }
++    m_StoredGroups |= groups;
+ }
+-void CDeviceState::RestoreState(DWORD states) {
++void CDeviceState::RestoreState(std::uint32_t states) {
++    if(states!=std::uint32_t(DEVSTATE_ALL) && (states & ~15u))throw std::invalid_argument("unknown device-state groups");
++    const auto groups=states & 15u;
++    if((m_StoredGroups & groups)!=groups)throw std::logic_error("device state was not captured");
+     if (FLAG(states, DEVSTATE_RENDERSTATES)) {
+         const int cnt = sizeof(IndexToRenderState) / sizeof(IndexToRenderState[0]);
+         ASSERT(cnt == RS_COUNT);
+         for (int i = 0; i < cnt; ++i) {
+-            m_Device->SetRenderState(IndexToRenderState[i], m_RenderStates[i]);
++            srhd_awa::matrixgame::platform3g::CheckDeviceResult(m_Device->SetRenderState(IndexToRenderState[i], m_RenderStates[i]),"CDeviceState backend");
+         }
+     }
+ 
+@@ -164,19 +174,19 @@
+ 
+         for (int l = 0; l < 8; ++l) {
+             for (int i = 0; i < cnt; ++i) {
+-                m_Device->SetSamplerState(l, IndexToSamplerState[i], m_SamplerStates[l * SS_COUNT + i]);
++                srhd_awa::matrixgame::platform3g::CheckDeviceResult(m_Device->SetSamplerState(l, IndexToSamplerState[i], m_SamplerStates[l * SS_COUNT + i]),"CDeviceState backend");
+             }
+         }
+     }
+     if (FLAG(states, DEVSTATE_LIGHTS)) {
+         for (int i = 0; i < LI_COUNT; ++i) {
+             if (m_Lights[i].Type != 0) {
+-                m_Device->SetLight(i, m_Lights + i);
++                srhd_awa::matrixgame::platform3g::CheckDeviceResult(m_Device->SetLight(i, m_Lights + i),"CDeviceState backend");
+             }
+-            m_Device->LightEnable(i, m_LightsEnabled[i]);
++            srhd_awa::matrixgame::platform3g::CheckDeviceResult(m_Device->LightEnable(i, m_LightsEnabled[i]),"CDeviceState backend");
+         }
+     }
+     if (FLAG(states, DEVSTATE_MATERIAL)) {
+-        m_Device->SetMaterial(&m_Material);
++        srhd_awa::matrixgame::platform3g::CheckDeviceResult(m_Device->SetMaterial(&m_Material),"CDeviceState backend");
+     }
+ }
+--- a/DeviceState.hpp
++++ b/DeviceState.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_54FB4A277923B6DF
++#define SRHD_MATRIXGAME_SOURCE_HEADER_54FB4A277923B6DF
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -5,6 +7,8 @@
+ 
+ #ifndef _DEVICE_STATE_INCLUDE
+ #define _DEVICE_STATE_INCLUDE
++#include "CMain.hpp"
++#include "device_state_backend.hpp"
+ 
+ #define DEVSTATE_ALL           (-1)
+ #define DEVSTATE_RENDERSTATES  SETBIT(0)
+@@ -17,19 +21,21 @@
+ #define LI_COUNT 8
+ 
+ class CDeviceState : public CMain {
+-    IDirect3DDevice9 *m_Device;
++    srhd_awa::matrixgame::platform3g::StoredStateBackend *m_Device;
+ 
+-    DWORD m_RenderStates[RS_COUNT];
+-    DWORD m_SamplerStates[SS_COUNT * 8];
+-    BOOL m_LightsEnabled[LI_COUNT];
+-    D3DLIGHT9 m_Lights[LI_COUNT];
+-    D3DMATERIAL9 m_Material;
++    std::uint32_t m_RenderStates[RS_COUNT]{};
++    std::uint32_t m_SamplerStates[SS_COUNT * 8]{};
++    std::int32_t m_LightsEnabled[LI_COUNT]{};
++    srhd_awa::matrixgame::platform3g::StoredLight m_Lights[LI_COUNT]{};
++    srhd_awa::matrixgame::platform3g::StoredMaterial m_Material{};
++    std::uint32_t m_StoredGroups{};
+ 
+ public:
+-    CDeviceState(IDirect3DDevice9 *dev) : m_Device(dev) {}
++    CDeviceState(srhd_awa::matrixgame::platform3g::StoredStateBackend *dev) : m_Device(dev) { if(!dev)throw std::invalid_argument("null device-state backend"); }
+ 
+-    void StoreState(DWORD states = DEVSTATE_ALL);
+-    void RestoreState(DWORD states = DEVSTATE_ALL);
++    void StoreState(std::uint32_t states = DEVSTATE_ALL);
++    void RestoreState(std::uint32_t states = DEVSTATE_ALL);
+ };
+ 
+-#endif
+\ No newline at end of file
++#endif
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_54FB4A277923B6DF
+--- a/FilePNG.cpp
++++ b/FilePNG.cpp
+@@ -1,248 +1,148 @@
+-// MatrixGame - SR2 Planetary battles engine
+-// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+-// Licensed under GPLv2 or any later version
+-// Refer to the LICENSE file included
+-
+-#include <cstring> // for memcpy
+-#include <stdexcept>
+-
+-#include <png.h>
+-
+-#include "FilePNG.hpp"
+-
+-namespace
+-{
+-
+-struct SPNGData
+-{
+-    png_structp png_ptr;
+-    png_infop info_ptr;
+-    png_colorp palette;
+-    int num_palette;
+-
+-    void *SouBuf;
+-    int SmeBuf;
+-    int LenSouBuf;
+-    int fFree;
+-
+-    int LenX, LenY;
+-};
+-
+-void error_callback(png_structp, png_const_charp message)
+-{
+-    throw std::runtime_error{message};
+-}
+-
+-void warning_callback(
+-    [[maybe_unused]] png_structp png_ptr,
+-    [[maybe_unused]] png_const_charp message)
+-{
+-    // TODO: maybe some logging
+-}
+-
+-void read_data_callback(png_structp png_ptr, png_bytep data, png_size_t length)
+-{
+-    SPNGData *sdata = (SPNGData*)(png_get_io_ptr(png_ptr));
+-
+-    if (sdata->LenSouBuf - sdata->SmeBuf < int(length))
+-    {
+-        throw std::runtime_error{"Read Error"};
+-    }
+-
+-    memcpy(data, ((uint8_t*)(sdata->SouBuf)) + sdata->SmeBuf, length);
+-
+-    sdata->SmeBuf += length;
+-}
+-
+-void write_data_callback(png_structp png_ptr, png_bytep data, png_size_t length)
+-{
+-    SPNGData *sdata = (SPNGData *)(png_get_io_ptr(png_ptr));
+-
+-    if ((sdata->SmeBuf + int(length)) < sdata->LenSouBuf)
+-    {
+-        memcpy(((uint8_t*)sdata->SouBuf) + sdata->SmeBuf, data, length);
+-    }
+-
+-    sdata->SmeBuf += length;
+-}
+-
+-} // namespace
+-
+-namespace FilePNG
+-{
+-
+-// format: 1-gray 2-rgb 3-rgba 4-palate
+-uintptr_t ReadStart_Buf(void *soubuf, uint32_t soubuflen, uint32_t *lenx, uint32_t *leny, uint32_t *countcolor, uint32_t *format)
+-{
+-    SPNGData *data = new SPNGData;
+-    memset(data, 0, sizeof(SPNGData));
+-    unsigned int sig_read = 0;
+-
+-    try
+-    {
+-        data->SouBuf = soubuf;
+-        data->LenSouBuf = soubuflen;
+-
+-        if ((data->png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, error_callback,
+-                                                    warning_callback)) == NULL)
+-            throw std::runtime_error{"Error"};
+-
+-        if ((data->info_ptr = png_create_info_struct(data->png_ptr)) == NULL)
+-            throw std::runtime_error{"Error"};
+-
+-        png_set_read_fn(data->png_ptr, (void *)data, read_data_callback);
+-
+-        png_set_sig_bytes(data->png_ptr, sig_read);
+-
+-        png_read_info(data->png_ptr, data->info_ptr);
+-
+-        png_set_strip_16(data->png_ptr);
+-        png_set_packing(data->png_ptr);
+-
+-        png_read_update_info(data->png_ptr, data->info_ptr);
+-
+-        uint32_t coltype = png_get_color_type(data->png_ptr, data->info_ptr);
+-        *countcolor = 0;
+-        if (coltype == PNG_COLOR_TYPE_GRAY)
+-            *format = 1;
+-        else if (coltype == PNG_COLOR_TYPE_RGB)
+-            *format = 2;
+-        else if (coltype == PNG_COLOR_TYPE_RGB_ALPHA)
+-            *format = 3;
+-        else if (coltype == PNG_COLOR_TYPE_PALETTE) {
+-            *format = 4;
+-            png_get_PLTE(data->png_ptr, data->info_ptr, &(data->palette), &(data->num_palette));
+-            *countcolor = data->num_palette;
+-        }
+-        else
+-            throw std::runtime_error{"Error"};
+-
+-        data->LenX = *lenx = png_get_image_width(data->png_ptr,data->info_ptr);
+-        data->LenY = *leny = png_get_image_height(data->png_ptr,data->info_ptr);
+-    }
+-    catch (const std::exception&)
+-    {
+-        if (data->png_ptr != NULL)
+-            png_destroy_read_struct(&(data->png_ptr), &(data->info_ptr), (png_infopp)NULL);
+-        delete data;
+-        return 0;
+-    }
+-    return (uintptr_t)data;
+-}
+-
+-uint32_t Read(uintptr_t id, void *buf, uint32_t lenline, uint32_t *arraycolor) {
+-    SPNGData *data = (SPNGData *)id;
+-    png_bytep *row_pointers = NULL;
+-    uint8_t* tbuf;
+-    int i;
+-
+-    uint32_t result = 1;
+-
+-    try
+-    {
+-        if (arraycolor != NULL && data->num_palette > 0)
+-        {
+-            for (i = 0; i < data->num_palette; i++)
+-            {
+-                arraycolor[i] =
+-                    (uint32_t(data->palette[i].red)) |
+-                    ((uint32_t(data->palette[i].green)) << 8) |
+-                    ((uint32_t(data->palette[i].blue)) << 16);
+-            }
+-        }
+-
+-        if (png_get_rowbytes(data->png_ptr, data->info_ptr) > lenline)
+-            throw std::runtime_error{"Error"};
+-
+-        row_pointers = (png_bytep *)malloc((data->LenY) * sizeof(png_bytep));
+-        for (i = 0, tbuf = (uint8_t*)buf; i < data->LenY; i++, tbuf += lenline)
+-            row_pointers[i] = tbuf;
+-
+-        png_read_image(data->png_ptr, row_pointers);
+-        png_read_end(data->png_ptr, data->info_ptr);
+-    }
+-    catch (const std::exception&)
+-    {
+-        result = 0;
+-    }
+-
+-    if (row_pointers != NULL)
+-        free(row_pointers);
+-    if (data->png_ptr != NULL)
+-        png_destroy_read_struct(&(data->png_ptr), &(data->info_ptr), (png_infopp)NULL);
+-    if (data->fFree != 0 && data->SouBuf != NULL)
+-        free(data->SouBuf);
+-    delete data;
+-
+-    return result;
+-}
+-
+-int Write(void *bufout, int bufoutlen, void *buf, uint32_t ll, uint32_t lx, uint32_t ly, uint32_t bytepp, int rgb_to_bgr) {
+-    png_structp png_ptr = NULL;
+-    png_infop info_ptr = NULL;
+-    SPNGData data;
+-    uint8_t** rows = NULL;
+-    int i;
+-
+-    try
+-    {
+-        png_ptr = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, error_callback,
+-                                          warning_callback);
+-        if (png_ptr == NULL)
+-            throw std::runtime_error{"Error"};
+-
+-        info_ptr = png_create_info_struct(png_ptr);
+-        if (info_ptr == NULL)
+-            throw std::runtime_error{"Error"};
+-
+-        data.SouBuf = bufout;
+-        data.LenSouBuf = bufoutlen;
+-        data.SmeBuf = 0;
+-
+-        png_set_write_fn(png_ptr, (void *)&data, write_data_callback, NULL);
+-
+-        int type;
+-        if (bytepp == 1)
+-            type = PNG_COLOR_TYPE_GRAY;
+-        else if (bytepp == 2)
+-            type = PNG_COLOR_TYPE_GRAY_ALPHA;
+-        else if (bytepp == 3)
+-            type = PNG_COLOR_TYPE_RGB;
+-        else if (bytepp == 4)
+-            type = PNG_COLOR_TYPE_RGB_ALPHA;
+-        else
+-            throw std::runtime_error{"Error"};
+-
+-        png_set_IHDR(png_ptr, info_ptr, lx, ly, 8, type, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_BASE,
+-                     PNG_FILTER_TYPE_BASE);
+-
+-        png_write_info(png_ptr, info_ptr);
+-
+-        if (rgb_to_bgr)
+-            png_set_bgr(png_ptr);
+-
+-        rows = (uint8_t**)malloc(ly * sizeof(uint8_t*));
+-        for (i = 0; i < int(ly); i++)
+-            rows[i] = ((uint8_t*)buf) + i * ll;
+-
+-        png_write_image(png_ptr, rows);
+-
+-        png_write_end(png_ptr, info_ptr);
+-
+-        if (png_ptr != NULL)
+-            png_destroy_write_struct(&png_ptr, (png_infopp)NULL);
+-        if (rows != NULL)
+-            free(rows);
+-    }
+-    catch (const std::exception&)
+-    {
+-        if (png_ptr != NULL)
+-            png_destroy_write_struct(&png_ptr, (png_infopp)NULL);
+-        if (rows != NULL)
+-            free(rows);
+-        return 0;
+-    }
+-    return data.SmeBuf;
+-}
+-
+-} // namespace FilePNG
+\ No newline at end of file
++// MatrixGame - SR2 Planetary battles engine
++// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
++// Licensed under GPLv2 or any later version. See upstream/matrixgame/LICENSE.
++// Native implementation of the real FilePNG API; no Windows/device functions.
++#include "FilePNG.hpp"
++#include "bitmap_limits.hpp"
++#include <png.h>
++#include <csetjmp>
++#include <cstddef>
++#include <cstdlib>
++#include <cstring>
++#include <limits>
++#include <new>
++namespace {
++using matrixgame::native::BitmapLimit;
++using matrixgame::native::PngInputLimit;
++struct Context {
++  png_structp png{};png_infop info{};png_bytep* rows{};
++  const std::uint8_t* input{};std::size_t length{},position{};
++  std::uint8_t* output{};std::size_t capacity{},written{},allocated{};
++  std::uint32_t width{},height{};bool writing{},paletted{};
++};
++// Windows x64 jmp_buf requires 16-byte alignment although max_align_t is 8.
++// Preserve that ABI independently of header size and the CRT malloc alignment.
++struct Allocation {void* base;std::size_t size;};
++constexpr std::size_t PngAlignment=alignof(std::max_align_t)>16?alignof(std::max_align_t):16;
++static_assert(PngAlignment>=alignof(jmp_buf));
++png_voidp PNGCBAPI Allocate(png_structp png,png_alloc_size_t size) {
++  auto* c=static_cast<Context*>(png_get_mem_ptr(png));
++  if(!size||size>BitmapLimit-c->allocated||size>SIZE_MAX-sizeof(Allocation)-PngAlignment)return nullptr;
++  auto* base=std::malloc(std::size_t(size)+sizeof(Allocation)+PngAlignment-1);
++  if(!base)return nullptr;
++  const auto aligned=(reinterpret_cast<std::uintptr_t>(base)+sizeof(Allocation)+PngAlignment-1)&~std::uintptr_t(PngAlignment-1);
++  auto* p=reinterpret_cast<Allocation*>(aligned)-1;p->base=base;p->size=std::size_t(size);c->allocated+=p->size;
++  return reinterpret_cast<void*>(aligned);
++}
++void PNGCBAPI Free(png_structp png,png_voidp pointer) {
++  if(!pointer)return;
++  auto* c=static_cast<Context*>(png_get_mem_ptr(png));auto* p=static_cast<Allocation*>(pointer)-1;
++  c->allocated-=p->size;std::free(p->base);
++}
++void PNGCBAPI Error(png_structp png,png_const_charp) {png_longjmp(png,1);}
++void PNGCBAPI Warning(png_structp,png_const_charp) {}
++void PNGCBAPI ReadBytes(png_structp png,png_bytep output,png_size_t length) {
++  auto* c=static_cast<Context*>(png_get_io_ptr(png));
++  if(length>c->length-c->position)png_error(png,"short PNG input");
++  std::memcpy(output,c->input+c->position,length);c->position+=length;
++}
++void PNGCBAPI WriteBytes(png_structp png,png_bytep input,png_size_t length) {
++  auto* c=static_cast<Context*>(png_get_io_ptr(png));
++  if(length>PngInputLimit-c->written)png_error(png,"PNG output limit");
++  if(c->written<=c->capacity&&length<=c->capacity-c->written&&length)
++    std::memcpy(c->output+c->written,input,length);
++  c->written+=length;
++}
++void Destroy(Context* c) noexcept {
++  if(!c)return;
++  if(c->png&&c->rows)png_free(c->png,c->rows);
++  if(c->png){if(c->writing)png_destroy_write_struct(&c->png,&c->info);else png_destroy_read_struct(&c->png,&c->info,nullptr);}
++  delete c;
++}
++std::uintptr_t Begin(void* input,std::uint32_t length,std::uint32_t* w,std::uint32_t* h,
++    std::uint32_t* palette,std::uint32_t* format,bool rgba) {
++  if(w)*w=0;if(h)*h=0;if(palette)*palette=0;if(format)*format=0;
++  if(!input||length<8||length>PngInputLimit||!w||!h||!palette||!format||png_sig_cmp(static_cast<png_const_bytep>(input),0,8))return 0;
++  auto* c=new(std::nothrow) Context;if(!c)return 0;
++  c->input=static_cast<const std::uint8_t*>(input);c->length=length;
++  c->png=png_create_read_struct_2(PNG_LIBPNG_VER_STRING,nullptr,Error,Warning,c,Allocate,Free);
++  if(!c->png){Destroy(c);return 0;}
++  // No C++ objects are constructed across a libpng longjmp. All cleanup state
++  // is in the heap context allocated before setjmp.
++  if(setjmp(png_jmpbuf(c->png))){Destroy(c);return 0;}
++  c->info=png_create_info_struct(c->png);if(!c->info)png_error(c->png,"PNG info allocation");
++  png_set_user_limits(c->png,8192,8192);
++  png_set_chunk_malloc_max(c->png,BitmapLimit);png_set_chunk_cache_max(c->png,128);
++  png_set_read_fn(c->png,c,ReadBytes);png_read_info(c->png,c->info);
++  c->width=png_get_image_width(c->png,c->info);c->height=png_get_image_height(c->png,c->info);
++  const auto type=png_get_color_type(c->png,c->info),depth=png_get_bit_depth(c->png,c->info);
++  if(!c->width||!c->height||(rgba&&std::uint64_t(c->width)*c->height>BitmapLimit/4))png_error(c->png,"PNG dimensions");
++  png_set_strip_16(c->png);png_set_packing(c->png);
++  if(rgba) {
++    if(type==PNG_COLOR_TYPE_PALETTE)png_set_palette_to_rgb(c->png);
++    if(type==PNG_COLOR_TYPE_GRAY&&depth<8)png_set_expand_gray_1_2_4_to_8(c->png);
++    const bool transparency=png_get_valid(c->png,c->info,PNG_INFO_tRNS)!=0;
++    if(transparency)png_set_tRNS_to_alpha(c->png);
++    if(type==PNG_COLOR_TYPE_GRAY||type==PNG_COLOR_TYPE_GRAY_ALPHA)png_set_gray_to_rgb(c->png);
++    if(!(type&PNG_COLOR_MASK_ALPHA)&&!transparency)png_set_add_alpha(c->png,255,PNG_FILLER_AFTER);
++  }
++  png_set_interlace_handling(c->png);png_read_update_info(c->png,c->info);
++  const auto final_type=png_get_color_type(c->png,c->info);
++  std::uint32_t colors=0,result=0;
++  if(rgba)result=3;
++  else if(final_type==PNG_COLOR_TYPE_GRAY)result=1;
++  else if(final_type==PNG_COLOR_TYPE_RGB)result=2;
++  else if(final_type==PNG_COLOR_TYPE_RGB_ALPHA)result=3;
++  else if(final_type==PNG_COLOR_TYPE_PALETTE) {
++    png_colorp table=nullptr;int n=0;
++    if(!png_get_PLTE(c->png,c->info,&table,&n)||n<1||n>256)png_error(c->png,"PNG palette");
++    colors=std::uint32_t(n);result=4;
++  }else png_error(c->png,"unsupported legacy PNG format");
++  const auto row=png_get_rowbytes(c->png,c->info);
++  if(row>BitmapLimit/c->height || (rgba&&row!=std::size_t(c->width)*4))png_error(c->png,"PNG row extent");
++  *w=c->width;*h=c->height;*palette=colors;*format=result;
++  c->paletted=result==4;
++  return reinterpret_cast<std::uintptr_t>(c);
++}
++}
++namespace FilePNG {
++std::uintptr_t ReadStart_Buf(void* input,std::uint32_t bytes,std::uint32_t* w,std::uint32_t* h,std::uint32_t* count,std::uint32_t* format) {
++  return Begin(input,bytes,w,h,count,format,false);
++}
++std::uintptr_t ReadStart_RGBA(void* input,std::uint32_t bytes,std::uint32_t* w,std::uint32_t* h,std::uint32_t* count,std::uint32_t* format) {
++  return Begin(input,bytes,w,h,count,format,true);
++}
++void ReadCancel(std::uintptr_t id) noexcept {Destroy(reinterpret_cast<Context*>(id));}
++std::uint32_t Read(std::uintptr_t id,void* pixels,std::uint32_t pitch,std::uint32_t* palette) {
++  auto* c=reinterpret_cast<Context*>(id);if(!c)return 0;
++  if(!pixels||!pitch||std::uint64_t(pitch)*c->height>BitmapLimit){Destroy(c);return 0;}
++  if(setjmp(png_jmpbuf(c->png))){Destroy(c);return 0;}
++  if(png_get_rowbytes(c->png,c->info)>pitch)png_error(c->png,"short PNG row");
++  png_colorp colors=nullptr;int count=0;
++  if(c->paletted&&png_get_PLTE(c->png,c->info,&colors,&count)&&count) {
++    if(!palette||count>256)png_error(c->png,"missing PNG palette output");
++    for(int i=0;i<count;++i)palette[i]=std::uint32_t(colors[i].red)|std::uint32_t(colors[i].green)<<8|std::uint32_t(colors[i].blue)<<16;
++  }
++  c->rows=static_cast<png_bytep*>(png_malloc(c->png,std::size_t(c->height)*sizeof(png_bytep)));
++  for(std::uint32_t y=0;y<c->height;++y)c->rows[y]=static_cast<png_bytep>(pixels)+std::size_t(y)*pitch;
++  png_read_image(c->png,c->rows);png_read_end(c->png,c->info);Destroy(c);return 1;
++}
++int Write(void* output,int capacity,void* pixels,std::uint32_t pitch,std::uint32_t w,std::uint32_t h,std::uint32_t bytes,int bgr) {
++  if(capacity<0||(!output&&capacity)||!pixels||!w||!h||w>8192||h>8192||bytes<1||bytes>4||
++      std::uint64_t(w)*bytes>pitch||std::uint64_t(pitch)*h>BitmapLimit)return 0;
++  auto* c=new(std::nothrow) Context;if(!c)return 0;
++  c->writing=true;c->output=static_cast<std::uint8_t*>(output);c->capacity=capacity;
++  c->png=png_create_write_struct_2(PNG_LIBPNG_VER_STRING,nullptr,Error,Warning,c,Allocate,Free);
++  if(!c->png){Destroy(c);return 0;}
++  if(setjmp(png_jmpbuf(c->png))){Destroy(c);return 0;}
++  c->info=png_create_info_struct(c->png);if(!c->info)png_error(c->png,"PNG info allocation");
++  const int types[]={0,PNG_COLOR_TYPE_GRAY,PNG_COLOR_TYPE_GRAY_ALPHA,PNG_COLOR_TYPE_RGB,PNG_COLOR_TYPE_RGB_ALPHA};
++  png_set_write_fn(c->png,c,WriteBytes,nullptr);
++  png_set_IHDR(c->png,c->info,w,h,8,types[bytes],PNG_INTERLACE_NONE,PNG_COMPRESSION_TYPE_BASE,PNG_FILTER_TYPE_BASE);
++  if(bgr)png_set_bgr(c->png);png_write_info(c->png,c->info);
++  c->rows=static_cast<png_bytep*>(png_malloc(c->png,std::size_t(h)*sizeof(png_bytep)));
++  for(std::uint32_t y=0;y<h;++y)c->rows[y]=static_cast<png_bytep>(pixels)+std::size_t(y)*pitch;
++  png_write_image(c->png,c->rows);png_write_end(c->png,c->info);
++  const auto size=c->written;Destroy(c);return static_cast<int>(size);
++}
++}
+--- a/FilePNG.hpp
++++ b/FilePNG.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_78CDB072690C3140
++#define SRHD_MATRIXGAME_SOURCE_HEADER_78CDB072690C3140
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -12,10 +14,13 @@
+ 
+ // format: 1-gray 2-rgb 3-rgba 4-palate
+ uintptr_t ReadStart_Buf(void *soubuf, uint32_t soubuflen, uint32_t *lenx, uint32_t *leny, uint32_t *countcolor, uint32_t *format);
++void ReadCancel(uintptr_t id) noexcept;
++uintptr_t ReadStart_RGBA(void*,uint32_t,uint32_t*,uint32_t*,uint32_t*,uint32_t*);
+ uint32_t Read(uintptr_t id, void *buf, uint32_t lenline, uint32_t *arraycolor);
+ 
+ // Возвращает полный размер файла. Если больше bufoutlen то нужно вызвать повторно. При ошибке 0
+ int Write(void *bufout, int bufoutlen, void *buf, uint32_t ll, uint32_t lx, uint32_t ly, uint32_t bytepp,
+                                      int rgb_to_bgr);
+ 
+-} // namespace FilePNG
+\ No newline at end of file
++} // namespace FilePNG
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_78CDB072690C3140
+--- a/Form.cpp
++++ b/Form.cpp
+@@ -5,7 +5,9 @@
+ 
+ #include "Form.hpp"
+ #include "BaseDef.hpp"
+-#include "Tracer.hpp"
++#if defined(_DEBUG) || defined(_TRACE) || defined(MEM_SPY_ENABLE)
++#error Native lifecycle requires the original release path; Windows debug tracer is not ported.
++#endif
+ 
+ CForm *g_FormFirst;
+ CForm *g_FormLast;
+@@ -15,7 +17,7 @@
+ ////////////////////////////////////////////////////////////////////////////////
+ ////////////////////////////////////////////////////////////////////////////////
+ CForm::CForm() : Base::CMain(), m_Name() {
+-    DTRACE();
++    
+ 
+     m_FormPrev = NULL;
+     m_FormNext = NULL;
+@@ -24,7 +26,7 @@
+ }
+ 
+ CForm::~CForm() {
+-    DTRACE();
++    
+ 
+     LIST_DEL(this, g_FormFirst, g_FormLast, m_FormPrev, m_FormNext);
+ }
+@@ -40,7 +42,7 @@
+ ////////////////////////////////////////////////////////////////////////////////
+ 
+ void FormChange(CForm *form) {
+-    DTRACE();
++    
+ 
+     if (g_FormCur) {
+         g_FormCur->Leave();
+--- a/Form.hpp
++++ b/Form.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_062A9814606F8E96
++#define SRHD_MATRIXGAME_SOURCE_HEADER_062A9814606F8E96
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -71,3 +73,5 @@
+ extern CForm *g_FormCur;
+ 
+ void FormChange(CForm *form);
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_062A9814606F8E96
+--- /dev/null
++++ b/L3GCpuPhase.cpp
+@@ -0,0 +1,26 @@
++// Original 3g.cpp prefix; GPL-2.0-or-later.
++#include "init_runtime.hpp"
++#include "platform_3g.hpp"
++#include <stdexcept>
++namespace srhd_awa::matrixgame {
++namespace {
++auto& g_HInst=platform3g::Current().module;
++auto& g_Wnd=platform3g::Current().window_identity;
++auto& g_WndExtern=platform3g::Current().external;
++}
++void L3GInitAsDLLCpuPhase(void* hinst,void* hwnd) {
++    if(g_WndExtern)throw std::logic_error("live borrowed 3G context already bound");
++    L3GDeinitCpuPhase();
++
++    g_HInst = hinst;
++    g_Wnd = hwnd;
++    g_WndExtern = true;
++
++}
++void L3GDeinitCpuPhase() noexcept {
++    // CPU prefix borrowed only these identities; it installed no WndProc and
++    // created no D3D/deko device, window or gamma state to release.
++    platform3g::Deinit();
++}
++Cpu3GState InspectCpu3GState() noexcept {return {g_HInst,g_Wnd,g_WndExtern};}
++}
+--- a/Math3D.cpp
++++ b/Math3D.cpp
+@@ -4,7 +4,7 @@
+ // Refer to the LICENSE file included
+ 
+ #include "Math3D.hpp"
+-#include "3g.hpp"
++#include "pick_viewport.hpp"
+ 
+ #include <algorithm>
+ 
+@@ -81,14 +81,17 @@
+ }
+ 
+ void CalcPick(CPoint mp, D3DXMATRIX &matProj, D3DXMATRIX &matView, D3DXVECTOR3 *vpos, D3DXVECTOR3 *vdir) {
++    const auto viewport=srhd_awa::matrixgame::ReadPickViewport();
++    const int native_screen_x=viewport.width,native_screen_y=viewport.height;
+     D3DXVECTOR3 v;
+     D3DXMATRIX m;
+ 
+-    v.x = (((2.0f * mp.x) / float(g_ScreenX)) - 1) / matProj._11;
+-    v.y = -(((2.0f * mp.y) / float(g_ScreenY)) - 1) / matProj._22;
++    v.x = (((2.0f * mp.x) / float(native_screen_x)) - 1) / matProj._11;
++    v.y = -(((2.0f * mp.y) / float(native_screen_y)) - 1) / matProj._22;
+     v.z = 1.0f;
+ 
+-    D3DXMatrixInverse(&m, NULL, &matView);
++    if (native_screen_x <= 0 || native_screen_y <= 0 || matProj._11 == 0 || matProj._22 == 0 ||
++        !D3DXMatrixInverse(&m, NULL, &matView)) ERROR_E;
+ 
+     vdir->x = v.x * m._11 + v.y * m._21 + v.z * m._31;
+     vdir->y = v.x * m._12 + v.y * m._22 + v.z * m._32;
+@@ -269,7 +272,7 @@
+ }
+ 
+ void VecToMatrixX(D3DXMATRIX &mat, const D3DXVECTOR3 &pos, const D3DXVECTOR3 &vec) {
+-    DTRACE();
++    
+     float len2 = (float)sqrt(vec.x * vec.x + vec.y * vec.y);
+     float _1len2;
+     float addx = 0.0f;
+@@ -310,7 +313,7 @@
+ }
+ 
+ void VecToMatrixY(D3DXMATRIX &mat, const D3DXVECTOR3 &pos, const D3DXVECTOR3 &vec) {
+-    DTRACE();
++    
+ 
+     float len2 = (float)sqrt(vec.x * vec.x + vec.y * vec.y);
+     float _1len2;
+@@ -430,22 +433,24 @@
+ }
+ 
+ void CTrajectory::Init1(const D3DXVECTOR3 *points, int pcnt) {
+-    DTRACE();
++    if (!points || pcnt < 4 || size_t(pcnt) > (256u*1024u*1024u)/sizeof(STrajectorySegment)) ERROR_E;
++
++    
+ 
+     ASSERT(pcnt >= 4);
+-    m_SegCnt = pcnt - 1;
++    const int new_count = pcnt - 1;
+ 
+     if (m_Segments) {
+-        if (m_SegCnt > m_SegAlloc) {
++        if (new_count > m_SegAlloc) {
+         alloc:
+-            m_Segments = (STrajectorySegment *)HAllocEx(m_Segments, sizeof(STrajectorySegment) * m_SegCnt, m_Heap);
+-            m_SegAlloc = m_SegCnt;
++            m_Segments = (STrajectorySegment *)HAllocEx(m_Segments, sizeof(STrajectorySegment) * new_count, m_Heap);
++            m_SegAlloc = new_count;
+         }
+     }
+     else
+         goto alloc;
+ 
+-    for (int i = 0; i < m_SegCnt; ++i) {
++    for (int i = 0; i < new_count; ++i) {
+         int i0 = std::max(i - 1, 0);
+         int i1 = i;
+         int i2 = i + 1;
+@@ -455,24 +460,27 @@
+     }
+     m_CurSeg = 0;
+     m_CurSegT = 0;
++    m_SegCnt=new_count; m_Len=-1; m_CurSegLen=-1;
+ }
+ void CTrajectory::Init2(const D3DXVECTOR3 *points, int pcnt) {
+-    DTRACE();
++    if (!points || pcnt < 4 || size_t(pcnt) > (256u*1024u*1024u)/sizeof(STrajectorySegment)) ERROR_E;
++
++    
+ 
+     ASSERT(pcnt >= 4);
+-    m_SegCnt = pcnt - 1;
++    const int new_count = pcnt - 1;
+ 
+     if (m_Segments) {
+-        if (m_SegCnt > m_SegAlloc) {
++        if (new_count > m_SegAlloc) {
+         alloc:
+-            m_Segments = (STrajectorySegment *)HAllocEx(m_Segments, sizeof(STrajectorySegment) * m_SegCnt, m_Heap);
+-            m_SegAlloc = m_SegCnt;
++            m_Segments = (STrajectorySegment *)HAllocEx(m_Segments, sizeof(STrajectorySegment) * new_count, m_Heap);
++            m_SegAlloc = new_count;
+         }
+     }
+     else
+         goto alloc;
+ 
+-    for (int i = 0; i < m_SegCnt; ++i) {
++    for (int i = 0; i < new_count; ++i) {
+         int i0 = std::max(i - 1, 0);
+         int i1 = i;
+         int i2 = i + 1;
+@@ -482,38 +490,32 @@
+     }
+     m_CurSeg = 0;
+     m_CurSegT = 0;
++    m_SegCnt=new_count; m_Len=-1; m_CurSegLen=-1;
+ }
+ 
+ void CTrajectory::CutBeforeCurrent(void) {
+     if (m_CurSeg == 0)
+         return;
+     m_SegCnt -= m_CurSeg;
+-    memcpy(m_Segments, m_Segments + m_CurSeg, sizeof(STrajectorySegment) * m_SegCnt);
++    memmove(m_Segments, m_Segments + m_CurSeg, sizeof(STrajectorySegment) * m_SegCnt);
+     m_CurSeg = 0;
+     m_Len = -1;
+ }
+ 
+ float CTrajectory::CutBefore(float t) {
+-    if (m_SegCnt == 1)
+-        return t;
+-    float tseg = t * float(m_SegCnt);
+-    int seg = TruncFloat(tseg);
+-    if (seg <= 0)
+-        return t;
+-    if (seg >= m_SegCnt) {
+-        m_SegCnt = 1;
+-        memcpy(m_Segments, m_Segments + m_SegCnt - 1, sizeof(STrajectorySegment));
+-        return 1;
+-    }
+-    else {
+-        m_SegCnt -= seg;
+-        memcpy(m_Segments, m_Segments + seg, sizeof(STrajectorySegment) * m_SegCnt);
+-        return tseg - seg;
+-    }
+-    m_Len = -1;
++    if (m_SegCnt < 1 || !std::isfinite(t)) ERROR_E;
++    if (m_SegCnt == 1) return t;
++    const float tseg=t*float(m_SegCnt);
++    if (tseg < 1) return t;
++    const int seg=tseg >= float(m_SegCnt) ? m_SegCnt-1 : TruncFloat(tseg);
++    m_SegCnt-=seg;
++    memmove(m_Segments,m_Segments+seg,sizeof(STrajectorySegment)*size_t(m_SegCnt));
++    m_CurSeg=0; m_CurSegT=0; m_CurSegLen=-1; m_Len=-1;
++    return tseg >= float(m_SegCnt+seg) ? 1.0f : tseg-float(seg);
+ }
+ 
+ void CTrajectory::Move(float dist) {
++    if (m_SegCnt < 1) ERROR_E;
+     if (m_CurSegLen < 0) {
+         m_CurSegLen = 0;
+         const float dt = 0.01f;
+@@ -578,6 +580,7 @@
+ }
+ 
+ void CTrajectory::Continue1(const D3DXVECTOR3 *points, int pcnt) {
++    if (!points || pcnt < 1 || m_SegCnt < 1 || size_t(m_SegCnt)+size_t(pcnt)+1 > (256u*1024u*1024u)/sizeof(STrajectorySegment)) ERROR_E;
+     m_Len = -1;
+ 
+     int newsegcnt = (m_SegCnt + pcnt + 1);
+@@ -604,6 +607,7 @@
+ }
+ 
+ void CTrajectory::Continue2(const D3DXVECTOR3 *points, int pcnt) {
++    if (!points || pcnt < 1 || m_SegCnt < 1 || size_t(m_SegCnt)+size_t(pcnt)+1 > (256u*1024u*1024u)/sizeof(STrajectorySegment)) ERROR_E;
+     m_Len = -1;
+ 
+     int newsegcnt = (m_SegCnt + pcnt + 1);
+@@ -630,6 +634,7 @@
+ }
+ 
+ void CTrajectory::CalcPoint(D3DXVECTOR3 &out, float t) {
++    if (m_SegCnt < 1) ERROR_E;
+     float tseg = t * float(m_SegCnt);
+     int seg = TruncFloat(tseg);
+ 
+@@ -642,6 +647,7 @@
+ }
+ 
+ float CTrajectory::CalcLength(void) {
++    if (m_SegCnt < 1) ERROR_E;
+     if (m_Len >= 0)
+         return m_Len;
+     m_Len = 0;
+--- a/Math3D.hpp
++++ b/Math3D.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_754B5149D27CAFE0
++#define SRHD_MATRIXGAME_SOURCE_HEADER_754B5149D27CAFE0
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -5,14 +7,16 @@
+ 
+ #pragma once
+ 
+-#include "d3d9.h"
+-#include "d3dx9tex.h"
++#include "math_types.hpp"
+ 
+ #include "CHeap.hpp"
+ #include "CMain.hpp"
+ #include "CException.hpp"
+ 
+-#include <random.hpp>
++#include "random.hpp"
++#include <bit>
++#include <cstdint>
++#include <limits>
+ 
+ using namespace Base; // TODO: remove
+ 
+@@ -25,7 +29,9 @@
+ 
+ #define GRAD2RAD(a) ((a)*ToRad)
+ 
++#ifndef M_PI
+ #define M_PI        3.14159265358979323846
++#endif
+ #define M_PI_MUL(x) float((x)*M_PI)
+ 
+ #define POW2(x) ((x) * (x))
+@@ -42,21 +48,16 @@
+ // NVidia stuff
+ 
+ // r = 1/p
+-#define FP_INV(r, p)                             \
+-    {                                            \
+-        int _i = 2 * FP_ONE_BITS - *(int *)&(p); \
+-        r = *(float *)&_i;                       \
+-        r = r * (2.0f - (p)*r);                  \
+-    }
++#define FP_INV(r,p) { const float native_p=(p); const auto native_i=uint32_t(2*FP_ONE_BITS)-std::bit_cast<uint32_t>(native_p); (r)=std::bit_cast<float>(native_i); (r)=(r)*(2.0f-native_p*(r)); }
+ 
+ inline unsigned char FP_NORM_TO_BYTE2(float p) {
+     float fpTmp = p + 1.0f;
+-    return ((*(unsigned *)&fpTmp) >> 15) & 0xFF;
++    return (std::bit_cast<uint32_t>(fpTmp) >> 15) & 0xFF;
+ }
+ 
+ inline unsigned char FP_NORM_TO_BYTE3(float p) {
+     float ftmp = p + 12582912.0f;
+-    return (BYTE)((*(unsigned long *)&ftmp) & 0xFF);
++    return (std::uint8_t)(std::bit_cast<uint32_t>(ftmp) & 0xFF);
+ }
+ 
+ inline int DetermineGreaterPowerOfTwo(int val) {
+@@ -89,16 +90,21 @@
+ 
+     static inline void BuildFromPointNormal(SPlane &out, const D3DXVECTOR3 &pt, const D3DXVECTOR3 &norm) {
+         D3DXPlaneFromPointNormal(&out.dxplane, &pt, &norm);
++        out.norm={out.dxplane.a,out.dxplane.b,out.dxplane.c};
++        out.dist=out.dxplane.d;
+         out.UpdateSignBits();
+     }
+ 
+     static inline void BuildFromPoints(SPlane &out, const D3DXVECTOR3 &p0, const D3DXVECTOR3 &p1,
+                                               const D3DXVECTOR3 &p2) {
+         D3DXPlaneFromPoints(&out.dxplane, &p0, &p1, &p2);
++        out.norm={out.dxplane.a,out.dxplane.b,out.dxplane.c};
++        out.dist=out.dxplane.d;
+         out.UpdateSignBits();
+     }
+ 
+     inline void UpdateSignBits(void) {
++        dxplane={norm.x,norm.y,norm.z,dist};
+         signbits = ((norm.x < 0) ? 1 : 0) | ((norm.y < 0) ? 2 : 0) | ((norm.z < 0) ? 4 : 0);
+     }
+     inline bool IsOnSide(const D3DXVECTOR3 &p) const { return D3DXVec3Dot(&p, &norm) >= (-dist); }
+@@ -262,16 +268,15 @@
+ #define CROSS_Z(v1, v2)       ((v1).x * (v2).y - (v1).y * (v2).x)
+ #define CROSS_PRODUCT(v1, v2) D3DXVECTOR3(CROSS_X(v1, v2), CROSS_Y(v1, v2), CROSS_Z(v1, v2))
+ 
+-#define IS_ZERO_VECTOR(v) \
+-    ((((*((DWORD *)&(v)) | *(((DWORD *)&(v)) + 1) | *(((DWORD *)&(v)) + 2))) & 0x7FFFFFFF) == 0x00000000)
+-
+-#define NEG_FLOAT(x)       (*((DWORD *)&(x))) ^= 0x80000000;
+-#define MAKE_ABS_FLOAT(x)  (*((DWORD *)&(x))) &= 0x7FFFFFFF;
+-#define MAKE_ABS_DOUBLE(x) (*(((DWORD *)&(x)) + 1)) &= 0x7FFFFFFF;
+-#define COPY_SIGN_FLOAT(to, from) \
+-    { (*((DWORD *)&(to))) = ((*((DWORD *)&(to))) & 0x7FFFFFFF) | ((*((DWORD *)&(from))) & 0x80000000); }
+-#define SET_SIGN_FLOAT(to, sign) \
+-    { *((DWORD *)&(to)) = ((*((DWORD *)&(to))) & 0x7FFFFFFF) | ((DWORD(sign)) << 31); }
++inline bool NativeZeroVector(const D3DXVECTOR3& v) {
++    return ((std::bit_cast<uint32_t>(v.x)|std::bit_cast<uint32_t>(v.y)|std::bit_cast<uint32_t>(v.z))&0x7fffffff)==0;
++}
++#define IS_ZERO_VECTOR(v) NativeZeroVector(v)
++#define NEG_FLOAT(x) { (x)=std::bit_cast<float>(std::bit_cast<uint32_t>(x)^0x80000000u); }
++#define MAKE_ABS_FLOAT(x) { (x)=std::bit_cast<float>(std::bit_cast<uint32_t>(x)&0x7fffffffu); }
++#define MAKE_ABS_DOUBLE(x) { (x)=std::bit_cast<double>(std::bit_cast<uint64_t>(x)&0x7fffffffffffffffull); }
++#define COPY_SIGN_FLOAT(to,from) { (to)=std::bit_cast<float>((std::bit_cast<uint32_t>(to)&0x7fffffffu)|(std::bit_cast<uint32_t>(from)&0x80000000u)); }
++#define SET_SIGN_FLOAT(to,sign) { (to)=std::bit_cast<float>((std::bit_cast<uint32_t>(to)&0x7fffffffu)|(uint32_t(sign)<<31)); }
+ 
+ inline bool IsVec3Equal(const D3DXVECTOR3 &v0, const D3DXVECTOR3 &v1, float dopusk = 0.0001f) {
+     if (fabs(v0.x - v1.x) > dopusk)
+@@ -301,7 +306,7 @@
+     // ideally, the following should compile down to: theta * constant + constant, changing any of these constants from
+     // defines sometimes fubars this.
+     ftmp.f = theta * (float)(SIN_TABLE_SIZE / (2.0f * M_PI)) + (FTOIBIAS + (SIN_TABLE_SIZE / 4));
+-    return SinCosTable[ftmp.i & (SIN_TABLE_SIZE - 1)];
++    return SinCosTable[std::bit_cast<int32_t>(ftmp.f) & (SIN_TABLE_SIZE - 1)];
+ }
+ 
+ inline float TableSin(float theta) {
+@@ -312,7 +317,7 @@
+ 
+     // ideally, the following should compile down to: theta * constant + constant
+     ftmp.f = theta * (float)(SIN_TABLE_SIZE / (2.0f * M_PI)) + FTOIBIAS;
+-    return SinCosTable[ftmp.i & (SIN_TABLE_SIZE - 1)];
++    return SinCosTable[std::bit_cast<int32_t>(ftmp.f) & (SIN_TABLE_SIZE - 1)];
+ }
+ 
+ // TODO: replace this funcs with std calls inplace
+@@ -329,16 +334,16 @@
+     return static_cast<int>(std::round(x));
+ }
+ 
+-inline float GetColorA(DWORD c) {
++inline float GetColorA(std::uint32_t c) {
+     return float((c >> 24) & 255) / 255.0f;
+ }
+-inline float GetColorR(DWORD c) {
++inline float GetColorR(std::uint32_t c) {
+     return float((c >> 16) & 255) / 255.0f;
+ }
+-inline float GetColorG(DWORD c) {
++inline float GetColorG(std::uint32_t c) {
+     return float((c >> 8) & 255) / 255.0f;
+ }
+-inline float GetColorB(DWORD c) {
++inline float GetColorB(std::uint32_t c) {
+     return float((c >> 0) & 255) / 255.0f;
+ }
+ 
+@@ -346,8 +351,8 @@
+  * @brief Lerp between two colors in format of u32: RRGGBBAA
+  *      or is it actually AARRGGBB? -exweilt 09/05/2025
+  */
+-inline DWORD LIC(DWORD c0, DWORD c1, float t) {
+-    DWORD c = 0;
++inline std::uint32_t LIC(std::uint32_t c0, std::uint32_t c1, float t) {
++    std::uint32_t c = 0;
+ 
+     c |= 0xFF & Float2Int((0xFF & c0) + (int(0xFF & c1) - int(0xFF & c0)) * t);
+ 
+@@ -436,7 +441,7 @@
+ }
+ 
+ class CTrajectory : public CMain {
+-    CHeap *m_Heap;
++    CHeap *m_Heap = nullptr;
+     // float   m_TPerSeg;
+ 
+     float m_Len;  // if < 0 then not calculated
+@@ -477,6 +482,8 @@
+     void Continue1(const D3DXVECTOR3 *points, int pcnt);  // примерно
+     void Continue2(const D3DXVECTOR3 *points, int pcnt);  // точно
+ 
++    CTrajectory(const CTrajectory&) = delete;
++    CTrajectory& operator=(const CTrajectory&) = delete;
+     CTrajectory(void) : m_CurSeg(0), m_CurSegT(0), m_SegAlloc(0), m_SegCnt(0), m_CurSegLen(-1) {
+         m_Segments = NULL;
+         m_Len = -1;
+@@ -521,3 +528,5 @@
+ };
+ 
+ #define BASE_MATH_DEFINED
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_754B5149D27CAFE0
+--- a/MatrixGame.h
++++ b/MatrixGame.h
+@@ -1,3 +1,7 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_34D0051F92A4A2CD
++#define SRHD_MATRIXGAME_SOURCE_HEADER_34D0051F92A4A2CD
++#ifndef MATRIXGAME_NATIVE_GAME_HPP
++#define MATRIXGAME_NATIVE_GAME_HPP
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -38,7 +42,9 @@
+  * TODO: It is similar to a "static class" or a namespace. Consider bringing it to a more logical form, maybe rename,
+  *      maybe move global variables inside as members.
+  */
++namespace srhd_awa::matrixgame {class NativeInitRuntime;}
+ class CGame {
++    friend class srhd_awa::matrixgame::NativeInitRuntime;
+ public:
+     CGame() = delete;
+     ~CGame() = delete;
+@@ -89,3 +95,7 @@
+ private:
+     static void ApplyVideoParams(SRobotsSettings &settings);
+ };
++
++#endif
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_34D0051F92A4A2CD
+--- a/MatrixGameDll.hpp
++++ b/MatrixGameDll.hpp
+@@ -1,3 +1,7 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_4F92AEC257DD332A
++#define SRHD_MATRIXGAME_SOURCE_HEADER_4F92AEC257DD332A
++#ifndef MATRIXGAME_NATIVE_API_HPP
++#define MATRIXGAME_NATIVE_API_HPP
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -6,7 +10,10 @@
+ #pragma once
+ 
+ #include <BaseDef.hpp>
+-#include <windows.h>
++#include <cstdint>
++// Borrowed native caller contexts; this header implements no Windows functions.
++using HINSTANCE=void*;
++using HWND=void*;
+ 
+ enum ESupportError {
+     SUPE_OK = 0,
+@@ -17,8 +24,8 @@
+ };
+ 
+ struct SRobotsSettings {
+-    long FDirect3D;
+-    long FD3DDevice;
++    void* FDirect3D;
++    void* FD3DDevice;
+     // можно менять во время игры
+     bool m_ShowStencilShadows;
+     bool m_ShowProjShadows;
+@@ -55,7 +62,7 @@
+      */
+     static SRobotsSettings generate_default_settings()
+     {
+-        SRobotsSettings settings;
++        SRobotsSettings settings{};
+ 
+         settings.m_ShowStencilShadows = 1;
+         settings.m_ShowProjShadows = 1;
+@@ -94,55 +101,55 @@
+ struct SMGDRangersInterfaceText;
+ 
+ struct SMGDRobotInterface {
+-    void(__stdcall *m_Init)(SMGDRangersInterface *ri);
+-    void(__stdcall *m_Deinit)();
+-    int(__stdcall *m_Support)();
+-    int(__stdcall *m_Run)(HINSTANCE hinst, HWND hwnd, wchar *map, SRobotsSettings *set, wchar *lang, wchar *txt_start,
++    void( *m_Init)(SMGDRangersInterface *ri);
++    void( *m_Deinit)();
++    int( *m_Support)();
++    int( *m_Run)(HINSTANCE hinst, HWND hwnd, wchar *map, SRobotsSettings *set, wchar *lang, wchar *txt_start,
+                           wchar *txt_win, wchar *txt_loss, wchar *planet, SRobotGameState *rgs);
+ };
+ 
+ struct SMGDRangersInterface {
+-    void(__stdcall *m_Sound)(wchar *path);
++    void( *m_Sound)(wchar *path);
+ 
+-    dword(__stdcall *m_SoundCreate)(wchar *path, int group, int loop);
+-    void(__stdcall *m_SoundDestroy)(dword id);
+-    void(__stdcall *m_SoundPlay)(dword id);
+-    int(__stdcall *m_SoundIsPlay)(dword id);
+-    void(__stdcall *m_SoundVolume)(dword id, float vol);
+-    void(__stdcall *m_SoundPan)(dword id, float pan);
+-    float(__stdcall *m_SoundGetVolume)(dword id);
+-    float(__stdcall *m_SoundGetPan)(dword id);
++    dword( *m_SoundCreate)(wchar *path, int group, int loop);
++    void( *m_SoundDestroy)(dword id);
++    void( *m_SoundPlay)(dword id);
++    int( *m_SoundIsPlay)(dword id);
++    void( *m_SoundVolume)(dword id, float vol);
++    void( *m_SoundPan)(dword id, float pan);
++    float( *m_SoundGetVolume)(dword id);
++    float( *m_SoundGetPan)(dword id);
+ 
+-    void(__stdcall *m_RangersText)(wchar *text, wchar *font, DWORD color, int sizex, int sizey, int alignx, int aligny,
++    void( *m_RangersText)(wchar *text, wchar *font, std::uint32_t color, int sizex, int sizey, int alignx, int aligny,
+                                    int wordwrap, int smex, int smy, Base::CRect *clipr, SMGDRangersInterfaceText *it);
+-    void(__stdcall *m_RangersTextClear)(SMGDRangersInterfaceText *it);
++    void( *m_RangersTextClear)(SMGDRangersInterfaceText *it);
+ 
+-    void(__stdcall *m_ProgressBar)(float val);
++    void( *m_ProgressBar)(float val);
+ 
+-    void(__stdcall *m_Takt)(void);
++    void( *m_Takt)(void);
+ 
+-    void(__stdcall *m_Begin)(void);
++    void( *m_Begin)(void);
+ 
+-    float(__stdcall *m_MusicVolumeGet)(void);
+-    void(__stdcall *m_MusicVolumeSet)(float val);
++    float( *m_MusicVolumeGet)(void);
++    void( *m_MusicVolumeSet)(float val);
+ };
+ 
+ struct SMGDRangersInterfaceText {
+-    DWORD m_Image;
+-    BYTE *m_Buf;
+-    DWORD m_Pitch;
++    std::uint32_t m_Image;
++    std::uint8_t *m_Buf;
++    std::uint32_t m_Pitch;
+     int m_SizeX;
+     int m_SizeY;
+ };
+ 
+ #ifdef MATRIXGAME_EXPORTS
+-#define MATRIXGAMEDLL_API __declspec(dllexport)
++#define MATRIXGAMEDLL_API 
+ #else
+-#define MATRIXGAMEDLL_API __declspec(dllimport)
++#define MATRIXGAMEDLL_API 
+ #endif
+ 
+ extern "C" {
+-MATRIXGAMEDLL_API SMGDRobotInterface *__cdecl GetRobotInterface(void);
++MATRIXGAMEDLL_API SMGDRobotInterface * GetRobotInterface(void);
+ }
+ 
+ extern SMGDRobotInterface g_RobotInterface;
+@@ -155,3 +162,7 @@
+ // 4-cancel
+ // +100-with error
+ extern int g_ExitState;
++
++#endif
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_4F92AEC257DD332A
+--- a/MatrixSampleStateManager.cpp
++++ b/MatrixSampleStateManager.cpp
+@@ -3,33 +3,39 @@
+ // Licensed under GPLv2 or any later version
+ // Refer to the LICENSE file included
+ 
+-#include <windows.h>
+-#include "d3d9types.h"
++
++
+ #include "MatrixSampleStateManager.hpp"
+ #include "MatrixGameDll.hpp"
+-#include "3g.hpp"
++
+ 
+ CMatrixSampleStateManager::CMatrixSampleStateManager(void) {}
+ 
+ CMatrixSampleStateManager::~CMatrixSampleStateManager(void) {}
+ 
+ void CMatrixSampleStateManager::ApplySettings(SRobotsSettings *set) {
+-    m_AFDegree = g_D3DDCaps.MaxAnisotropy < set->m_AFDegree ? g_D3DDCaps.MaxAnisotropy : set->m_AFDegree;
++    m_AFDegree = srhd_awa::matrixgame::platform3g::Current().caps.max_anisotropy < set->m_AFDegree ? srhd_awa::matrixgame::platform3g::Current().caps.max_anisotropy : set->m_AFDegree;
+ }
+ 
+-HRESULT CMatrixSampleStateManager::SetState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value) {
+-    if (EligibleForAnisotropy(type) && (m_AFDegree) && (value == D3DTEXF_LINEAR)) {
+-        HRESULT hr;
+-        hr = g_D3DD->SetSamplerState(sampler, type, D3DTEXF_ANISOTROPIC);
+-        if (D3D_OK != hr)
++srhd_awa::matrixgame::platform3g::DeviceResult CMatrixSampleStateManager::SetState(std::uint32_t sampler, srhd_awa::matrixgame::SamplerRegister type, std::uint32_t value) {
++    if (EligibleForAnisotropy(type) && (m_AFDegree) && (value == static_cast<std::uint32_t>(srhd_awa::matrixgame::TextureFilter::Linear))) {
++        srhd_awa::matrixgame::platform3g::DeviceResult hr;
++        hr = srhd_awa::matrixgame::platform3g::ReadyDevice().SetSamplerState(sampler, type, static_cast<std::uint32_t>(srhd_awa::matrixgame::TextureFilter::Anisotropic));
++        if (srhd_awa::matrixgame::platform3g::DeviceSuccess != hr)
+             return hr;
+-        return g_D3DD->SetSamplerState(sampler, D3DSAMP_MAXANISOTROPY, m_AFDegree);
++        return srhd_awa::matrixgame::platform3g::ReadyDevice().SetSamplerState(sampler, srhd_awa::matrixgame::SamplerRegister::MaxAnisotropy, m_AFDegree);
+     }
+-    return g_D3DD->SetSamplerState(sampler, type, value);
++    return srhd_awa::matrixgame::platform3g::ReadyDevice().SetSamplerState(sampler, type, value);
+ }
+ 
+-bool CMatrixSampleStateManager::EligibleForAnisotropy(D3DSAMPLERSTATETYPE type) {
+-    return (type == D3DSAMP_MIPFILTER) || (type == D3DSAMP_MAGFILTER) || (type == D3DSAMP_MINFILTER);
++bool CMatrixSampleStateManager::EligibleForAnisotropy(srhd_awa::matrixgame::SamplerRegister type) {
++#ifdef _WIN32
++    return (type == srhd_awa::matrixgame::SamplerRegister::MipFilter) || (type == srhd_awa::matrixgame::SamplerRegister::MagFilter) || (type == srhd_awa::matrixgame::SamplerRegister::MinFilter);
++#else
++    // Native GPU supports anisotropic minification. Preserve the original
++    // requested MAG/MIP filters; ANISOTROPIC is undefined for MIPFILTER.
++    return type == srhd_awa::matrixgame::SamplerRegister::MinFilter;
++#endif
+ }
+ 
+ CMatrixSampleStateManager g_Sampler;
+\ No newline at end of file
+--- a/MatrixSampleStateManager.hpp
++++ b/MatrixSampleStateManager.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_981EE7C9456DAE9A
++#define SRHD_MATRIXGAME_SOURCE_HEADER_981EE7C9456DAE9A
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -5,6 +7,7 @@
+ 
+ #ifndef MATRIX_SAMPLER_INCLUDE
+ #define MATRIX_SAMPLER_INCLUDE
++#include "platform_3g.hpp"
+ 
+ struct SRobotsSettings;
+ 
+@@ -13,15 +16,17 @@
+     int m_AFDegree;
+ 
+     void ApplySettings(SRobotsSettings *set);
+-    HRESULT SetState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value);
++    srhd_awa::matrixgame::platform3g::DeviceResult SetState(std::uint32_t sampler, srhd_awa::matrixgame::SamplerRegister type, std::uint32_t value);
+ 
+     CMatrixSampleStateManager(void);
+     ~CMatrixSampleStateManager(void);
+ 
+ private:
+-    bool EligibleForAnisotropy(D3DSAMPLERSTATETYPE type);
++    bool EligibleForAnisotropy(srhd_awa::matrixgame::SamplerRegister type);
+ };
+ 
+ extern CMatrixSampleStateManager g_Sampler;
+ 
+ #endif
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_981EE7C9456DAE9A
+--- a/MatrixSkinManager.hpp
++++ b/MatrixSkinManager.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_BDC8D68DD37914E7
++#define SRHD_MATRIXGAME_SOURCE_HEADER_BDC8D68DD37914E7
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -74,4 +76,5 @@
+     static void Takt(float cms);
+ };
+ 
+-#endif
+\ No newline at end of file
++#endif
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_BDC8D68DD37914E7
+--- /dev/null
++++ b/SkinResourcesNative.cpp
+@@ -0,0 +1,98 @@
++// Original MatrixSkinManager resource prefix/Takt; GPL-2.0-or-later.
++#include "native_skin.hpp"
++#include "CFile.hpp"
++#include "TextureFlags.hpp"
++namespace srhd_awa::matrixgame {
++std::shared_ptr<const NativeSkin> NativeSkinLibrary::Acquire(const wchar *textures, std::uint32_t gsp) {
++    Check();
++    if(!textures)throw std::invalid_argument("null skin key");
++    ParamParser t(textures), temp, temp_prev;
++
++    if(gsp>=GSP_COUNT)throw std::invalid_argument("skin group");
++
++    NativeSkin sk;
++
++    sk.m_Tex = nullptr;
++    sk.m_TexGloss = nullptr;
++    sk.m_TexMask = nullptr;
++    sk.m_TexBack = nullptr;
++    sk.m_dtu = 0;
++    sk.m_dtv = 0;
++    sk.m_tu = 0;
++    sk.m_tv = 0;
++
++    bool gloss_off = false;
++
++    std::uint32_t gspp = gsp;
++
++    int n = t.GetCountPar(L"*");
++    for (int i = 0; i < n; ++i) {
++        temp_prev = temp;
++        temp = t.GetStrPar(i, L"*");
++        if (temp.empty())
++            continue;
++
++        if (i == 0) {
++            temp_prev = temp;
++            sk.m_Tex = GetTexture(temp.c_str());
++
++            sk.m_Tex->Preload();
++            if ((sk.m_Tex->Flags() & TF_ALPHABLEND) == 0) {
++                if (gsp == GSP_SIDE)
++                    gsp = GSP_SIDE_NOALPHA;
++            }
++        }
++        else if (i == 1 && gloss_enabled_) {
++            if (temp == L".") {
++                gloss_off = true;
++            }
++            else {
++                sk.m_TexGloss = GetTexture(temp.c_str());
++            }
++        }
++        else if (i == 2)
++            sk.m_TexBack = GetTexture(temp.c_str());
++        else if (i == 3)
++            sk.m_TexMask = GetTexture(temp.c_str());
++        else if (i == 4) {
++            sk.m_dtu = float(temp.GetStrPar(0, L",").GetDouble());
++            sk.m_dtv = float(temp.GetStrPar(1, L",").GetDouble());
++        }
++    }
++
++    if (!gloss_off && gloss_enabled_ && sk.m_TexGloss == nullptr && gspp == GSP_SIDE) {
++        temp_prev += GLOSS_TEXTURE_SUFFIX;
++        std::wstring dummy;
++        if (CFile::FileExist(dummy, temp_prev.c_str(), L"dds~png")) {
++            sk.m_TexGloss = GetTexture(temp_prev.c_str());
++        }
++    }
++
++    if(!sk.m_Tex)throw std::invalid_argument("skin requires base texture");
++    for(const auto& current:m_Skins[gsp])if(*current==sk)return current;
++    sk.group=static_cast<GSParam>(gsp);
++    if(!epoch_)epoch_=std::make_shared<int>(0);
++    sk.lifetime=epoch_;
++    auto skin=std::make_shared<NativeSkin>(std::move(sk));
++    m_Skins[gsp].push_back(skin);
++    return skin;
++}
++void NativeSkinLibrary::Takt(float cms) {
++    Check();
++    for (int gsp = 0; gsp < GSP_COUNT; ++gsp) {
++        for (int i = 0; i < int(m_Skins[gsp].size()); ++i) {
++            NativeSkin *ms = m_Skins[gsp][i].get();
++            ms->m_tu += cms * ms->m_dtu;
++            ms->m_tv += cms * ms->m_dtv;
++            if (ms->m_tu > 1)
++                ms->m_tu -= 1;
++            if (ms->m_tv > 1)
++                ms->m_tv -= 1;
++            if (ms->m_tu < -1)
++                ms->m_tu += 1;
++            if (ms->m_tv < -1)
++                ms->m_tv += 1;
++        }
++    }
++}
++}
+--- a/Texture.hpp
++++ b/Texture.hpp
+@@ -1,3 +1,5 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_1DCEA095F6699A0A
++#define SRHD_MATRIXGAME_SOURCE_HEADER_1DCEA095F6699A0A
+ // MatrixGame - SR2 Planetary battles engine
+ // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+ // Licensed under GPLv2 or any later version
+@@ -308,4 +310,5 @@
+ }
+ #endif
+ 
+-#endif
+\ No newline at end of file
++#endif
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_1DCEA095F6699A0A
+--- /dev/null
++++ b/TextureFlags.cpp
+@@ -0,0 +1,75 @@
++// MatrixGame - SR2 Planetary battles engine
++// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
++// GPL-2.0-or-later; original CBaseTexture::ParseFlags body.
++#include "TextureFlags.hpp"
++#include "texture_request.hpp"
++#include "CBlockPar.hpp"
++#include "CFile.hpp"
++#include "utils.hpp"
++namespace srhd_awa::matrixgame {
++using namespace Base;
++static void CacheReplaceFileExt(std::wstring& out,std::wstring_view name,std::wstring_view ext) {
++    out=ReplaceTextureFileExt(name,ext);
++}
++std::uint32_t ParseOriginalTextureFlags(const ParamParser& name) {
++    std::uint32_t m_Flags = 0;
++    std::wstring tstr;
++    int cnt = name.GetCountPar(L"?");
++    if (cnt > 1) {
++        for (int i = 1; i < cnt; i++) {
++            tstr = utils::trim(name.GetStrPar(i, L"?"));
++            if (tstr == L"Trans") {
++                SETFLAG(m_Flags, TF_ALPHATEST);
++            }
++            else if (tstr == L"Alpha") {
++                SETFLAG(m_Flags, TF_ALPHABLEND);
++            }
++        }
++    }
++
++    tstr = name.GetStrPar(0, L"?");
++    CacheReplaceFileExt(tstr, tstr.c_str(), L".txt");
++
++    if (CFile::FileExist(tstr, tstr.c_str())) {
++        bool proceed = true;
++        if (tstr.find(L"pinguin.txt") != std::wstring::npos || tstr.find(L"robotarget.txt") != std::wstring::npos)
++        {
++            proceed = false;
++        }
++
++        if (proceed) {
++            CBlockPar texi;
++            texi.LoadFromTextFile(tstr);
++
++            tstr = texi.ParGetNE(L"AlphaTest");
++            if (!tstr.empty()) {
++                if (tstr == L"0") {
++                    RESETFLAG(m_Flags, TF_ALPHATEST);
++                }
++                else {
++                    SETFLAG(m_Flags, TF_ALPHATEST);
++                }
++            }
++            tstr = texi.ParGetNE(L"AlphaBlend");
++            if (!tstr.empty()) {
++                if (tstr == L"0") {
++                    RESETFLAG(m_Flags, TF_ALPHABLEND);
++                }
++                else {
++                    SETFLAG(m_Flags, TF_ALPHABLEND);
++                }
++            }
++            tstr = texi.ParGetNE(L"Compressed");
++            if (!tstr.empty()) {
++                if (tstr == L"0") {
++                    RESETFLAG(m_Flags, TF_COMPRESSED);
++                }
++                else {
++                    SETFLAG(m_Flags, TF_COMPRESSED);
++                }
++            }
++        }
++    }
++    return m_Flags;
++}
++}
+--- /dev/null
++++ b/TextureFlags.hpp
+@@ -0,0 +1,13 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_B1523FA97E8593A0
++#define SRHD_MATRIXGAME_SOURCE_HEADER_B1523FA97E8593A0
++#pragma once
++#include <cstdint>
++namespace srhd_awa::matrixgame {
++inline constexpr std::uint32_t TF_NOMIPMAP=1u<<3;
++inline constexpr std::uint32_t TF_ALPHATEST=1u<<4;
++inline constexpr std::uint32_t TF_ALPHABLEND=1u<<5;
++inline constexpr std::uint32_t TF_LOST=1u<<6;
++inline constexpr std::uint32_t TF_COMPRESSED=1u<<7;
++}
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_B1523FA97E8593A0
+--- /dev/null
++++ b/VectorLayout.hpp
+@@ -0,0 +1,84 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_05408677E21D2B7A
++#define SRHD_MATRIXGAME_SOURCE_HEADER_05408677E21D2B7A
++// MatrixGame - SR2 Planetary battles engine
++// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
++// Licensed under GPLv2 or any later version
++// Refer to the LICENSE file included
++
++#pragma once
++#include "Math3D.hpp"
++#include <cstdint>
++namespace srhd_awa::matrixgame::vo {
++struct SVOVertex {
++    D3DXVECTOR3 v;
++    D3DXVECTOR3 n;
++    float tu, tv;
++
++};
++struct SVOTriangle {
++    union {
++        struct {
++            int i0, i1, i2;
++        };
++        int i[3];
++    };
++    // D3DXVECTOR3 norm;
++};
++struct SVOUnion {
++    int m_Surface;
++    int m_Base;  // used for draw indexed primitives
++    union {
++        int m_VerMinIndex;  // used for draw indexed primitives // always zero for optimized meshes (or negative, see
++                            // m_IBase)
++        int m_IBase;        // negative value!
++    };
++    int m_VerCnt;  // used for draw indexed primitives
++    int m_TriCnt;
++    int m_TriStart;
++};
++struct SVOKadr {
++    D3DXVECTOR3 m_Min;
++    D3DXVECTOR3 m_Max;
++    D3DXVECTOR3 m_GeoCenter;
++    float m_Radius;
++
++    int m_UnionStart;
++    int m_UnionCnt;
++    int m_EdgeStart;
++    int m_EdgeCnt;
++
++    int m_VerCnt;    // used in pick
++    int m_VerStart;  // used in pick
++};
++struct SVOFrameIndex {
++    int frame;
++    int time;
++};
++struct SVONormal {
++    union {
++        struct {
++            std::uint8_t x, y, z, s;
++        };
++        std::uint32_t all;
++    };
++};
++struct SVOKadrEdge {
++    int v00, v01;      // verts of triangles with common edge (disp in bytes)
++    SVONormal n0, n1;  // normals
++};
++struct SVOGeometrySimple {
++    struct SVOGS_asis {
++        int m_TriCnt;
++        int m_VertsCnt;
++        D3DXVECTOR3 m_Mins;
++        D3DXVECTOR3 m_Maxs;
++        D3DXVECTOR3 m_Center;
++        float m_Radius;
++    } m_AsIs;
++
++    SVOTriangle *m_Tris;
++    D3DXVECTOR3 *m_Verts;
++};
++}
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_05408677E21D2B7A
+--- /dev/null
++++ b/VectorObjectAnimNative.cpp
+@@ -0,0 +1,104 @@
++// Original no-billboard animation methods; GPL-2.0-or-later.
++#include "VectorObjectAnimNative.hpp"
++#include <limits>
++#include <stdexcept>
++NativeVectorObjectAnim::NativeVectorObjectAnim() : CMain() {
++    m_VO = NULL;
++    m_Skin = NULL;
++
++    m_Time = 0;
++    m_TimeNext = 0;
++
++    m_Frame = 0;
++    m_VOFrame = 0;
++    m_Anim = 0;
++    m_AnimLooped = 1;
++}
++NativeVectorObjectAnim::~NativeVectorObjectAnim() {
++    
++    Clear();
++}
++void NativeVectorObjectAnim::Clear() {
++    
++    if (m_VO) {
++        // m_VO->RefDecUnload();
++        m_VO = NULL;
++    }
++
++    m_Skin = NULL;
++}
++
++void NativeVectorObjectAnim::Init(CVectorObject *vo, CTextureManaged *tex_light, const SSkin *skin) {
++    
++    if(tex_light)throw std::logic_error("UNSUPPORTED: animated billboard lights");
++    if(!vo || !vo->IsLoaded() || !vo->GetAnimCount())
++        throw std::invalid_argument("animation requires a loaded VO with animations");
++    Clear();
++    m_VO = vo;
++    m_Skin = skin;
++
++
++}
++bool NativeVectorObjectAnim::Takt(int cms) {
++    
++
++    if(!m_VO)throw std::logic_error("animation not initialized");
++    if(cms<0 || cms>std::numeric_limits<int>::max()-m_Time)
++        throw std::out_of_range("animation elapsed milliseconds");
++    m_Time += cms;
++
++    int old_frame = m_Frame;
++
++    int fcnt = m_VO->GetAnimFramesCount(m_Anim);
++
++    while (m_Time > m_TimeNext) {
++        ++m_Frame;
++        if (m_AnimLooped) {
++            if (m_Frame >= fcnt)
++                m_Frame = 0;
++        }
++        else {
++            if (m_Frame >= fcnt) {
++                m_TimeNext += 1000;
++                m_Frame = fcnt - 1;
++                break;
++            }
++        }
++        m_TimeNext += m_VO->GetAnimFrameTime(m_Anim, m_Frame);
++    }
++    if (old_frame != m_Frame) {
++        m_VOFrame = m_VO->GetAnimFrameIndex(m_Anim, m_Frame);
++        return true;
++    }
++    return false;
++}
++std::uint32_t NativeVectorObjectAnim::NextFrame(void) {
++    
++    int fcnt = m_VO->GetAnimFramesCount(m_Anim);
++    if (m_AnimLooped) {
++        ++m_Frame;
++        if (m_Frame >= fcnt)
++            m_Frame = 0;
++    }
++    else {
++        if (m_Frame < (fcnt - 1))
++            m_Frame++;
++        else
++            return m_VO->GetAnimFrameTime(m_Anim, m_Frame);
++    }
++    m_VOFrame = m_VO->GetAnimFrameIndex(m_Anim, m_Frame);
++    return m_VO->GetAnimFrameTime(m_Anim, m_Frame);
++}
++void NativeVectorObjectAnim::GetBound(D3DXVECTOR3 &bmin, D3DXVECTOR3 &bmax) const {
++    
++    ASSERT(m_VO);
++    const SVOKadr *k = m_VO->GetFrame(m_VOFrame);
++    bmin = k->m_Min;
++    bmax = k->m_Max;
++}
++void NativeVectorObjectAnim::BeforeDraw(void) {
++    if (m_Skin) {
++        m_Skin->m_Preload(m_Skin);
++    }
++    VO()->BeforeDraw();
++}
+--- /dev/null
++++ b/VectorObjectAnimNative.hpp
+@@ -0,0 +1,184 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_6AA4EE9E6077E8CB
++#define SRHD_MATRIXGAME_SOURCE_HEADER_6AA4EE9E6077E8CB
++// Original no-billboard animation path; GPL-2.0-or-later.
++#pragma once
++#include "VectorObjectCpu.hpp"
++// Borrowed VO/SSkin must remain alive until Clear/destruction. This class
++// preserves original timing semantics; it is not the full billboard animator.
++class NativeVectorObjectAnim : public CMain {
++    CVectorObject *m_VO;
++
++    const SSkin *m_Skin;
++
++    int m_Time;
++    int m_TimeNext;
++
++    int m_Frame;
++    int m_VOFrame;
++    int m_Anim;
++
++    int m_AnimLooped;
++
++
++
++    void SetLoopStatus(void) {
++        if (m_VO->GetAnimLooped(m_Anim)) {
++            m_AnimLooped = 1;
++        }
++        else {
++            m_AnimLooped = 0;
++        }
++    }
++
++public:
++    NativeVectorObjectAnim(void);
++    ~NativeVectorObjectAnim();
++
++    void Clear(void);
++
++    CVectorObject *VO(void) { return m_VO; }
++    const SSkin *GetSkin(void) const { return m_Skin; }
++    void SetSkin(const SSkin *s) { m_Skin = s; }
++
++    void Init(CVectorObject *vo, CTextureManaged *tex_light, const SSkin *skin = NULL);
++
++
++    bool IsAnim(const wchar *name) { return wcscmp(VO()->GetAnimName(m_Anim), name) == 0; }
++
++    int GetAnimIndex(void) const { return m_Anim; }
++    void SetAnimDefault(void) {
++        m_Anim = 0;
++        FirstFrame();
++        SetLoopStatus();
++    }
++    void SetAnimDefault(int loop) {
++        m_Anim = 0;
++        FirstFrame();
++        m_AnimLooped = loop;
++    }
++
++    void SetAnimByIndex(int idx) {
++        ASSERT(m_VO);
++        m_Anim = idx;
++        FirstFrame();
++        SetLoopStatus();
++    }
++    void SetAnimByIndex(int idx, int loop) {
++        ASSERT(m_VO);
++        m_Anim = idx;
++        FirstFrame();
++        m_AnimLooped = loop;
++    }
++
++    void SetAnimById(std::uint32_t id) {
++        ASSERT(m_VO);
++        m_Anim = VO()->GetAnimById(id);
++        if (m_Anim < 0)
++            m_Anim = 0;
++        FirstFrame();
++        SetLoopStatus();
++    }
++    void SetAnimById(std::uint32_t id, int loop) {
++        ASSERT(m_VO);
++        m_Anim = VO()->GetAnimById(id);
++        if (m_Anim < 0)
++            m_Anim = 0;
++        FirstFrame();
++        m_AnimLooped = loop;
++    }
++
++    bool SetAnimByName(const wchar *name) {
++        ASSERT(m_VO);
++        int i = VO()->GetAnimByName(name);
++        if (i < 0) {
++            return true;
++        }
++        m_Anim = i;
++        FirstFrame();
++        SetLoopStatus();
++        return false;
++    }
++    bool SetAnimByName(const wchar *name, int loop) {
++        ASSERT(m_VO);
++        int i = VO()->GetAnimByName(name);
++        if (i < 0) {
++            return true;
++        }
++        m_Anim = i;
++        FirstFrame();
++        m_AnimLooped = loop;
++        return false;
++    }
++
++    bool SetAnimByNameNoBegin(const wchar *name) {
++        ASSERT(m_VO);
++        int i = VO()->GetAnimByName(name);
++        if (i < 0) {
++            return true;
++        }
++        SetLoopStatus();
++        if (m_Anim != i) {
++            m_Anim = i;
++            FirstFrame();
++        }
++        return false;
++    }
++    bool SetAnimByNameNoBegin(const wchar *name, int loop) {
++        ASSERT(m_VO);
++        int i = VO()->GetAnimByName(name);
++        if (i < 0) {
++            return true;
++        }
++        m_AnimLooped = loop;
++        if (m_Anim != i) {
++            m_Anim = i;
++            FirstFrame();
++        }
++        return false;
++    }
++
++    void SetAnimLooped(int loop) { m_AnimLooped = loop; }
++
++    int GetVOFrame(void) const { return m_VOFrame; }
++    int GetFrame(void) const { return m_Frame; }
++
++    // int FrameCnt(void)							{ return m_AnimCnt; }
++    // int Frame(void)								{ return m_Frame; }
++    // void Frame(int zn)							{ m_Frame=zn; if(m_Frame<0) m_Frame=0; else if(m_Frame>=m_AnimCnt) m_Frame=0;
++    // }
++
++    const D3DXMATRIX *GetMatrixById(std::uint32_t id) const {
++        ASSERT(m_VO);
++        return m_VO->GetMatrixById(m_VOFrame, id);
++    }
++    const D3DXMATRIX *GetMatrixByName(const wchar *name) const {
++        ASSERT(m_VO);
++        return m_VO->GetMatrixByName(m_VOFrame, name);
++    }
++    const D3DXMATRIX *GetMatrix(int no) const {
++        ASSERT(m_VO);
++        return m_VO->GetMatrix(m_VOFrame, no);
++    }
++
++    
++
++    void EnumFrameVerts(ENUM_VERTS_HANDLER evh, uintptr_t data) const { m_VO->EnumFrameVerts(m_VOFrame, evh, data); };
++
++    bool Takt(int cms);  // True-if change
++    std::uint32_t NextFrame(void);
++    void FirstFrame(void) {
++        m_Frame = 0;
++        m_VOFrame = VO()->GetAnimFrameIndex(m_Anim, 0);
++        m_TimeNext = m_Time + VO()->GetAnimFrameTime(m_Anim, 0);
++    }
++    bool IsAnimEnd(void) const { return (m_AnimLooped == 0) && m_Frame == (m_VO->GetAnimFramesCount(m_Anim) - 1); }
++
++    void GetBound(D3DXVECTOR3 &bmin, D3DXVECTOR3 &bmax) const;
++
++
++    void BeforeDraw(void);
++    void Draw(std::uint32_t user_param) { VO()->Draw(m_VOFrame, user_param, m_Skin); }
++
++};
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_6AA4EE9E6077E8CB
+--- /dev/null
++++ b/VectorObjectCpu.cpp
+@@ -0,0 +1,638 @@
++// MatrixGame - SR2 Planetary battles engine
++// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
++// Licensed under GPLv2 or any later version
++// Refer to the LICENSE file included
++
++
++#include "VectorObjectCpu.hpp"
++#include "CStorage.hpp"
++#include "vector_geometry.hpp"
++#include <new>
++#include <stdexcept>
++CBigVB<SVOVertex> *CVectorObject::m_VB;
++CBigIB *CVectorObject::m_IB;
++
++static bool FreeObjectResources(uintptr_t user) {
++    
++    auto o = reinterpret_cast<CVectorObject*>(user);
++    o->DX_Free();
++    return false;
++}
++
++
++CVectorObject::CVectorObject(void)
++  : CCacheData(), m_RemindCore(FreeObjectResources, reinterpret_cast<uintptr_t>(this)) {
++    
++    m_Type = CacheClass::VO;
++
++    memset(&m_Geometry, 0, sizeof(SVOGeometry));
++
++
++
++    m_GeometrySimple = NULL;
++}
++
++
++CVectorObject::~CVectorObject() {
++    
++
++    if (m_Geometry.m_Vertices.verts != NULL) {
++        Unload();
++    }
++}
++
++void CVectorObject::Unload() {
++    srhd_awa::matrixgame::ForgetBorrowedSkinOwner(this);
++    m_NativeSkinOwners.clear();
++    
++
++    if (m_GeometrySimple) {
++        if (m_GeometrySimple->m_Tris) {
++            HFree(m_GeometrySimple->m_Tris, g_CacheHeap);
++        }
++        if (m_GeometrySimple->m_Verts) {
++            HFree(m_GeometrySimple->m_Verts, g_CacheHeap);
++        }
++        HFree(m_GeometrySimple, g_CacheHeap);
++        m_GeometrySimple = NULL;
++    }
++
++    if (m_Geometry.m_Vertices.verts != NULL) {
++        if (m_Geometry.m_VerticesIdx != NULL) {
++            HFree(m_Geometry.m_VerticesIdx, g_CacheHeap);
++        }
++        if (m_Geometry.m_FramesIdx != NULL) {
++            HFree(m_Geometry.m_FramesIdx, g_CacheHeap);
++        }
++        if (m_Geometry.m_UnionsIdx != NULL) {
++            HFree(m_Geometry.m_UnionsIdx, g_CacheHeap);
++        }
++        // if(m_Geometry.m_EdgesIdx != NULL) { HFree(m_Geometry.m_EdgesIdx, g_CacheHeap); }
++
++        if (m_Geometry.m_Vertices.verts != NULL) {
++            if ((uintptr_t)m_Geometry.m_Vertices.verts != 0xFFFFFFFF) {
++                if (m_VB->DelSource(&m_Geometry.m_Vertices)) {
++                    CBigVB<SVOVertex>::DestroyBigVB(m_VB);
++                    m_VB = NULL;
++                }
++                HFree(m_Geometry.m_Vertices.verts, g_CacheHeap);
++            }
++            m_Geometry.m_Vertices.verts = NULL;
++        }
++        if (m_Geometry.m_Triangles != NULL) {
++            HFree(m_Geometry.m_Triangles, g_CacheHeap);
++        }
++        if (m_Geometry.m_Idxs.inds != NULL) {
++            if (m_IB->DelSource(&m_Geometry.m_Idxs)) {
++                CBigIB::DestroyBigIB(m_IB);
++                m_IB = NULL;
++            }
++            HFree(m_Geometry.m_Idxs.inds, g_CacheHeap);
++            m_Geometry.m_Idxs.inds = NULL;
++        }
++        if (m_Geometry.m_Unions != NULL) {
++            HFree(m_Geometry.m_Unions, g_CacheHeap);
++        }
++        if (m_Geometry.m_Edges != NULL) {
++            HFree(m_Geometry.m_Edges, g_CacheHeap);
++        }
++        if (m_Geometry.m_Frames != NULL) {
++            HFree(m_Geometry.m_Frames, g_CacheHeap);
++        }
++        if (m_Geometry.m_FramesRuntime != NULL) {
++            HFree(m_Geometry.m_FramesRuntime, g_CacheHeap);
++        }
++
++        for (int i = 0; i < m_Geometry.m_SurfacesCnt; ++i) {
++            m_Geometry.m_Surfaces[i].texname.std::wstring::~wstring();
++        }
++        if (m_Geometry.m_Surfaces != NULL) {
++            HFree(m_Geometry.m_Surfaces, g_CacheHeap);
++        }
++        if (m_Geometry.m_Animations != NULL) {
++            HFree(m_Geometry.m_Animations, g_CacheHeap);
++        }
++        if (m_Geometry.m_Matrixs != NULL) {
++            HFree(m_Geometry.m_Matrixs, g_CacheHeap);
++        }
++        // if(m_Geometry.m_Normals != NULL) { HFree(m_Geometry.m_Normals, g_CacheHeap); }
++        if (m_Geometry.m_AllMatrixs != NULL) {
++            HFree(m_Geometry.m_AllMatrixs, g_CacheHeap);
++        }
++
++        memset(&m_Geometry, 0, sizeof(SVOGeometry));
++    }
++}
++
++void CVectorObject::LoadSpecial(EObjectLoad olf, SKIN_GET sg, std::uint32_t gsp) {
++    
++    if (olf<OLF_NO_TEX || olf>OLF_SIMPLE)
++        throw std::invalid_argument("VO load flags");
++    if ((olf==OLF_SIMPLE || olf==OLF_AUTO) && !sg)
++        throw std::invalid_argument("VO skin provider required");
++    if (olf!=OLF_NO_TEX && sg &&
++        !(sg==srhd_awa::matrixgame::AcquireOwnedSkin && srhd_awa::matrixgame::SkinProviderBound()) &&
++        !srhd_awa::matrixgame::BorrowedSkinProviderBound(sg))
++        throw std::logic_error("UNSUPPORTED: unowned skin provider");
++    Unload();
++
++    CStorage stor(g_CacheHeap);
++    if (!stor.Load(m_Name.c_str()))
++        throw std::runtime_error("CVectorObject resource load failed");
++    // Validate the same storage before the legacy raw payload copies.
++    // The checked reader is not used to populate m_Geometry.
++    const auto checked = srhd_awa::matrixgame::VectorGeometry::Load(stor);
++    for (const auto& a : checked.Animations())
++        if (a.name.size() >= 32) throw std::invalid_argument("VO animation name extent");
++    for (const auto& m : checked.MatrixNames())
++        if (m.name.size() >= 32) throw std::invalid_argument("VO matrix name extent");
++    if (m_VB == NULL) {
++        m_VB = CBigVB<SVOVertex>::NewBigVB(g_CacheHeap);
++        m_IB = CBigIB::NewBigIB(g_CacheHeap);
++    }
++
++    // CDataBuf *propkey = stor.GetBuf(L"props", L"key", ST_WCHAR);
++    // CDataBuf *propval = stor.GetBuf(L"props", L"data", ST_WCHAR);
++    {
++        CDataBuf *propname = stor.GetBuf(L"properties", L"name", ST_WCHAR);
++        CDataBuf *propval = stor.GetBuf(L"properties", L"value", ST_WCHAR);
++
++        if (propname) {
++            for (std::uint32_t i = 0; i < propname->GetArraysCount(); ++i) {
++                m_Props.ParAdd(propname->GetAsWStr(i), propval->GetAsWStr(i));
++            }
++        }
++    }
++
++    {
++        // load simple
++        CDataBuf *c = stor.GetBuf(L"simple", L"data", ST_BYTE);
++        if (c) {
++            std::uint8_t *da = c->GetFirst<std::uint8_t>(0);
++
++            m_GeometrySimple = (SVOGeometrySimple *)HAlloc(sizeof(SVOGeometrySimple), g_CacheHeap);
++
++            memcpy(&m_GeometrySimple->m_AsIs, da, sizeof(SVOGeometrySimple::SVOGS_asis));
++            da += sizeof(SVOGeometrySimple::SVOGS_asis);
++
++            int szt = sizeof(SVOTriangle) * m_GeometrySimple->m_AsIs.m_TriCnt;
++            m_GeometrySimple->m_Tris = (SVOTriangle *)HAlloc(szt, g_CacheHeap);
++
++            int szv = sizeof(D3DXVECTOR3) * m_GeometrySimple->m_AsIs.m_VertsCnt;
++            m_GeometrySimple->m_Verts = (D3DXVECTOR3 *)HAlloc(szv, g_CacheHeap);
++
++            memcpy(m_GeometrySimple->m_Tris, da, szt);
++            da += szt;
++            memcpy(m_GeometrySimple->m_Verts, da, szv);
++            da += szv;
++        }
++    }
++
++    // matrixs
++    {
++        CDataBuf *c0 = stor.GetBuf(L"matrices", L"name", ST_WCHAR);
++        if (c0) {
++            m_Geometry.m_MatrixsCnt = c0->GetArraysCount();
++
++            m_Geometry.m_Matrixs = (SVOMatrix *)HAlloc(sizeof(SVOMatrix) * m_Geometry.m_MatrixsCnt, g_CacheHeap);
++
++            CDataBuf *c1 = stor.GetBuf(L"matrices", L"id", ST_DWORD);
++            CDataBuf *c2 = stor.GetBuf(L"matrices", L"disp", ST_DWORD);
++            CDataBuf *c3 = stor.GetBuf(L"matrices", L"data", ST_BYTE);
++
++            std::uint32_t *id = c1->GetFirst<std::uint32_t>(0);
++            std::uint32_t *disp = c2->GetFirst<std::uint32_t>(0);
++
++            std::wstring mn;
++            for (int i = 0; i < m_Geometry.m_MatrixsCnt; ++i) {
++                mn = c0->GetAsWStr(i);
++                memcpy(m_Geometry.m_Matrixs[i].m_Name, mn.c_str(), (mn.length() + 1) * sizeof(wchar));
++
++                m_Geometry.m_Matrixs[i].m_Id = id[i];
++                m_Geometry.m_Matrixs[i].m_MatrixStart = disp[i];
++            }
++            m_Geometry.m_AllMatrixs = (D3DXMATRIX *)HAlloc(c3->GetArrayLength(0), g_CacheHeap);
++            memcpy(m_Geometry.m_AllMatrixs, c3->GetFirst<std::uint8_t>(0), c3->GetArrayLength(0));
++        }
++    }
++    {
++        // verts
++        CDataBuf *c = stor.GetBuf(L"verts", L"data", ST_BYTE);
++        if (c) {
++            m_Geometry.m_Vertices.size = c->GetArrayLength(0);
++            m_Geometry.m_Vertices.verts = (SVOVertex *)HAlloc(m_Geometry.m_Vertices.size, g_CacheHeap);
++            memcpy(m_Geometry.m_Vertices.verts, c->GetFirst<std::uint8_t>(0), m_Geometry.m_Vertices.size);
++            m_VB->AddSource(&m_Geometry.m_Vertices);
++        }
++    }
++
++    // animations and idxs for frames
++    {
++        CDataBuf *c0 = stor.GetBuf(L"anims", L"name", ST_WCHAR);
++        if (c0) {
++            m_Geometry.m_AnimationsCnt = c0->GetArraysCount();
++
++            m_Geometry.m_Animations =
++                    (SVOAnimation *)HAlloc(sizeof(SVOAnimation) * m_Geometry.m_AnimationsCnt, g_CacheHeap);
++
++            CDataBuf *c1 = stor.GetBuf(L"anims", L"id", ST_DWORD);
++            CDataBuf *c2 = stor.GetBuf(L"anims", L"disp", ST_DWORD);
++            CDataBuf *c3 = stor.GetBuf(L"anims", L"cnt", ST_DWORD);
++            CDataBuf *c4 = stor.GetBuf(L"anims", L"frames", ST_BYTE);
++
++            std::uint32_t *id = c1->GetFirst<std::uint32_t>(0);
++            std::uint32_t *disp = c2->GetFirst<std::uint32_t>(0);
++            std::uint32_t *cnt = c3->GetFirst<std::uint32_t>(0);
++
++            std::wstring mn;
++            for (int i = 0; i < m_Geometry.m_AnimationsCnt; ++i) {
++                mn = c0->GetAsWStr(i);
++                memcpy(m_Geometry.m_Animations[i].m_Name, mn.c_str(), (mn.length() + 1) * sizeof(wchar));
++
++                m_Geometry.m_Animations[i].m_Id = id[i];
++                m_Geometry.m_Animations[i].m_FramesStart = disp[i];
++                m_Geometry.m_Animations[i].m_FramesCnt = cnt[i];
++            }
++            m_Geometry.m_FramesIdx = (SVOFrameIndex *)HAlloc(c4->GetArrayLength(0), g_CacheHeap);
++            memcpy(m_Geometry.m_FramesIdx, c4->GetFirst<std::uint8_t>(0), c4->GetArrayLength(0));
++        }
++    }
++    {
++        // frames
++
++        CDataBuf *c0 = stor.GetBuf(L"frames", L"data", ST_BYTE);
++        CDataBuf *c1 = stor.GetBuf(L"frames", L"verts", ST_BYTE);
++        CDataBuf *c2 = stor.GetBuf(L"frames", L"edges", ST_BYTE);
++        CDataBuf *c3 = stor.GetBuf(L"frames", L"unions", ST_BYTE);
++
++        int sz;
++
++        // frames data
++        sz = c0->GetArrayLength(0);
++        m_Geometry.m_FramesCnt = sz / sizeof(SVOKadr);
++        m_Geometry.m_Frames = (SVOKadr *)HAlloc(sz, g_CacheHeap);
++        memcpy(m_Geometry.m_Frames, c0->GetFirst<std::uint8_t>(0), sz);
++
++        // verts idxs for frames
++        sz = c1->GetArrayLength(0);
++        // m_Geometry.m_VerticesIdx = sz / sizeof(int);
++        m_Geometry.m_VerticesIdx = (int *)HAlloc(sz, g_CacheHeap);
++        memcpy(m_Geometry.m_VerticesIdx, c1->GetFirst<std::uint8_t>(0), sz);
++
++        // edges
++        sz = c2->GetArrayLength(0);
++        if (sz > 0) {
++            m_Geometry.m_EdgesCnt = sz / sizeof(SVOKadrEdge);
++            m_Geometry.m_Edges = (SVOKadrEdge *)HAlloc(sz, g_CacheHeap);
++            memcpy(m_Geometry.m_Edges, c2->GetFirst<std::uint8_t>(0), sz);
++
++            // int ic;
++            // if (propkey && (ic=propkey->FindAsWStr(L"MaxEdgeToVertexIndex")) > 0)
++            //{
++            //    m_Geometry.m_MaxEdgeToVertexIndex = propval->GetAsWStr(ic).GetInt();
++            //} else
++            {
++                m_Geometry.m_FramesRuntime =
++                        (SVOFrameRuntime *)HAlloc(sizeof(SVOFrameRuntime) * m_Geometry.m_FramesCnt, g_CacheHeap);
++                for (int i = 0; i < m_Geometry.m_FramesCnt; ++i) {
++                    SVOKadr *k = m_Geometry.m_Frames + i;
++                    SVOFrameRuntime *fr = m_Geometry.m_FramesRuntime + i;
++                    fr->m_EdgeVertexIndexMin = 10000000;
++                    fr->m_EdgeVertexIndexCount = 0;
++
++                    for (int e = 0; e < k->m_EdgeCnt; ++e) {
++                        SVOKadrEdge *ee = m_Geometry.m_Edges + e + k->m_EdgeStart;
++                        if (ee->v00 > fr->m_EdgeVertexIndexCount)
++                            fr->m_EdgeVertexIndexCount = ee->v00;
++                        if (ee->v01 > fr->m_EdgeVertexIndexCount)
++                            fr->m_EdgeVertexIndexCount = ee->v01;
++
++                        if (ee->v00 < fr->m_EdgeVertexIndexMin)
++                            fr->m_EdgeVertexIndexMin = ee->v00;
++                        if (ee->v01 < fr->m_EdgeVertexIndexMin)
++                            fr->m_EdgeVertexIndexMin = ee->v01;
++                    }
++
++                    fr->m_EdgeVertexIndexCount =
++                            1 + (fr->m_EdgeVertexIndexCount - fr->m_EdgeVertexIndexMin) / sizeof(SVOVertex);
++                    fr->m_EdgeVertexIndexMin /= sizeof(SVOVertex);
++                }
++            }
++        }
++
++        // union idxs for frames
++        sz = c3->GetArrayLength(0);
++        // m_Geometry.m_UnionsCnt = sz / sizeof(int);
++        m_Geometry.m_UnionsIdx = (std::uint32_t *)HAlloc(sz, g_CacheHeap);
++        memcpy(m_Geometry.m_UnionsIdx, c3->GetFirst<std::uint8_t>(0), sz);
++    }
++
++    {
++        // unions
++        CDataBuf *c = stor.GetBuf(L"unions", L"data", ST_BYTE);
++        if (c) {
++            int sz = c->GetArrayLength(0);
++
++            m_Geometry.m_UnionsCnt = sz / sizeof(SVOUnion);
++            m_Geometry.m_Unions = (SVOUnion *)HAlloc(sz, g_CacheHeap);
++            memcpy(m_Geometry.m_Unions, c->GetFirst<std::uint8_t>(0), sz);
++        }
++    }
++    {
++        // idxs
++        CDataBuf *c = stor.GetBuf(L"idxs", L"data", ST_BYTE);
++        if (c) {
++            int sz = c->GetArrayLength(0);
++
++            // m_Geometry.m_IdxCnt = sz / sizeof(std::uint16_t);
++            m_Geometry.m_TrianglesCnt = sz / (3 * sizeof(std::uint16_t));
++            m_Geometry.m_Triangles =
++                    (SVOTriangle *)HAlloc(sizeof(SVOTriangle) * m_Geometry.m_TrianglesCnt, g_CacheHeap);
++
++            m_Geometry.m_Idxs.size = sz;
++            m_Geometry.m_Idxs.inds = (std::uint16_t *)HAlloc(sz, g_CacheHeap);
++            memcpy(m_Geometry.m_Idxs.inds, c->GetFirst<std::uint8_t>(0), sz);
++
++            m_IB->AddSource(&m_Geometry.m_Idxs);
++
++            // TODO : restore triangles
++
++            std::uint16_t *idx = m_Geometry.m_Idxs.inds;
++            for (int i = 0; i < m_Geometry.m_TrianglesCnt; ++i, idx += 3) {
++                m_Geometry.m_Triangles[i].i0 = *(idx + 0);
++                m_Geometry.m_Triangles[i].i1 = *(idx + 1);
++                m_Geometry.m_Triangles[i].i2 = *(idx + 2);
++            }
++        }
++    }
++    {
++        // surfs
++        CDataBuf *c = stor.GetBuf(L"surfs", L"texs", ST_WCHAR);
++        if (c) {
++            m_Geometry.m_SurfacesCnt = c->GetArraysCount();
++            m_Geometry.m_Surfaces = (SVOSurface *)HAlloc(sizeof(SVOSurface) * m_Geometry.m_SurfacesCnt, g_CacheHeap);
++            for (int i = 0; i < m_Geometry.m_SurfacesCnt; ++i) {
++                new(&m_Geometry.m_Surfaces[i].texname) std::wstring(c->GetAsWStr(i));
++                m_Geometry.m_Surfaces[i].skin = NULL;
++            }
++        }
++    }
++
++    //  if (Header(data)->m_Flags&2)
++    //  {
++    //      for(int i=0;i<m_Geometry.m_SurfacesCnt;++i)
++    //      {
++    //    SVOSurface * s = m_Geometry.m_Surfaces + i;
++
++    //          std::wstring outstr(g_CacheHeap);
++    //    CacheReplaceFileExt(outstr,m_Name);
++
++    //          // load textures
++    //          if (i!=0) { outstr += L"_"; outstr += i; }
++    //
++    //          s->texname = outstr;
++    //   }
++    //  } else
++    //  {
++    //      for(int i=0;i<m_Geometry.m_SurfacesCnt;++i)
++    //      {
++    //    SVOSurface * s = m_Geometry.m_Surfaces + i;
++
++    //          std::wstring outstr((materials + i)->tex_diffuse,g_CacheHeap);
++    //          CacheReplaceFileExt(outstr, outstr.c_str());
++
++    //          ASSERT(outstr.length() > 0);
++    //          //if (outstr.length() == 0) _asm int 3
++
++    //          std::wstring temp(g_CacheHeap);
++    //          if(!CFile::FileExist(temp,outstr.c_str(),CacheExtsTex))
++    //          {
++    //              CacheReplaceFileNameAndExt(outstr, m_Name, (materials + i)->tex_diffuse);
++    //              CacheReplaceFileExt(outstr, outstr.c_str());
++    //          }
++
++    //          s->texname = outstr;
++    //      }
++    //  }
++
++    if (olf == OLF_NO_TEX)
++        return;
++    if (olf == OLF_MULTIMATERIAL_ONLY && m_Geometry.m_SurfacesCnt <= 1)
++        return;
++
++    try {
++        if(!sg)throw std::invalid_argument("VO skin provider required");
++    for (int i = 0; i < m_Geometry.m_SurfacesCnt; ++i) {
++        SVOSurface *s = m_Geometry.m_Surfaces + i;
++        s->skin = sg(s->texname.c_str(), gsp);
++        if(sg==srhd_awa::matrixgame::AcquireOwnedSkin)
++            m_NativeSkinOwners.push_back(srhd_awa::matrixgame::TakeOwnedSkin(s->skin));
++        else
++            srhd_awa::matrixgame::TrackBorrowedSkinOwner(this,sg);
++    }
++    } catch(...) {Unload();throw;}
++
++}
++
++int CVectorObject::GetAnimById(std::uint32_t id) {
++    
++    for (int i = 0; i < m_Geometry.m_AnimationsCnt; i++) {
++        if ((m_Geometry.m_Animations + i)->m_Id == id)
++            return i;
++    }
++    return -1;
++}
++
++int CVectorObject::GetAnimByName(const std::wstring& name) {
++    
++    for (int i = 0; i < m_Geometry.m_AnimationsCnt; i++) {
++        if (name == (m_Geometry.m_Animations + i)->m_Name)
++            return i;
++    }
++    return -1;
++}
++
++const D3DXMATRIX *CVectorObject::GetMatrixById(int frame, std::uint32_t id) const {
++    
++    for (int i = 0; i < m_Geometry.m_MatrixsCnt; i++) {
++        if ((m_Geometry.m_Matrixs + i)->m_Id == id) {
++            return m_Geometry.m_AllMatrixs + (m_Geometry.m_Matrixs + i)->m_MatrixStart + frame;
++        }
++    }
++    return NULL;
++}
++
++const wchar *CVectorObject::GetMatrixNameById(std::uint32_t id) const {
++    
++    for (int i = 0; i < m_Geometry.m_MatrixsCnt; i++) {
++        if ((m_Geometry.m_Matrixs + i)->m_Id == id) {
++            return (m_Geometry.m_Matrixs + i)->m_Name;
++        }
++    }
++    return NULL;
++}
++
++const D3DXMATRIX *CVectorObject::GetMatrixByName(int frame, const std::wstring& name) const {
++    
++    for (int i = 0; i < m_Geometry.m_MatrixsCnt; i++) {
++        if (name == (m_Geometry.m_Matrixs + i)->m_Name) {
++            return m_Geometry.m_AllMatrixs + (m_Geometry.m_Matrixs + i)->m_MatrixStart + frame;
++        }
++    }
++    return NULL;
++}
++
++void CVectorObject::EnumFrameVerts(int noframe, ENUM_VERTS_HANDLER evh, uintptr_t data) const {
++    SVOKadr *fr = m_Geometry.m_Frames + noframe;
++    int *verts = m_Geometry.m_VerticesIdx + fr->m_VerStart;
++    int *vertse = verts + fr->m_VerCnt;
++
++    SVOVertex *cv;
++    while (verts < vertse) {
++        int vi = *verts++;
++        cv = m_Geometry.m_Vertices.verts + vi;
++        if (evh(*cv, data))
++            break;
++    }
++}
++
++
++void CVectorObject::GetBound(int noframe, const D3DXMATRIX &ma, D3DXVECTOR3 &bmin, D3DXVECTOR3 &bmax) const {
++    
++
++    SVOKadr *k = m_Geometry.m_Frames + noframe;
++
++    bmin = D3DXVECTOR3(1e30f, 1e30f, 1e30f);
++    bmax = D3DXVECTOR3(-1e30f, -1e30f, -1e30f);
++    D3DXVECTOR3 v[8];
++
++    v[0] = D3DXVECTOR3(k->m_Min.x, k->m_Min.y, k->m_Min.z);
++    v[1] = D3DXVECTOR3(k->m_Max.x, k->m_Min.y, k->m_Min.z);
++    v[2] = D3DXVECTOR3(k->m_Max.x, k->m_Max.y, k->m_Min.z);
++    v[3] = D3DXVECTOR3(k->m_Min.x, k->m_Max.y, k->m_Min.z);
++    v[4] = D3DXVECTOR3(k->m_Min.x, k->m_Min.y, k->m_Max.z);
++    v[5] = D3DXVECTOR3(k->m_Max.x, k->m_Min.y, k->m_Max.z);
++    v[6] = D3DXVECTOR3(k->m_Max.x, k->m_Max.y, k->m_Max.z);
++    v[7] = D3DXVECTOR3(k->m_Min.x, k->m_Max.y, k->m_Max.z);
++
++    D3DXVec3TransformCoordArray(v, sizeof(D3DXVECTOR3), v, sizeof(D3DXVECTOR3), &ma, 8);
++
++    for (int u = 0; u < 8; u++) {
++        if (v[u].x < bmin.x)
++            bmin.x = v[u].x;
++        if (v[u].y < bmin.y)
++            bmin.y = v[u].y;
++        if (v[u].z < bmin.z)
++            bmin.z = v[u].z;
++        if (v[u].x > bmax.x)
++            bmax.x = v[u].x;
++        if (v[u].y > bmax.y)
++            bmax.y = v[u].y;
++        if (v[u].z > bmax.z)
++            bmax.z = v[u].z;
++    }
++}
++
++std::vector<srhd_awa::matrixgame::MeshRange> CVectorObject::PrepareNativeFrame(int noframe) {
++    if (!IsLoaded() || noframe < 0 || noframe >= GetFramesCnt())
++        throw std::out_of_range("VO native frame");
++    // This entry accepts only the OLF_NO_TEX slice. Skin callbacks are not
++    // bypassed for a skinned object; that contract still requires porting.
++    for (int i=0;i<m_Geometry.m_SurfacesCnt;++i)
++        if (m_Geometry.m_Surfaces[i].skin) throw std::logic_error("UNSUPPORTED: legacy skin callbacks");
++    DX_Prepare();
++    m_RemindCore.Use(FREE_VO_TIME_PERIOD);
++    m_VB->BeforeDraw();
++    m_IB->BeforeDraw();
++    int vbase = m_Geometry.m_Vertices.Select(m_VB);
++    if (vbase < 0)
++        throw std::runtime_error("VO buffer preparation failed");
++    int ibase = m_Geometry.m_Idxs.Select(m_IB);
++    if (ibase < 0)
++        throw std::runtime_error("VO buffer preparation failed");
++
++
++    std::vector<srhd_awa::matrixgame::MeshRange> ranges;
++    for (int surf=0;surf<m_Geometry.m_SurfacesCnt;++surf) {
++            SVOKadr *k = m_Geometry.m_Frames + noframe;
++            for (int i = 0; i < k->m_UnionCnt; ++i) {
++                SVOUnion *gr = m_Geometry.m_Unions + m_Geometry.m_UnionsIdx[i + k->m_UnionStart];
++                if (gr->m_Surface != surf)
++                    continue;
++
++
++                ranges.push_back(srhd_awa::matrixgame::VectorObjectRange(*gr,vbase,ibase));
++            }
++    }
++    return ranges;
++}
++
++void CVectorObject::BeforeDraw(void) {
++    srhd_awa::matrixgame::CheckBorrowedSkinOwner(this);
++    
++
++    for (int i = 0; i < m_Geometry.m_SurfacesCnt; ++i) {
++        if (m_Geometry.m_Surfaces[i].skin) {
++            m_Geometry.m_Surfaces[i].skin->m_Preload(m_Geometry.m_Surfaces[i].skin);
++        }
++    }
++
++    DX_Prepare();
++    m_RemindCore.Use(FREE_VO_TIME_PERIOD);
++}
++void CVectorObject::Draw(int noframe, uintptr_t user_param, const SSkin *ds) {
++    srhd_awa::matrixgame::CheckBorrowedSkinOwner(this);
++    
++
++    if (noframe < 0)
++        return;
++
++
++
++    if(!IsLoaded() || noframe>=GetFramesCnt())throw std::out_of_range("VO draw frame");
++    int vbase = m_Geometry.m_Vertices.Select(m_VB);
++    if (vbase < 0)throw std::runtime_error("VO vertex preparation failed");
++    int ibase = m_Geometry.m_Idxs.Select(m_IB);
++    if (ibase < 0)throw std::runtime_error("VO index preparation failed");
++
++    int pass = -1;
++
++    std::vector<bool> nextpass(m_Geometry.m_SurfacesCnt);
++
++    for (int i = 0; i < m_Geometry.m_SurfacesCnt; ++i)
++        nextpass[i] = true;
++
++    bool again;
++    do {
++        ++pass;
++
++        again = false;
++
++        for (int surf = 0; surf < m_Geometry.m_SurfacesCnt; ++surf) {
++            if (!nextpass[surf])
++                continue;
++
++            const SSkin *ss = m_Geometry.m_Surfaces[surf].skin;
++            if (ss == NULL)
++                ss = ds;
++
++            if(!ss || !ss->m_SetupStages || !ss->m_SetupTex || !ss->m_SetupClear)
++                throw std::logic_error("VO draw has no complete skin callbacks");
++            again |= (nextpass[surf] = ss->m_SetupStages(ss, user_param, pass));
++            ss->m_SetupTex(ss, user_param, pass);
++
++            SVOKadr *k = m_Geometry.m_Frames + noframe;
++            for (int i = 0; i < k->m_UnionCnt; ++i) {
++                SVOUnion *gr = m_Geometry.m_Unions + m_Geometry.m_UnionsIdx[i + k->m_UnionStart];
++                if (gr->m_Surface != surf)
++                    continue;
++
++                srhd_awa::matrixgame::CurrentNativeDrawSink().Emit(
++                    srhd_awa::matrixgame::VectorObjectRange(*gr,vbase,ibase));
++            }
++
++            ss->m_SetupClear(ss, user_param);
++        }
++    }
++    while (again);
++}
+--- /dev/null
++++ b/VectorObjectCpu.hpp
+@@ -0,0 +1,6 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_09B5653931B227A3
++#define SRHD_MATRIXGAME_SOURCE_HEADER_09B5653931B227A3
++#pragma once
++#include "VectorObjectShared.hpp"
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_09B5653931B227A3
+--- /dev/null
++++ b/VectorObjectShared.hpp
+@@ -0,0 +1,474 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_5D6D132E15A65DB2
++#define SRHD_MATRIXGAME_SOURCE_HEADER_5D6D132E15A65DB2
++#ifndef MATRIXGAME_NATIVE_VECTOR_OBJECT_SHARED_HPP
++#define MATRIXGAME_NATIVE_VECTOR_OBJECT_SHARED_HPP
++// MatrixGame - SR2 Planetary battles engine
++// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
++// Licensed under GPLv2 or any later version
++// Refer to the LICENSE file included
++
++#pragma once
++#if defined(_DEBUG) || defined(_TRACE) || defined(MEM_SPY_ENABLE)
++#error CVectorObject CPU slice supports the pinned release lifecycle only
++#endif
++
++
++
++
++#include "Cache.hpp"
++
++#include "BigVB.hpp"
++#include "BigIB.hpp"
++
++
++#include "CReminder.hpp"
++
++#include "Math3D.hpp"
++#include "vector_object_cpu_math.hpp"
++#include "skin_callbacks.hpp"
++#include "CBlockPar.hpp"
++class CTextureManaged;
++class CBaseTexture;
++class CVOShadowCliper;
++struct SProjData;
++
++#define FREE_TEXTURE_TIME_PERIOD (7000)
++#define FREE_VO_TIME_PERIOD      (30000)
++
++class CVOShadowStencil;
++
++#define GLOSS_TEXTURE_SUFFIX L"_gloss"
++
++#define SHADOW_ALTITUDE (0.7f)
++
++// resources
++#define VOUF_MATRIX        SETBIT(0)
++#define VOUF_SHADOWSTENCIL SETBIT(1)
++#define VOUF_RES           (VOUF_MATRIX | VOUF_SHADOWSTENCIL)
++
++#define VOUF_MATRIX_USE SETBIT(2)
++#define VOUF_STENCIL_ON SETBIT(3)
++
++enum EObjectLoad { OLF_NO_TEX, OLF_MULTIMATERIAL_ONLY, OLF_AUTO, OLF_SIMPLE };
++
++struct SVOSurface;
++struct SSkin;
++
++typedef const SSkin *(*SKIN_GET)(const wchar *tex, std::uint32_t param);  // skin setup
++
++typedef void (*SKIN_SETUP_TEX)(const SSkin *vo, uintptr_t user_param, int pass);
++typedef bool (*SKIN_SETUP_STAGES)(const SSkin *vo, uintptr_t user_param, int pass);
++typedef void (*SKIN_SETUP_CLEAR)(const SSkin *vo, uintptr_t user_param);
++typedef void (*SKIN_SETUP_SHADOW)(const SSkin *vo);
++typedef void (*SKIN_PRELOAD)(const SSkin *vo);
++
++#define DEFAULT_ANIM_FRAME_PERIOD 100
++
++// file formats
++
++struct SVOHeader {
++    std::uint32_t m_Id;   // 0x00006f76
++    std::uint32_t m_Ver;  // Версия
++    std::uint32_t m_Flags;  // 1-16 битный индекс иначе 32 битный, 2-откуда брать текстуры
++    std::uint32_t dummy;
++    int m_MaterialCnt;    // Список материалов(текстур) SMaterial
++    std::uint32_t m_MaterialSme;  // Положение от начала заголовка
++    int m_GroupCnt;  // Инвормация по группам (Смещение верши и треугольников)
++    std::uint32_t m_GroupSme;
++    int m_VerCnt;  // Список всех вершин SVertexNorTex
++    std::uint32_t m_VerSme;
++    int m_TriCnt;  // Список всех треугольников. Кол-во индексов (3 индкса для каждого трегольника по 2 или 4 байта
++                   // взависимости от флага)
++    std::uint32_t m_TriSme;
++    int m_FrameCnt;  // Список кадров SVOFrame
++    std::uint32_t m_FrameSme;
++    int m_AnimCnt;  // Список анимаций SVOAnimHeader
++    std::uint32_t m_AnimSme;
++    int m_MatrixCnt;  // Список матриц SVOExpMatrixHeader
++    std::uint32_t m_MatrixSme;
++    std::uint32_t m_EdgeCnt;  // Список всех граней
++    std::uint32_t m_EdgeSme;
++};
++struct SVOVertexNorTex {
++    D3DXVECTOR3 v;
++    D3DXVECTOR3 n;
++    float tu, tv;
++};
++
++struct SVOMaterial {
++    std::uint32_t dummy;
++    float dr, dg, db, da;
++    float ar, ag, ab, aa;
++    float sr, sg, sb, sa;
++    float er, eg, eb, ea;
++    float power;
++    wchar tex_diffuse[32];
++};
++
++struct SVOGroup {
++    std::uint32_t m_Material;
++    std::uint32_t m_Flags;  // 0-list
++    std::uint32_t m_VerCnt;
++    std::uint32_t m_VerStart;
++    std::uint32_t m_TriCnt;  // Кол-во индексов
++    std::uint32_t m_TriStart;
++    std::uint32_t dummy[2];
++};
++
++struct SVOFrame {
++    std::uint32_t m_GroupIndexCnt;
++    std::uint32_t m_GroupIndexSme;  // Каждый индекс 4-байтный указатель
++    float m_CenterX, m_CenterY, m_CenterZ;
++    float m_RadiusCenter;
++    float m_MinX, m_MinY, m_MinZ;
++    float m_MaxX, m_MaxY, m_MaxZ;
++    float m_RadiusBox;
++    std::uint32_t m_EdgeCnt;
++    std::uint32_t m_EdgeStart;
++    std::uint32_t dummy;
++};
++
++struct SVOAnimHeader {
++    std::uint32_t m_Id;
++    wchar m_Name[32];
++    std::uint32_t m_UnitCnt;
++    std::uint32_t m_UnitSme;
++    std::uint32_t r1;
++};
++
++struct SVOMatrixHeader {
++    std::uint32_t m_Id;
++    wchar m_Name[32];
++    std::uint32_t m_MatrixSme;  // Спиок SVOMatrix   (кол-во по количеству m_FrameCnt)
++    std::uint32_t r1;
++    std::uint32_t r2;
++};
++
++struct SVOFrameEdge {
++    std::uint32_t m_SideTri1;  // 0xf0000000 - triangle side		0x0ff00000 - group   0x000fffff - triangle
++    std::uint32_t m_SideTri2;  // 0xf0000000 - triangle side		0x0ff00000 - group   0x000fffff - triangle
++};
++
++struct SVOEdge {
++    int m_Tri1;
++    int m_Tri2;
++    byte m_Edge1;
++    byte m_Enge2;
++};
++
++struct SVOEdgeGroup {
++    int m_EdgeSme;
++    int m_EdgeCnt;
++};
++
++////////////////
++// memory VO
++
++#define VO_FVF 0x112u // original XYZ | NORMAL | TEX1 layout
++struct SVOVertex {
++    D3DXVECTOR3 v;
++    D3DXVECTOR3 n;
++    float tu, tv;
++
++    static const std::uint32_t FVF = VO_FVF;
++};
++
++struct SVOTriangle {
++    union {
++        struct {
++            int i0, i1, i2;
++        };
++        int i[3];
++    };
++    // D3DXVECTOR3 norm;
++};
++
++struct SVOIndices16 {
++    word i0, i1, i2;
++};
++
++struct SVOIndices32 {
++    dword i0, i1, i2;
++};
++
++struct SVOSurface {
++    const SSkin *skin;
++    std::wstring texname;
++
++    //   float dr,dg,db,da;
++    // float ar,ag,ab,aa;
++    // float sr,sg,sb,sa;
++    // float er,eg,eb,ea;
++    // float power;
++};
++
++struct SVOUnion {
++    int m_Surface;
++    int m_Base;  // used for draw indexed primitives
++    union {
++        int m_VerMinIndex;  // used for draw indexed primitives // always zero for optimized meshes (or negative, see
++                            // m_IBase)
++        int m_IBase;        // negative value!
++    };
++    int m_VerCnt;  // used for draw indexed primitives
++    int m_TriCnt;
++    int m_TriStart;
++};
++
++struct SVOKadr {
++    D3DXVECTOR3 m_Min;
++    D3DXVECTOR3 m_Max;
++    D3DXVECTOR3 m_GeoCenter;
++    float m_Radius;
++
++    int m_UnionStart;
++    int m_UnionCnt;
++    int m_EdgeStart;
++    int m_EdgeCnt;
++
++    int m_VerCnt;    // used in pick
++    int m_VerStart;  // used in pick
++};
++
++struct SVOFrameRuntime {
++    int m_EdgeVertexIndexMin;
++    int m_EdgeVertexIndexCount;
++};
++
++struct SVOAnimation {
++    std::uint32_t m_Id;
++    wchar m_Name[32];
++    std::uint32_t m_FramesCnt;
++    std::uint32_t m_FramesStart;
++};
++
++struct SVOMatrix {
++    std::uint32_t m_Id;
++    wchar m_Name[32];
++    std::uint32_t m_MatrixStart;  // Спиок D3DXMATRIX  (кол-во по количеству кадров)
++};
++
++struct SVOFrameIndex {
++    int frame;
++    int time;
++};
++
++struct SVONormal {
++    union {
++        struct {
++            std::uint8_t x, y, z, s;
++        };
++        std::uint32_t all;
++    };
++};
++
++struct SVOKadrEdge {
++    int v00, v01;      // verts of triangles with common edge (disp in bytes)
++    SVONormal n0, n1;  // normals
++};
++
++struct SVOGeometrySimple {
++    struct SVOGS_asis {
++        int m_TriCnt;
++        int m_VertsCnt;
++        D3DXVECTOR3 m_Mins;
++        D3DXVECTOR3 m_Maxs;
++        D3DXVECTOR3 m_Center;
++        float m_Radius;
++    } m_AsIs;
++
++    SVOTriangle *m_Tris;
++    D3DXVECTOR3 *m_Verts;
++};
++
++struct SVOGeometry {
++    int *m_VerticesIdx;  // idxs for frames
++
++    SBigVBSource<SVOVertex> m_Vertices;
++    // SVOVertex      *m_Vertices;
++    // int             m_VerticesCnt;
++
++    SVOTriangle *m_Triangles;
++    int m_TrianglesCnt;
++    // union
++    //{
++    //    SVOIndices16 *m_Idx16;
++    //    SVOIndices32 *m_Idx32;
++    //};
++    // int             m_IdxCnt;
++    SBigIBSource m_Idxs;
++    // int             m_IdxStride;    // 2 or 4
++
++    std::uint32_t *m_UnionsIdx;  // idxs for frames
++    SVOUnion *m_Unions;
++    int m_UnionsCnt;
++
++    SVOSurface *m_Surfaces;
++    int m_SurfacesCnt;
++
++    SVOKadrEdge *m_Edges;
++    int m_EdgesCnt;
++
++    SVOFrameIndex *m_FramesIdx;  // idx for animations
++    SVOKadr *m_Frames;
++    int m_FramesCnt;
++
++    SVOFrameRuntime *m_FramesRuntime;
++
++    SVOAnimation *m_Animations;
++    int m_AnimationsCnt;
++
++    SVOMatrix *m_Matrixs;
++    int m_MatrixsCnt;
++
++    D3DXMATRIX *m_AllMatrixs;
++    // SVONormal      *m_Normals;
++};
++
++typedef bool (*ENUM_VERTS_HANDLER)(const SVOVertex &v, uintptr_t data);
++
++class CVectorObjectAnim;
++class CVectorObject : public CCacheData {
++    static CBigVB<SVOVertex> *m_VB;
++    static CBigIB *m_IB;
++
++    SVOGeometry m_Geometry;
++    SVOGeometrySimple *m_GeometrySimple;
++
++    CBlockPar m_Props;
++    std::vector<std::shared_ptr<const SSkin>> m_NativeSkinOwners;
++
++    static SVOHeader *Header(const CBuf &buf) { return (SVOHeader *)buf.Get(); }
++
++    bool PickSimple(const D3DXMATRIX &ma, const D3DXMATRIX &ima, const D3DXVECTOR3 &origin, const D3DXVECTOR3 &dir,
++                    float *outt) const;
++
++    SRemindCore m_RemindCore;
++
++public:
++    friend class CVOShadowStencil;
++
++    SVOGeometrySimple *GetGS(void) { return m_GeometrySimple; }
++
++    static void StaticInit(void) {
++        m_VB = NULL;
++        m_IB = NULL;
++    }
++
++    CVectorObject(void);
++    virtual ~CVectorObject();
++
++    static void DrawBegin(void) {
++        if(!m_IB || !m_VB)throw std::logic_error("VO buffers not loaded");
++        m_IB->BeforeDraw();
++        m_VB->BeforeDraw();
++        srhd_awa::matrixgame::CurrentNativeDrawSink().SetVertexLayout(VO_FVF);
++    }
++    static void DrawEnd(void) {}
++
++    static void MarkAllBuffersNoNeed(void) {
++        if (m_VB)
++            m_VB->ReleaseBuffers();
++        if (m_IB)
++            m_IB->ReleaseBuffers();
++    }
++
++    // bool    DX_IsEmpty(void) {return !IS_VB(m_IB);}
++    void DX_Prepare(void) {
++        
++        m_Geometry.m_Vertices.Prepare(m_VB);
++        m_Geometry.m_Idxs.Prepare(m_IB);
++    };
++    void DX_Free(void) {
++        m_Geometry.m_Vertices.MarkNoNeed(m_VB);
++        m_Geometry.m_Idxs.MarkNoNeed(m_IB);
++    }
++
++    int GetFramesCnt(void) const { return m_Geometry.m_FramesCnt; }
++    const SVOKadr *GetFrame(int no) const { return m_Geometry.m_Frames + no; }
++
++    const wchar *GetAnimName(int i) { return m_Geometry.m_Animations[i].m_Name; }
++
++    int GetAnimCount(void) const { return m_Geometry.m_AnimationsCnt; }
++    int GetAnimById(std::uint32_t id);
++    int GetAnimByName(const std::wstring& name);
++    int GetAnimFramesCount(int no) const { return m_Geometry.m_Animations[no].m_FramesCnt; }
++    int GetAnimFrameTime(int anim, int frame) const {
++        return abs(m_Geometry.m_FramesIdx[m_Geometry.m_Animations[anim].m_FramesStart + frame].time);
++    }
++    int GetAnimLooped(int anim) const {
++        return m_Geometry.m_FramesIdx[m_Geometry.m_Animations[anim].m_FramesStart].time > 0;
++    }
++    int GetAnimFrameIndex(int anim, int frame) const {
++        return m_Geometry.m_FramesIdx[m_Geometry.m_Animations[anim].m_FramesStart + frame].frame;
++    }
++
++    std::wstring GetPropValue(const wchar *name) const { return m_Props.ParGetNE(name); }
++
++    const D3DXVECTOR3 &GetFrameGeoCenter(int frame) const { return m_Geometry.m_Frames[frame].m_GeoCenter; }
++
++    int GetMatrixCount(void) const { return m_Geometry.m_MatrixsCnt; }
++    const D3DXMATRIX *GetMatrixById(int frame, std::uint32_t id) const;
++    const D3DXMATRIX *GetMatrixByName(int frame, const std::wstring& name) const;
++    const D3DXMATRIX *GetMatrix(int frame, int matrix) const {
++        return m_Geometry.m_AllMatrixs + (m_Geometry.m_Matrixs + matrix)->m_MatrixStart + frame;
++    }
++    const wchar *GetMatrixNameById(std::uint32_t id) const;
++    const wchar *GetMatrixName(int idx) const { return m_Geometry.m_Matrixs[idx].m_Name; }
++    std::uint32_t GetMatrixId(int idx) const { return m_Geometry.m_Matrixs[idx].m_Id; }
++
++    bool Pick(int noframe, const D3DXMATRIX &ma, const D3DXMATRIX &ima, const D3DXVECTOR3 &origin,
++              const D3DXVECTOR3 &dir, float *outt) const;
++    bool PickFull(int noframe, const D3DXMATRIX &ma, const D3DXMATRIX &ima, const D3DXVECTOR3 &origin,
++                  const D3DXVECTOR3 &dir, float *outt) const;
++
++    void EnumFrameVerts(int noframe, ENUM_VERTS_HANDLER evh, uintptr_t data) const;
++
++    const std::wstring &GetSurfaceFileName(int i) const { return m_Geometry.m_Surfaces[i].texname; }
++
++    // void EdgeClear(void);
++    // void EdgeBuild(void);
++    // bool EdgeExist(void)			{ return m_Edge!=NULL; }
++
++    void GetBound(int noframe, const D3DXMATRIX &objma, D3DXVECTOR3 &bmin, D3DXVECTOR3 &bmax) const;
++
++    void CalcShadowProjMatrix(int noframe, SProjData &pd, D3DXVECTOR3 &dir, float addsize);
++    static void CalcShadowProjMatrix(int cnt, CVectorObjectAnim **obj, const int *noframe, const D3DXMATRIX *wm,
++                                     SProjData &pd, D3DXVECTOR3 &dir, float addsize);
++    static CTextureManaged *CalcShadowTexture(int cnt, CVectorObjectAnim **obj, const int *noframe,
++                                              const D3DXMATRIX *wm, const SProjData &pd, int texsize,
++                                              CVOShadowCliper *cliper, CBaseTexture *tex_to_update = NULL);
++    static CTextureManaged *CalcShadowTextureWOMat(int cnt, CVectorObjectAnim **obj, const int *noframe,
++                                                   const D3DXMATRIX *wm, int texsize, CVOShadowCliper *cliper,
++                                                   CBaseTexture *tex_to_update = NULL);
++
++    // Explicit geometry bridge, not the legacy skin-driven Draw implementation.
++    std::vector<srhd_awa::matrixgame::MeshRange> PrepareNativeFrame(int frame);
++    int NativeSurfaceCount() const noexcept { return m_Geometry.m_SurfacesCnt; }
++    void BeforeDraw(void);
++    void Draw(int noframe, uintptr_t user_param, const SSkin *ds);
++
++    void LoadSpecial(EObjectLoad flags, SKIN_GET sg, std::uint32_t gsp);
++    void PrepareSpecial(EObjectLoad flags, SKIN_GET sg, std::uint32_t gsp) {
++        if (!IsLoaded())
++            LoadSpecial(flags, sg, gsp);
++    };
++
++    bool IsNoSkin(int surf) { return m_Geometry.m_Surfaces[surf].skin == NULL; }
++
++    virtual bool IsLoaded(void) { return (m_Geometry.m_Vertices.verts != NULL); }
++    virtual void Unload(void);
++    virtual void Load(void) { LoadSpecial(OLF_NO_TEX, NULL, 0); };
++};
++
++struct SSkin {
++    SKIN_SETUP_TEX m_SetupTex;
++    SKIN_SETUP_STAGES m_SetupStages;
++    SKIN_SETUP_CLEAR m_SetupClear;
++    SKIN_SETUP_SHADOW m_SetupTexShadow;  // used only for shadow projecting
++    SKIN_PRELOAD m_Preload;
++};
++
++#endif
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_5D6D132E15A65DB2
+--- /dev/null
++++ b/device_state_registers.hpp
+@@ -0,0 +1,12 @@
++#ifndef SRHD_MATRIXGAME_SOURCE_HEADER_A61E149E7D9C3C39
++#define SRHD_MATRIXGAME_SOURCE_HEADER_A61E149E7D9C3C39
++#ifndef SRHD_MATRIXGAME_STORED_REGISTER_TYPES
++#define SRHD_MATRIXGAME_STORED_REGISTER_TYPES
++#include <cstdint>
++namespace srhd_awa::matrixgame::platform3g {
++enum class StoredRenderRegister:std::uint32_t {ZENABLE,FILLMODE,SHADEMODE,ZWRITEENABLE,ALPHATESTENABLE,LASTPIXEL,SRCBLEND,DESTBLEND,CULLMODE,ZFUNC,ALPHAREF,ALPHAFUNC,DITHERENABLE,ALPHABLENDENABLE,FOGENABLE,SPECULARENABLE,FOGCOLOR,FOGTABLEMODE,FOGSTART,FOGEND,FOGDENSITY,RANGEFOGENABLE,STENCILENABLE,STENCILFAIL,STENCILZFAIL,STENCILPASS,STENCILFUNC,STENCILREF,STENCILMASK,STENCILWRITEMASK,TEXTUREFACTOR,WRAP0,WRAP1,WRAP2,WRAP3,WRAP4,WRAP5,WRAP6,WRAP7,CLIPPING,LIGHTING,AMBIENT,FOGVERTEXMODE,COLORVERTEX,LOCALVIEWER,NORMALIZENORMALS,DIFFUSEMATERIALSOURCE,SPECULARMATERIALSOURCE,AMBIENTMATERIALSOURCE,EMISSIVEMATERIALSOURCE,VERTEXBLEND,CLIPPLANEENABLE,POINTSIZE,POINTSIZE_MIN,POINTSPRITEENABLE,POINTSCALEENABLE,POINTSCALE_A,POINTSCALE_B,POINTSCALE_C,MULTISAMPLEANTIALIAS,MULTISAMPLEMASK,PATCHEDGESTYLE,DEBUGMONITORTOKEN,POINTSIZE_MAX,INDEXEDVERTEXBLENDENABLE,COLORWRITEENABLE,TWEENFACTOR,BLENDOP,POSITIONDEGREE,NORMALDEGREE,SCISSORTESTENABLE,SLOPESCALEDEPTHBIAS,ANTIALIASEDLINEENABLE,MINTESSELLATIONLEVEL,MAXTESSELLATIONLEVEL,ADAPTIVETESS_X,ADAPTIVETESS_Y,ADAPTIVETESS_Z,ADAPTIVETESS_W,ENABLEADAPTIVETESSELLATION,TWOSIDEDSTENCILMODE,CCW_STENCILFAIL,CCW_STENCILZFAIL,CCW_STENCILPASS,CCW_STENCILFUNC,COLORWRITEENABLE1,COLORWRITEENABLE2,COLORWRITEENABLE3,BLENDFACTOR,SRGBWRITEENABLE,DEPTHBIAS,WRAP8,WRAP9,WRAP10,WRAP11,WRAP12,WRAP13,WRAP14,WRAP15,SEPARATEALPHABLENDENABLE,SRCBLENDALPHA,DESTBLENDALPHA,BLENDOPALPHA,Count};
++enum class StoredSamplerRegister:std::uint32_t {ADDRESSU,ADDRESSV,ADDRESSW,BORDERCOLOR,MAGFILTER,MINFILTER,MIPFILTER,MIPMAPLODBIAS,MAXMIPLEVEL,MAXANISOTROPY,SRGBTEXTURE,ELEMENTINDEX,DMAPOFFSET,Count};
++}
++#endif
++
++#endif // SRHD_MATRIXGAME_SOURCE_HEADER_A61E149E7D9C3C39
+--- /dev/null
++++ b/device_state_sdk_tables.inc
+@@ -0,0 +1,5 @@
++// Original ordered DeviceState.cpp tables, resolved by the real Windows SDK.
++static constexpr D3DRENDERSTATETYPE stored_render_keys[]{D3DRS_ZENABLE,D3DRS_FILLMODE,D3DRS_SHADEMODE,D3DRS_ZWRITEENABLE,D3DRS_ALPHATESTENABLE,D3DRS_LASTPIXEL,D3DRS_SRCBLEND,D3DRS_DESTBLEND,D3DRS_CULLMODE,D3DRS_ZFUNC,D3DRS_ALPHAREF,D3DRS_ALPHAFUNC,D3DRS_DITHERENABLE,D3DRS_ALPHABLENDENABLE,D3DRS_FOGENABLE,D3DRS_SPECULARENABLE,D3DRS_FOGCOLOR,D3DRS_FOGTABLEMODE,D3DRS_FOGSTART,D3DRS_FOGEND,D3DRS_FOGDENSITY,D3DRS_RANGEFOGENABLE,D3DRS_STENCILENABLE,D3DRS_STENCILFAIL,D3DRS_STENCILZFAIL,D3DRS_STENCILPASS,D3DRS_STENCILFUNC,D3DRS_STENCILREF,D3DRS_STENCILMASK,D3DRS_STENCILWRITEMASK,D3DRS_TEXTUREFACTOR,D3DRS_WRAP0,D3DRS_WRAP1,D3DRS_WRAP2,D3DRS_WRAP3,D3DRS_WRAP4,D3DRS_WRAP5,D3DRS_WRAP6,D3DRS_WRAP7,D3DRS_CLIPPING,D3DRS_LIGHTING,D3DRS_AMBIENT,D3DRS_FOGVERTEXMODE,D3DRS_COLORVERTEX,D3DRS_LOCALVIEWER,D3DRS_NORMALIZENORMALS,D3DRS_DIFFUSEMATERIALSOURCE,D3DRS_SPECULARMATERIALSOURCE,D3DRS_AMBIENTMATERIALSOURCE,D3DRS_EMISSIVEMATERIALSOURCE,D3DRS_VERTEXBLEND,D3DRS_CLIPPLANEENABLE,D3DRS_POINTSIZE,D3DRS_POINTSIZE_MIN,D3DRS_POINTSPRITEENABLE,D3DRS_POINTSCALEENABLE,D3DRS_POINTSCALE_A,D3DRS_POINTSCALE_B,D3DRS_POINTSCALE_C,D3DRS_MULTISAMPLEANTIALIAS,D3DRS_MULTISAMPLEMASK,D3DRS_PATCHEDGESTYLE,D3DRS_DEBUGMONITORTOKEN,D3DRS_POINTSIZE_MAX,D3DRS_INDEXEDVERTEXBLENDENABLE,D3DRS_COLORWRITEENABLE,D3DRS_TWEENFACTOR,D3DRS_BLENDOP,D3DRS_POSITIONDEGREE,D3DRS_NORMALDEGREE,D3DRS_SCISSORTESTENABLE,D3DRS_SLOPESCALEDEPTHBIAS,D3DRS_ANTIALIASEDLINEENABLE,D3DRS_MINTESSELLATIONLEVEL,D3DRS_MAXTESSELLATIONLEVEL,D3DRS_ADAPTIVETESS_X,D3DRS_ADAPTIVETESS_Y,D3DRS_ADAPTIVETESS_Z,D3DRS_ADAPTIVETESS_W,D3DRS_ENABLEADAPTIVETESSELLATION,D3DRS_TWOSIDEDSTENCILMODE,D3DRS_CCW_STENCILFAIL,D3DRS_CCW_STENCILZFAIL,D3DRS_CCW_STENCILPASS,D3DRS_CCW_STENCILFUNC,D3DRS_COLORWRITEENABLE1,D3DRS_COLORWRITEENABLE2,D3DRS_COLORWRITEENABLE3,D3DRS_BLENDFACTOR,D3DRS_SRGBWRITEENABLE,D3DRS_DEPTHBIAS,D3DRS_WRAP8,D3DRS_WRAP9,D3DRS_WRAP10,D3DRS_WRAP11,D3DRS_WRAP12,D3DRS_WRAP13,D3DRS_WRAP14,D3DRS_WRAP15,D3DRS_SEPARATEALPHABLENDENABLE,D3DRS_SRCBLENDALPHA,D3DRS_DESTBLENDALPHA,D3DRS_BLENDOPALPHA};
++static constexpr D3DSAMPLERSTATETYPE stored_sampler_keys[]{D3DSAMP_ADDRESSU,D3DSAMP_ADDRESSV,D3DSAMP_ADDRESSW,D3DSAMP_BORDERCOLOR,D3DSAMP_MAGFILTER,D3DSAMP_MINFILTER,D3DSAMP_MIPFILTER,D3DSAMP_MIPMAPLODBIAS,D3DSAMP_MAXMIPLEVEL,D3DSAMP_MAXANISOTROPY,D3DSAMP_SRGBTEXTURE,D3DSAMP_ELEMENTINDEX,D3DSAMP_DMAPOFFSET};
++static_assert(std::size(stored_render_keys)==static_cast<unsigned>(StoredRenderRegister::Count));
++static_assert(std::size(stored_sampler_keys)==static_cast<unsigned>(StoredSamplerRegister::Count));

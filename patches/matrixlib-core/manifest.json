@@ -1,0 +1,450 @@
+{
+  "revision": "218115a72fa9c5d43269f4ca84a8596a0bcb82f1",
+  "inputs": {
+    "3g.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/3g.cpp",
+      "sha256": "e02ae38d13e88a6b83d893f974cbfeebf936938e01c7f03097cd8be32a29605f"
+    },
+    "BC.cpp": {
+      "path": "port/matrixgame/third_party/directxtex_bc/BC.cpp",
+      "sha256": "7554b64224f39e68ff99f9b070394dfddee811593a1b3d7c8004c5c2f94a47b0"
+    },
+    "BC.h": {
+      "path": "port/matrixgame/third_party/directxtex_bc/BC.h",
+      "sha256": "498e86defa9e46f207a54aff2fbda814467c2d6d608e9d678ffff5e1cd142a49"
+    },
+    "BaseDef.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/BaseDef.hpp",
+      "sha256": "087fec96990f3e14a9988e8f1dec9c9a22ab14f2e1cc38fa68f5b3970d00f1e6"
+    },
+    "BigIB.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/BigIB.hpp",
+      "sha256": "1be8a0dea336834fce0e040ca27cd924e66feed31e5a040ccec818e95b629d24"
+    },
+    "BigVB.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/BigVB.hpp",
+      "sha256": "6353b2587de9c06050ee23785977fc7b14f4d91184ebc056d2d55ff7a9d4646f"
+    },
+    "CBitmap.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/Bitmap/CBitmap.cpp",
+      "sha256": "ee8e9f8da05306c7b33a3bc706b4953daf0cdf4181121f7819a3a003912a3437"
+    },
+    "CBitmap.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Bitmap/CBitmap.hpp",
+      "sha256": "7638f74743d26c427ec5f0f17626aaca6f1dd6879877370db8c3d4c7fe71d6c5"
+    },
+    "CBlockPar.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CBlockPar.cpp",
+      "sha256": "bc2c55bddd62709bad774569f267c34b9e0c08b910d1be5a40924a62fa83ce0a"
+    },
+    "CBlockPar.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CBlockPar.hpp",
+      "sha256": "c746f291ba45996c4150b0543b81f2cd7226cff5b618c7af48394947e4371cde"
+    },
+    "CBuf.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CBuf.cpp",
+      "sha256": "7a404ddcd08c96f985c07e67ed44915dae83c768e9b39617361df24891670eac"
+    },
+    "CBuf.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CBuf.hpp",
+      "sha256": "37beddebc23e07e50a35171782a581c5901a8b27a292c5bc864f293466d9b1a0"
+    },
+    "CException.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CException.hpp",
+      "sha256": "b07668359bd5c9e383d5dbd652a727389faecfddc500d3d92584c32052d08303"
+    },
+    "CFile.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CFile.cpp",
+      "sha256": "09987398ba4a3805bee5a7a8595ec19a674f3a09d98a4fd318b4711ea9348a49"
+    },
+    "CFile.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CFile.hpp",
+      "sha256": "20ff28cc056a6754ea8866a250f0dd866b4d823e90af18938699a736147d0abc"
+    },
+    "CHeap.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CHeap.hpp",
+      "sha256": "fb6fcb64d4bd8254689fe46bb9d64a1407050a92c6a7ec2820493b34692e6ad8"
+    },
+    "CList.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CList.cpp",
+      "sha256": "4e6e9cc167e6f7f996b6d77d273900ca38dea10584f93214a29769f5d5d953dd"
+    },
+    "CList.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CList.hpp",
+      "sha256": "26c89e0c65a8c5cb493315431cf1360567328f3ed89afd0f9a8c478dfc57e19d"
+    },
+    "CMain.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CMain.cpp",
+      "sha256": "442f6b5a6218c6d2c3423dd80d133e80ff6186471642492e6951fddd2a094a9f"
+    },
+    "CMain.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CMain.hpp",
+      "sha256": "fa22e13fe14e0484598320601203ed5289176d8a4926a2bb3fbbd51f86805d1b"
+    },
+    "CRC32.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CRC32.cpp",
+      "sha256": "f6bf4e86be9ae18dc836e0e5dc87536e36af09c7bf33705064e4a493fafe3c76"
+    },
+    "CRC32.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CRC32.hpp",
+      "sha256": "287fb8f9b67853c487beb3b6ce96c45aa0bcdf617b348407c8bc0caed4ce69fe"
+    },
+    "CReminder.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CReminder.cpp",
+      "sha256": "12294822e2c4bbed8dcef7dbc648151b0244ef550addaef82a71137b349f1a22"
+    },
+    "CReminder.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CReminder.hpp",
+      "sha256": "c02ad3ecad355dd1daa170faa384773cf924a13be27fb83d41855fd1f3a5b0c5"
+    },
+    "CStorage.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CStorage.cpp",
+      "sha256": "80309d945c6d1922aacd579a8d1af3aaa78f1c3a22e377fee9ec2b448a3940fb"
+    },
+    "CStorage.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/CStorage.hpp",
+      "sha256": "6aafd8b3858ac39e2654cc709666c8c59bc40876dcab139d9a0aea0019c6aa95"
+    },
+    "Cache.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/Cache.cpp",
+      "sha256": "568f108f4578e8fb53a5b08bf2561189d4d3426402275deabeccd17a1e82fa9a"
+    },
+    "Cache.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/Cache.hpp",
+      "sha256": "e1f9ccc07faa08d5182e52ec45516b800962326ce8ca08809935ac75a364e62b"
+    },
+    "DeviceState.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/DeviceState.cpp",
+      "sha256": "f627dbaa15a1e2a75304469ccbb0cea13f0f10a13810bd30d13fbb3b915aefa3"
+    },
+    "DeviceState.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/DeviceState.hpp",
+      "sha256": "12f087bde83f8be6088cf24aee48d8c8d994231cefcd3bbb855d5ad2690f18c7"
+    },
+    "FilePNG.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/Bitmap/FilePNG.cpp",
+      "sha256": "8af367f028492df51f3089aafa5eab5ea732cfea0b45f5de9318dfb5cb543397"
+    },
+    "FilePNG.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Bitmap/FilePNG.hpp",
+      "sha256": "390d96acc19fbc1522751bbf3b4e909ecbb96a81fdb829ad031b25811b330cd3"
+    },
+    "Form.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/Form.cpp",
+      "sha256": "a2fec34d9ed1d24e4014ed93f333148477ca3e5fd80acff6d84fa79918782195"
+    },
+    "Form.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/Form.hpp",
+      "sha256": "e55f462a1e28261837f3194c08ba40f163db7f7493b94d8a81a27038b2220663"
+    },
+    "Math3D.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/Math3D.cpp",
+      "sha256": "ce5c5be94a6cbce29ee766922c43d70940590541a639b0268638a6aa3fe21804"
+    },
+    "Math3D.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/Math3D.hpp",
+      "sha256": "f444325e3bfea812f94c8b2c1e8d06670686af65675c9ba6cad762b2278c7b14"
+    },
+    "MatrixGame.h": {
+      "path": "upstream/matrixgame/MatrixGame/src/MatrixGame.h",
+      "sha256": "65b42d2d1f647cc328ec7d50ba983ad8e7fd60daccf82756796c3657117d018e"
+    },
+    "MatrixGameDll.hpp": {
+      "path": "upstream/matrixgame/MatrixGame/src/MatrixGameDll.hpp",
+      "sha256": "f3ae60f5b1945b8ecae9e99749ee35ea3ce61a9112f4f7c8c90ffddf904147b0"
+    },
+    "MatrixSampleStateManager.cpp": {
+      "path": "upstream/matrixgame/MatrixGame/src/MatrixSampleStateManager.cpp",
+      "sha256": "6d2562c1ba84c166023efbdff1b16b92a7e0904bd5a22474d17037f8702b9b1e"
+    },
+    "MatrixSampleStateManager.hpp": {
+      "path": "upstream/matrixgame/MatrixGame/src/MatrixSampleStateManager.hpp",
+      "sha256": "123cac7ee5a6ad506e17a7dbb0a1694012184a362340f89eb735273b6c502df7"
+    },
+    "MatrixSkinManager.cpp": {
+      "path": "upstream/matrixgame/MatrixGame/src/MatrixSkinManager.cpp",
+      "sha256": "d9d565af29522397011903bf6e3d730575092d0eb8ad540506740ff8f03f4778"
+    },
+    "MatrixSkinManager.hpp": {
+      "path": "upstream/matrixgame/MatrixGame/src/MatrixSkinManager.hpp",
+      "sha256": "734500a6c2aa6d75665ed18c52243222b1842bcc514941c7c2cad7bdf8297fef"
+    },
+    "Texture.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/Texture.cpp",
+      "sha256": "11535b4750ea94de8b97831636b044a781e785be8ecb9bffbe16358df72b0901"
+    },
+    "Texture.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/Texture.hpp",
+      "sha256": "2eaf5916cc9a2b406e886617a156a33ab39682ed6196011bb0ec873295f575a1"
+    },
+    "VectorObject.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/VectorObject.cpp",
+      "sha256": "11ffb4eb842b5cdf6041d0ddc3bf25a124b06bdd8ac36f090b4c2ac6d9586303"
+    },
+    "VectorObject.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/3G/VectorObject.hpp",
+      "sha256": "41af7cf50ab96af88b57ca5101cdf1b27d25ce6326517d532056142912ee0b72"
+    },
+    "random.cpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/random.cpp",
+      "sha256": "9c5ef914ad896f214be468babd49304548613743b7c533c200fb64cbf0b1cdfd"
+    },
+    "random.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/random.hpp",
+      "sha256": "b169672fd41650a3d8d090e34a31a64aa5fd7607bb22406f496808fb704901a8"
+    },
+    "utils.hpp": {
+      "path": "upstream/matrixgame/MatrixLib/Base/utils.hpp",
+      "sha256": "fc7432bf0828efcb3e11bfd930e5107058a4571672abab3929af7b5f4c556f63"
+    }
+  },
+  "groups": [
+    {
+      "patch": "base.patch",
+      "files": {
+        "BaseDef.hpp": {
+          "before": "087fec96990f3e14a9988e8f1dec9c9a22ab14f2e1cc38fa68f5b3970d00f1e6",
+          "after": "6229526c631d7fb0b3e93bae47d364edd075352550ebfd255b96f4d8e81fdd1f"
+        },
+        "CBitmap.cpp": {
+          "before": "ee8e9f8da05306c7b33a3bc706b4953daf0cdf4181121f7819a3a003912a3437",
+          "after": "c193188e5b2e7820fd3d0a0cda69d2b5656b0f1070bafd7d0cb3f49942e3d576"
+        },
+        "CBitmap.hpp": {
+          "before": "7638f74743d26c427ec5f0f17626aaca6f1dd6879877370db8c3d4c7fe71d6c5",
+          "after": "d1a31a917d36db4ea8d3388de55debceb9d274a57c83c2e4af6f81fd8db17c13"
+        },
+        "CBlockPar.cpp": {
+          "before": "bc2c55bddd62709bad774569f267c34b9e0c08b910d1be5a40924a62fa83ce0a",
+          "after": "aaa2e9264cb2f9a602652b156a1c2fdf6a0d14e76c3a52c8c2d9adc6ad214ce8"
+        },
+        "CBlockPar.hpp": {
+          "before": "c746f291ba45996c4150b0543b81f2cd7226cff5b618c7af48394947e4371cde",
+          "after": "74937db6cc3e254ec02fcae96cf14caa47819ebe9c28aef39ccdffd4c4c585a5"
+        },
+        "CBuf.cpp": {
+          "before": "7a404ddcd08c96f985c07e67ed44915dae83c768e9b39617361df24891670eac",
+          "after": "7ec4bdfc25188dae6ec0bba85f069baab663a181bd1e20774a9972254de0dc60"
+        },
+        "CBuf.hpp": {
+          "before": "37beddebc23e07e50a35171782a581c5901a8b27a292c5bc864f293466d9b1a0",
+          "after": "8a558aeb422f95c887c7f0f2caad39f49b8004c4b422c76d7819752abb21d9aa"
+        },
+        "CBuf_file.cpp": {
+          "before": null,
+          "after": "7a110674826bd270d985433bf26cb84eda922143fe680aff4f9b5c38ef6cf027"
+        },
+        "CException.hpp": {
+          "before": "b07668359bd5c9e383d5dbd652a727389faecfddc500d3d92584c32052d08303",
+          "after": "e028c5b1bd303888da99543c5bdef8a4b331b5e00b42b26e62b7994ad8a2a915"
+        },
+        "CFile.hpp": {
+          "before": "20ff28cc056a6754ea8866a250f0dd866b4d823e90af18938699a736147d0abc",
+          "after": "16a775607a5dd8ecb20387462669159dde543e8b3380c4e415597ced588d018d"
+        },
+        "CHeap.hpp": {
+          "before": "fb6fcb64d4bd8254689fe46bb9d64a1407050a92c6a7ec2820493b34692e6ad8",
+          "after": "e9c1b7d1b5207c886ff2ba70a57890684357dfd0938ef137b8b60e887534597e"
+        },
+        "CList.hpp": {
+          "before": "26c89e0c65a8c5cb493315431cf1360567328f3ed89afd0f9a8c478dfc57e19d",
+          "after": "87b3db8ef2d00baf866dd26fcb5eb6c73f67b9936b8b89b3a92c7b145174f5f3"
+        },
+        "CMain.cpp": {
+          "before": "442f6b5a6218c6d2c3423dd80d133e80ff6186471642492e6951fddd2a094a9f",
+          "after": "a6880229e03d0c249ecbfcd6ba726d920f7115c510dc3c50b51eecc399f4f7ef"
+        },
+        "CMain.hpp": {
+          "before": "fa22e13fe14e0484598320601203ed5289176d8a4926a2bb3fbbd51f86805d1b",
+          "after": "aed89dd078c0d8df28051b3fc4554ec9912eaf2c26e75dc8e3a386320c8cd852"
+        },
+        "CRC32.hpp": {
+          "before": "287fb8f9b67853c487beb3b6ce96c45aa0bcdf617b348407c8bc0caed4ce69fe",
+          "after": "c66e26439aaf4aaef39abaf2726a155561010cb20a58d701e2693bf3181cc0e0"
+        },
+        "CReminder.cpp": {
+          "before": "12294822e2c4bbed8dcef7dbc648151b0244ef550addaef82a71137b349f1a22",
+          "after": "6bff3d934168fb0635ddb06df703d05b9607ff53186b656a9b92817009a03a10"
+        },
+        "CReminder.hpp": {
+          "before": "c02ad3ecad355dd1daa170faa384773cf924a13be27fb83d41855fd1f3a5b0c5",
+          "after": "5e949478f8210961aa96ac356dc3114da505f4bcf1cdd0731ca63b54f6d25d25"
+        },
+        "CStorage.cpp": {
+          "before": "80309d945c6d1922aacd579a8d1af3aaa78f1c3a22e377fee9ec2b448a3940fb",
+          "after": "63bb70f40a36a1780c2b6503b27f62f15e4e5d00e3ea6108bd261ad0c03c8545"
+        },
+        "CStorage.hpp": {
+          "before": "6aafd8b3858ac39e2654cc709666c8c59bc40876dcab139d9a0aea0019c6aa95",
+          "after": "d7de72cf2b97728c1264bca40f40f305bba3d2794760cf73ff89406c4b2d4544"
+        },
+        "CStorage_blockpar.cpp": {
+          "before": null,
+          "after": "340a2b93112f68f2007436d45b878acbf9c920939a827684592d67a548b60562"
+        },
+        "random.cpp": {
+          "before": "9c5ef914ad896f214be468babd49304548613743b7c533c200fb64cbf0b1cdfd",
+          "after": "78e44218dfc7f9ad85ff783f6bb32c80f81d07097ffaa38fcf39b3f7752866c4"
+        },
+        "random.hpp": {
+          "before": "b169672fd41650a3d8d090e34a31a64aa5fd7607bb22406f496808fb704901a8",
+          "after": "281a66b406ee00b3c0fc2483d096c3d2477b16753d7b389ccdf88ecb664e8d8b"
+        },
+        "utils.hpp": {
+          "before": "fc7432bf0828efcb3e11bfd930e5107058a4571672abab3929af7b5f4c556f63",
+          "after": "4ca59c3945f6baa0e3437f6495b67009d3db4596cd4bbf9c4b3bd41e9d0cca71"
+        }
+      }
+    },
+    {
+      "patch": "engine-support.patch",
+      "files": {
+        "3GDeviceDefaults.cpp": {
+          "before": null,
+          "after": "929b194a459cef4cd8262827ad5d7ca800cbd5342114d123c08581b2951d7901"
+        },
+        "3GPlatformNative.cpp": {
+          "before": null,
+          "after": "f478761485b99d626dedb43c687b759472a8ae81310912a964e8a04ef817fd1f"
+        },
+        "BigIB.hpp": {
+          "before": "1be8a0dea336834fce0e040ca27cd924e66feed31e5a040ccec818e95b629d24",
+          "after": "e51a13e9dbfb7a8485e5476f0f65a668532b30b293a10eaf78cf4567e1077d6b"
+        },
+        "BigVB.hpp": {
+          "before": "6353b2587de9c06050ee23785977fc7b14f4d91184ebc056d2d55ff7a9d4646f",
+          "after": "0adc9d339088db8e845fcf2c69cd8f879160e85e122716474daa6769832f47ab"
+        },
+        "Cache.hpp": {
+          "before": "e1f9ccc07faa08d5182e52ec45516b800962326ce8ca08809935ac75a364e62b",
+          "after": "efce05693678c6d5ee35b7fb808aadcc39ea01d0ac10426a2e6c577a1ae77e6a"
+        },
+        "CacheNative.cpp": {
+          "before": null,
+          "after": "3721c286af9c7a5ddc1b277962243aef6ecc62d18e8203a35e24516e924542bc"
+        },
+        "DeviceState.cpp": {
+          "before": "f627dbaa15a1e2a75304469ccbb0cea13f0f10a13810bd30d13fbb3b915aefa3",
+          "after": "dd4579404ca1e70226cd4027f1aab5292776d415492a60c9d0a09b2bb52fc09e"
+        },
+        "DeviceState.hpp": {
+          "before": "12f087bde83f8be6088cf24aee48d8c8d994231cefcd3bbb855d5ad2690f18c7",
+          "after": "96170f495743c312c30ce3d8eb6b95c242b1e1fe787281148c8f002c75ff8fdb"
+        },
+        "FilePNG.cpp": {
+          "before": "8af367f028492df51f3089aafa5eab5ea732cfea0b45f5de9318dfb5cb543397",
+          "after": "32096ab48a8816f122a27086e63d3d963f467fe011b7af5992ff3bac03d1e7ad"
+        },
+        "FilePNG.hpp": {
+          "before": "390d96acc19fbc1522751bbf3b4e909ecbb96a81fdb829ad031b25811b330cd3",
+          "after": "55c5d95dd345744930373705bb8fe54d6434a14e9de11ed1f15c9c7a1be0b821"
+        },
+        "Form.cpp": {
+          "before": "a2fec34d9ed1d24e4014ed93f333148477ca3e5fd80acff6d84fa79918782195",
+          "after": "574623bd04c5e7a56dd82a2d34a0b2717da839e19afd4ba038bd8e32d02cb660"
+        },
+        "Form.hpp": {
+          "before": "e55f462a1e28261837f3194c08ba40f163db7f7493b94d8a81a27038b2220663",
+          "after": "befa0c36e26a08432f2948bc3527fb786a279d4bcc63e33c6057a89150b89bc5"
+        },
+        "L3GCpuPhase.cpp": {
+          "before": null,
+          "after": "d21377aabdb28af53137ff3b59c6c3bf262289f61fbc546b2c32f90a5e287d78"
+        },
+        "Math3D.cpp": {
+          "before": "ce5c5be94a6cbce29ee766922c43d70940590541a639b0268638a6aa3fe21804",
+          "after": "51b75a2d5a9553bd1bc5667f7082e20350ec805521f1cfb2aaf9d183ef1fc35c"
+        },
+        "Math3D.hpp": {
+          "before": "f444325e3bfea812f94c8b2c1e8d06670686af65675c9ba6cad762b2278c7b14",
+          "after": "7c13c3eb61e2752f2767321fb7eafcbdf04d25ff81641112087f19a078d6cf7b"
+        },
+        "MatrixGame.h": {
+          "before": "65b42d2d1f647cc328ec7d50ba983ad8e7fd60daccf82756796c3657117d018e",
+          "after": "2039d66b527c10633e9176a0b5754c0c636d17a9435bcc99fe02b340f74f5c7b"
+        },
+        "MatrixGameDll.hpp": {
+          "before": "f3ae60f5b1945b8ecae9e99749ee35ea3ce61a9112f4f7c8c90ffddf904147b0",
+          "after": "334ace62415797c67e027f645808c964b0f925525cb897124096d6938c67edcc"
+        },
+        "MatrixSampleStateManager.cpp": {
+          "before": "6d2562c1ba84c166023efbdff1b16b92a7e0904bd5a22474d17037f8702b9b1e",
+          "after": "e9cf0e6c069b092d9d2b22b1c99c8e74afbc6687ddae54307532243bcf7fe211"
+        },
+        "MatrixSampleStateManager.hpp": {
+          "before": "123cac7ee5a6ad506e17a7dbb0a1694012184a362340f89eb735273b6c502df7",
+          "after": "09b6015288f056e0cabcb99259e96ca4da442d33a7079acbfd2a2d37f9a1de88"
+        },
+        "MatrixSkinManager.hpp": {
+          "before": "734500a6c2aa6d75665ed18c52243222b1842bcc514941c7c2cad7bdf8297fef",
+          "after": "509bf594a2e84707cea3d7a622e24f6fbeec3e70f9a7659f5a1daf0128aac9a3"
+        },
+        "SkinResourcesNative.cpp": {
+          "before": null,
+          "after": "cf0a6d57ffaa84da8ee7456cfdae63f258287e6cf9686c56ea5ad172d775a55e"
+        },
+        "Texture.hpp": {
+          "before": "2eaf5916cc9a2b406e886617a156a33ab39682ed6196011bb0ec873295f575a1",
+          "after": "4642af725a72d7d7d9babcf5f5c5f348e26a6d94968762a9a3e28ff6bedc6118"
+        },
+        "TextureFlags.cpp": {
+          "before": null,
+          "after": "1892cb9550f2369f42a39fbaa9f615ea74bd0a112575d767d7d7b23d83511996"
+        },
+        "TextureFlags.hpp": {
+          "before": null,
+          "after": "07d2a60ade56608281ce8061f6b530c25039cc0428fd209ea39335f06dc0afcd"
+        },
+        "VectorLayout.hpp": {
+          "before": null,
+          "after": "2105834358226efaeda1b277455bc2b07c041da49cd49075253500992a3aba61"
+        },
+        "VectorObjectAnimNative.cpp": {
+          "before": null,
+          "after": "092341659f0223c4839b5fda883ac51251b3793e92bdcec4df7b2691f203c18a"
+        },
+        "VectorObjectAnimNative.hpp": {
+          "before": null,
+          "after": "35a76cdd68dfcb8cab55cd0d2346363ae19fced722e3e19917a10d1bdf0465ac"
+        },
+        "VectorObjectCpu.cpp": {
+          "before": null,
+          "after": "e313902370948af4cf6b5e2751e6c1908e9aeb4005d9e4d192a6cf32b78354d0"
+        },
+        "VectorObjectCpu.hpp": {
+          "before": null,
+          "after": "0fe7cb4624b32c8c64b7c6de333c2644c029dabaf558a05b62cb5331d82d44b1"
+        },
+        "VectorObjectShared.hpp": {
+          "before": null,
+          "after": "e8ffa6c2d40290dca29fb8e2fee783e2ff863e8b02675c6c6f43e5f9dd3074d4"
+        },
+        "device_state_registers.hpp": {
+          "before": null,
+          "after": "24de5586723920b5615d8905c6076b5fa44cda14fc2ea671a5fcfca40e0a1395"
+        },
+        "device_state_sdk_tables.inc": {
+          "before": null,
+          "after": "a66352d4b3c04c4bbe2175c7eccca5f6f639ea93749272fb7799e251d0cef8b4"
+        }
+      }
+    },
+    {
+      "patch": "texture-codec.patch",
+      "files": {
+        "BC.cpp": {
+          "before": "7554b64224f39e68ff99f9b070394dfddee811593a1b3d7c8004c5c2f94a47b0",
+          "after": "ca40cbb52988ac257d451bf508a12962ad35aa1029dfea395ce5595a82650354"
+        },
+        "BC.h": {
+          "before": "498e86defa9e46f207a54aff2fbda814467c2d6d608e9d678ffff5e1cd142a49",
+          "after": "0a67b41e02320298895061789f9c37d3e9e3a8055899de6b4891a8ff9fdcbcab"
+        }
+      }
+    }
+  ],
+  "checks": {
+    "port/matrixgame/third_party/directxtex_bc/LICENSE": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+    "port/matrixgame/third_party/directxtex_bc/provenance.json": "359ed69601fdd530d76edc28bb4c4c4ac985076f27a05e7571e13f0ced8c73b4"
+  }
+}

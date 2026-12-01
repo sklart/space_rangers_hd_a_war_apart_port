@@ -5,6 +5,19 @@ import filecmp
 import shutil
 
 
+def portable_win32_preprocessor(text: str) -> str:
+    # The test uses the port's handle adapters on Windows as well.
+    return text.replace('#ifdef _WIN32', '#if defined(_WIN32) && !defined(E2E_HOST_RESOLVER_TEST)').replace(
+        '#ifndef _WIN32', '#if !defined(_WIN32) || defined(E2E_HOST_RESOLVER_TEST)')
+
+
+def copy_heap_header(overlay: Path) -> None:
+    helper = Path(__file__).resolve().parents[1] / "port/switch/platform/e2e510_heap_reserve.hpp"
+    destination = overlay / helper.name
+    if not destination.exists() or not filecmp.cmp(helper, destination, shallow=False):
+        shutil.copyfile(helper, destination)
+
+
 def generated_windows_header(source: Path, destination: Path, portable_windows_host: bool = False) -> Path:
     text = source.read_text(encoding="utf-8")
     original_loader = '''inline auto resolve_import(const char *library, const char *) -> void (*)() {
@@ -114,23 +127,26 @@ inline bool heap_free(Cardinal heap, Cardinal flags, void *data) {
 #endif
 '''
     destination.parent.mkdir(parents=True, exist_ok=True)
-    helper = Path(__file__).resolve().parents[1] / "port/switch/platform/e2e510_heap_reserve.hpp"
-    helper_copy = destination.parent / helper.name
-    if not helper_copy.exists() or not filecmp.cmp(helper, helper_copy, shallow=False):
-        shutil.copyfile(helper, helper_copy)
+    copy_heap_header(destination.parent)
     rendered = '#include "e2e510_heap_reserve.hpp"\n' + prefix + replacement + suffix
     if portable_windows_host:
         # Explicit test mode must use the port's real handle adapters on a
         # Windows host too; native Windows without this mode is unchanged.
-        rendered = rendered.replace('#ifdef _WIN32', '#if defined(_WIN32) && !defined(E2E_HOST_RESOLVER_TEST)')
-        rendered = rendered.replace('#ifndef _WIN32', '#if !defined(_WIN32) || defined(E2E_HOST_RESOLVER_TEST)')
+        rendered = portable_win32_preprocessor(rendered)
     if not destination.exists() or destination.read_text(encoding="utf-8") != rendered:
         destination.write_text(rendered, encoding="utf-8")
     return destination
 
 
-def prepare_runtime_overlay(runtime_root: Path, overlay: Path, portable_windows_host: bool = False) -> Path:
-    generated_windows_header(runtime_root / "windows.hpp", overlay / "windows.hpp", portable_windows_host)
+def prepare_runtime_overlay(runtime_root: Path, overlay: Path, portable_windows_host: bool = False,
+                            product_windows_header: Path | None = None) -> Path:
+    if product_windows_header is None:
+        generated_windows_header(runtime_root / "windows.hpp", overlay / "windows.hpp", portable_windows_host)
+    else:
+        overlay.mkdir(parents=True, exist_ok=True)
+        copy_heap_header(overlay)
+        text = portable_win32_preprocessor(product_windows_header.read_text(encoding="utf-8"))
+        (overlay / "windows.hpp").write_text(text, encoding="utf-8")
     names = [path.name for path in runtime_root.glob("*.hpp") if path.name != "windows.hpp"] if portable_windows_host else ("float_text.hpp", "graphics.hpp", "locale.hpp")
     for name in names:
         source = runtime_root / name

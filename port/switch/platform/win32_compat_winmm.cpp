@@ -1,11 +1,11 @@
 #include "win32_compat_winmm.hpp"
-#include "e2e_clock.hpp"
+#include "clock.hpp"
 #include "win32_handles.hpp"
 #include <cstdint>
 
 namespace srhd_awa::platform::win32_compat {
 namespace {
-std::uint32_t TimeGetTime() { return e2e_clock::Milliseconds(); }
+std::uint32_t TimeGetTime() { return clock::Milliseconds(); }
 std::uint32_t TimeBeginPeriod(std::uint32_t period) {
   if (!period) { SetLastError(kErrorInvalidParameter); return 1; }
   SetLastError(kErrorSuccess);

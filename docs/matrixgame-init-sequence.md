@@ -156,7 +156,7 @@ readback берётся до первого Present, выход — после �
 Ресурсы диагностики изолированы в `sdmc:/switch/matrixgame-diag/game`,
 вывод — в уникальном run directory. Эти пути ещё не исполнялись на Switch.
 Первый наблюдённый аппаратный отказ по-прежнему отсутствует; его должен
-установить первый ручной запуск. [Инструкция](matrixgame-e2e527-first-run.md).
+установить первый ручной запуск. [Инструкция](archive/integration/matrixgame-e2e527-first-run.md).
 
 Первый ручной запуск E2E-5.27 подтвердил Device/Queue/shaders/swapchain/BC1
 upload, затем остановился в Lifecycle::Update: ранний smoke не имел attachment.
@@ -164,7 +164,7 @@ E546 исправляет порядок только diagnostic entry: свой
 Release перед original Init, original lease во время Init/Draw, новый error-lease
 после Deinit при необходимости. HOST/ARM64 ownership и SDK PASS;
 вторая NRO подготовлена, но ещё не запускалась на Switch.
-[Второй запуск](matrixgame-e2e527-second-run.md).
+[Второй запуск](archive/integration/matrixgame-e2e527-second-run.md).
 
 Второй ручной журнал (E547) подтвердил ранний attachment, но остановился ещё
 в smoke acquire: NxAppletBackend ошибочно считал штатный nonblocking
@@ -311,7 +311,7 @@ AArch64 link и отдельная NRO PASS, undefined=0. NRO/ASET/NACP/fonts/pr
 проверены, подготовлен read-only ресурсный план. Combined NRO NOT RUN: полный
 Init/map не доказан; hardware boundary ReadParams/ApplyGammaRamp сохраняется.
 [Артефакты и границы E575](../reports/matrixgame-e2e575-hosted-diagnostic.md),
-[ручной запуск и roots](matrixgame-e2e575-hosted-diagnostic.md).
+[ручной запуск и roots](archive/integration/matrixgame-e2e575-hosted-diagnostic.md).
 
 E2E-5.76: новая hosted цепочка впервые исполнена на Linux ARM64/QEMU: все четыре
 audio modes/full16 callbacks, failure/retry/teardown PASS. AFT 24 pairs/crop/auto

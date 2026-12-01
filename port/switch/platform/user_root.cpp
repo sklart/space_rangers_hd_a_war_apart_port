@@ -8,6 +8,7 @@
 namespace srhd_awa::platform::user_root {
 namespace {
 std::filesystem::path g_root;
+Layout g_layout = Layout::Legacy;
 
 bool IsContained(const std::filesystem::path& child, const std::filesystem::path& parent) {
   const auto normalized_child = child.lexically_normal();
@@ -41,7 +42,12 @@ bool ContainsSave(const std::filesystem::path& directory, std::error_code& error
 }
 }  // namespace
 
-void SetRoot(const std::string& root) { g_root = std::filesystem::path(root).lexically_normal(); }
+void SetRoot(const std::string& root) { SetRoot(root, Layout::Legacy); }
+
+void SetRoot(const std::string& root, Layout layout) {
+  g_root = std::filesystem::path(root).lexically_normal();
+  g_layout = layout;
+}
 
 std::string ConfigDirectory() {
   if (g_root.empty()) return {};
@@ -60,6 +66,8 @@ bool EnsureLayout() {
   std::filesystem::create_directories(g_root / "logs", error);
   if (error) return false;
   std::filesystem::create_directories(g_root / "runtime", error);
+  if (error || g_layout == Layout::Legacy) return !error;
+  std::filesystem::create_directories(g_root / "cache", error);
   return !error;
 }
 
@@ -70,20 +78,32 @@ std::string ResolveConfigPath(const std::string& path) {
   const std::filesystem::path input(normalized);
   if (!input.is_absolute() && input.has_root_name()) return {};
   const std::filesystem::path config = (g_root / "config").lexically_normal();
+  const std::filesystem::path saves = (g_root / "save").lexically_normal();
+  const auto separator = normalized.find('/');
+  const auto colon = normalized.find(':');
+  const bool device_path = colon != std::string::npos && colon < separator;
   // GetGameUserDirectory() already supplies a config-root-relative path.  Do
   // not append config/ again when that path reaches CreateNew/SaveTextFile.
-  const std::filesystem::path resolved =
-      (input.is_absolute() || IsContained(input, config) ? input : config / input).lexically_normal();
-  if (!IsContained(resolved, config)) return {};
+  const bool separate_saves = g_layout == Layout::Product;
+  const bool product_save_path = separate_saves && IsContained(input, saves);
+  const auto resolved = (input.is_absolute() || device_path || product_save_path ||
+                         IsContained(input, config) ? input : config / input).lexically_normal();
+  const auto* base = &config;
+  if (!IsContained(resolved, config)) {
+    if (!product_save_path) return {};
+    base = &saves;
+  }
   std::error_code error;
-  // Resolve each component, including the legacy Save directory. Resolving
-  // just the basename created a second, empty config/save on Linux and made
-  // the old AutoSave invisible. Never move files or use the root save folder.
-  auto cursor = config;
-  bool first_component = true;
-  for (const auto& part : resolved.lexically_relative(config)) {
+  auto cursor = *base;
+  bool first_component = base == &config;
+  for (const auto& part : resolved.lexically_relative(*base)) {
     if (part == ".") continue;
     if (first_component && SameAsciiName(part.string(), "save")) {
+      first_component = false;
+      if (separate_saves) {
+        cursor = saves;
+        continue;
+      }
       // Enumerate physical names, rather than stat'ing Save and save and
       // comparing inode identity. libnx reports zero inodes; on SD both
       // spellings can open the same directory while the manifest must retain
@@ -108,7 +128,6 @@ std::string ResolveConfigPath(const std::string& path) {
         cursor = populated;
       } else if (directories.size() == 1) cursor = directories.front();
       else cursor /= part;
-      first_component = false;
       continue;
     }
     first_component = false;
@@ -140,7 +159,9 @@ std::string ResolveAbsoluteConfigPath(const char16_t* path) {
   if (!path || g_root.empty()) return {};
   auto utf8 = PathUtf8(path);
   for (char& c : utf8) if (c == '\\') c = '/';
-  if (!IsContained(std::filesystem::path(utf8), g_root / "config")) return {};
+  const std::filesystem::path input(utf8);
+  if (!IsContained(input, g_root / "config") &&
+      !(g_layout == Layout::Product && IsContained(input, g_root / "save"))) return {};
   return ResolveConfigPath(utf8);
 }
 

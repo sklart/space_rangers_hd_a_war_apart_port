@@ -24,16 +24,16 @@ def sha(path):
 def call(args):
     return subprocess.run(list(map(str, args)), cwd=ROOT, check=True, capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
 
-def linked_archives(elf):
+def linked_archives(elf, sdk=SDK, executable_suffix=".exe"):
     # Preserve the actual CMake/Ninja link inputs, including dependency hashes.
     ninja = (elf.parent / 'build.ninja').read_text(encoding='utf-8')
     match = re.search(r'^build ' + re.escape(elf.name) + r':[^\n]*\n(?:(?!build ).*\n)*?  LINK_LIBRARIES = (.*)$', ninja, re.M)
     if not match:
         raise RuntimeError('ELF link inputs absent from build.ninja')
     link_line = match.group(1)
-    archive_tool = SDK / 'devkitA64/bin/aarch64-none-elf-ar.exe'
-    compiler = SDK / 'devkitA64/bin/aarch64-none-elf-g++.exe'
-    roots = [SDK / 'libnx/lib', SDK / 'portlibs/switch/lib']
+    archive_tool = sdk / ('devkitA64/bin/aarch64-none-elf-ar' + executable_suffix)
+    compiler = sdk / ('devkitA64/bin/aarch64-none-elf-g++' + executable_suffix)
+    roots = [sdk / 'libnx/lib', sdk / 'portlibs/switch/lib']
     archives = {}
     unresolved = []
     for token in shlex.split(link_line):
@@ -86,7 +86,13 @@ def main():
     build_number=int(version[1]) if version else 0
     battle_masks={
         35:(3967,895),36:(32639,3967),37:(130943,32639),38:(524159,130943),39:(2097023,524159),
-        40:(4194175,2097023),41:(8388479,4194175),42:(16777087,8388479),43:(33554303,16777087),
+        40:(4194175,2097023),41:(8388479,4194175),42:(16777087,8388479),43:(33554303,16777087),44:(67108735,33554303),
+        45:(134217599,67108735),46:(268435327,134217599),47:(268435327,16777087),48:(536870783,268435327),
+        49:(1073741695,536870783),50:(2147483519,1073741695),51:(4294967167,2147483519),
+        52:(4294967167,2147483519),53:(8589934463,4294967167),54:(17179869055,8589934463),55:(34359738239,17179869055),
+        56:(274877906815,34359738239),57:(2199023255423,274877906815),
+        58:(8796093022079,2199023255423),61:(281474976710527,8796093022079),
+        62:(1125899906842495,281474976710527),63:(9007199254740863,1125899906842495),
     }.get(build_number)
     cache=(elf.parent/'CMakeCache.txt').read_text(encoding='utf-8')
     assert 'MATRIXGAME_INTEGRATED_ISOLATED_TEST:BOOL=ON' in cache
@@ -132,12 +138,20 @@ def main():
     paths=[
         'port/matrixgame/native-engine/rangers_switch_main.cpp',
         'port/matrixgame/native-engine/rangers_e2e516_main.cpp',
+        'port/switch/app/original_game.cpp',
+        'port/switch/app/storage_paths.hpp',
+        'port/switch/app/original_game.hpp',
+        'port/switch/app/switch_services.hpp',
+        'port/matrixgame/native-engine/legacy_battle_profiles.hpp',
         'port/switch/platform/runtime_platform.cpp',
         'port/switch/platform/e2e5_cfg_bootstrap.hpp',
         'port/switch/platform/e2e515_perf.cpp',
         'port/switch/platform/e2e515_perf.hpp',
         'port/matrixgame/native-engine/native_frame_scope.hpp',
         'port/matrixgame/native-engine/native_frame_profiler.hpp',
+        'port/matrixgame/native-engine/native_frame_report_window.hpp',
+        'port/matrixgame/native-engine/native_profile_clock.hpp',
+        'port/matrixgame/native-engine/native_profile.hpp',
         'port/matrixgame/native-engine/native_loop_switch.cpp',
         'tools/matrixgame_full_game_overrides.py',
         'tools/e2e516_cfg_copy_sdk.py',
@@ -148,6 +162,8 @@ def main():
         'port/matrixgame/native-engine/native_input_switch.cpp',
         'port/matrixgame/native-engine/native_stick_policy.hpp',
         'port/matrixgame/native-engine/native_rangers_canvas.cpp',
+        'port/matrixgame/native-engine/rangers_canvas_pixels.hpp',
+        'port/matrixgame/native-engine/rangers_canvas_state.hpp',
         'port/matrixgame/native-engine/rangers_input_queue.hpp',
         'port/matrixgame/native/rangers_ui_context.hpp',
         'port/matrixgame/native-engine/rangers_com_throw_trace.cpp',
@@ -165,7 +181,7 @@ def main():
         'tools/matrixgame_snapshot_preparation.py',
         'tools/matrixgame_gov_autosave_guard.py',
         'tools/matrixgame_save_commit_wait.py',
-        'port/switch/platform/e2e5_save_commit_wait.hpp',
+        'port/switch/platform/save_queue.hpp',
         'port/switch/build/e2e-game-perf515/okgf-fast24-no-tls/libokgf.a',
         'port/switch/build/e2e-game-perf515/okgf-fast24-no-tls/vendor/softfloat/libokgf_softfloat.a',
     ]
@@ -184,10 +200,16 @@ def main():
             'port/matrixgame/deko/material_program.cpp',
             'port/matrixgame/deko/material_program.hpp',
             'port/matrixgame/deko/material_uniform_packet.hpp',
+            'port/matrixgame/deko/fragment_uniforms.hpp',
             'port/matrixgame/native-engine/native_command_state_cache.hpp',
+            'port/matrixgame/deko/stencil_deko.hpp',
+            'port/matrixgame/deko/stencil_state.hpp',
             'port/matrixgame/native-engine/native_cursor.hpp',
             'port/matrixgame/native-engine/native_device_state.cpp',
             'port/matrixgame/native-engine/native_device_state.hpp',
+            'port/matrixgame/native-engine/native_texture.cpp',
+            'port/matrixgame/native-engine/native_texture.hpp',
+            'port/matrixgame/native-engine/native_surfaces.cpp',
             'port/matrixgame/native-engine/native_draw_upload.hpp',
             'port/matrixgame/native-engine/native_early_submission.hpp',
             'port/matrixgame/native-engine/native_gamma.hpp',
@@ -198,6 +220,21 @@ def main():
             'tools/matrixgame_integrated_package.py',
         )})
     dependencies=linked_archives(elf)
+    if build_number>=45:
+        for path in ('port/matrixgame/native-engine/native_uniform_cache.hpp','port/matrixgame/native-engine/staging_draw.hpp'):
+            inputs[path]=sha(ROOT/path)
+    if build_number>=46:
+        for path in ('port/matrixgame/native-engine/native_image_set_cache.hpp','port/matrixgame/native-engine/native_sampler_set_cache.hpp'):
+            inputs[path]=sha(ROOT/path)
+    if build_number>=47:
+        path='port/matrixgame/native-engine/native_optimization_mask.hpp'
+        inputs[path]=sha(ROOT/path)
+    if build_number>=49:
+        path='port/matrixgame/native-engine/native_target_owners.hpp'
+        inputs[path]=sha(ROOT/path)
+    if build_number>=50:
+        for path in ('port/matrixgame/native-engine/native_vertex_marks.hpp','port/matrixgame/native-engine/native_vertex_scratch.hpp'):
+            inputs[path]=sha(ROOT/path)
     icon=ROOT/'port/switch/assets/icon.jpg'
     call([sys.executable, ROOT/'tools/validate-switch-icon.py', icon])
     nacptool=SDK/'tools/bin/nacptool.exe';elf2nro=SDK/'tools/bin/elf2nro.exe'

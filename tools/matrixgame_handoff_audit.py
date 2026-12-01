@@ -63,7 +63,7 @@ def main():
   protected_verified=protected,hardware_inputs_verified=len(hardware),
   candidate_Switch_hardware='NOT RUN / HARDWARE_PENDING',candidate_smoke_rendered=False,
   original_InitAsNative_CPU_executed=True,full_CGame_Init_candidate_executed=False,commit=False,push=False,
-  source_sha256={path:sha(ROOT/path) for path in ('tools/matrixgame_handoff_audit.py','docs/matrixgame-e2e527-second-run.md')})
+  source_sha256={path:sha(ROOT/path) for path in ('tools/matrixgame_handoff_audit.py','docs/archive/integration/matrixgame-e2e527-second-run.md')})
  (ROOT/'reports/matrixgame-e2e546-window-handoff-evidence.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
  print(json.dumps({k:result[k] for k in ('status','protected_verified','hardware_inputs_verified')}))
 if __name__=='__main__':main()

@@ -5,9 +5,14 @@ layout(location=1) in vec2 texcoord[8];
 layout(location=9) flat in vec4 flatDiffuse;
 layout(binding=0) uniform sampler2D images[8];
 struct Stage {uvec4 color;uvec4 alpha;};
-layout(std140,binding=0) uniform Material {Stage stages[8];vec4 factor;} u;
-layout(std140,binding=1) uniform PixelFog {uvec4 controls;vec4 parameters;vec4 color;} fog;
-layout(std140,binding=2) uniform RasterControls {uvec4 words;} raster;
+layout(std140,binding=0) uniform Material {
+    Stage stages[8];
+    vec4 factor;
+    uvec4 fogControls;
+    vec4 fogParameters;
+    vec4 fogColor;
+    uvec4 rasterWords;
+} u;
 vec4 vertexDiffuse;
 layout(location=0) out vec4 outputColor;
 vec4 argument(uint a,vec4 current,vec4 texel,vec4 temp){
@@ -28,7 +33,7 @@ vec4 equation(uint op,vec4 a,vec4 b,float ta,float ca){
     return vec4(0);
 }
 void main(){
-    vertexDiffuse=raster.words.x==1u?flatDiffuse:diffuse;
+    vertexDiffuse=u.rasterWords.x==1u?flatDiffuse:diffuse;
     vec4 current=vertexDiffuse,temp=vec4(0),last=vertexDiffuse;
     uint first=u.stages[0].alpha.w;
     if((first&4u)!=0u)current.a=1;
@@ -60,13 +65,13 @@ void main(){
         if(s.color.w==5u)temp=next;else current=next;
         last=next;
     }
-    if(fog.controls.x!=0u){
-        float depth=fog.controls.z!=0u?1.0/gl_FragCoord.w:gl_FragCoord.z;
+    if(u.fogControls.x!=0u){
+        float depth=u.fogControls.z!=0u?1.0/gl_FragCoord.w:gl_FragCoord.z;
         float f=1;
-        if(fog.controls.y==1u)f=exp(-fog.parameters.z*depth);
-        else if(fog.controls.y==2u){float d=fog.parameters.z*depth;f=exp(-d*d);}
-        else if(fog.controls.y==3u)f=(fog.parameters.y-depth)/(fog.parameters.y-fog.parameters.x);
-        last.rgb=mix(fog.color.rgb,last.rgb,clamp(f,0,1));
+        if(u.fogControls.y==1u)f=exp(-u.fogParameters.z*depth);
+        else if(u.fogControls.y==2u){float d=u.fogParameters.z*depth;f=exp(-d*d);}
+        else if(u.fogControls.y==3u)f=(u.fogParameters.y-depth)/(u.fogParameters.y-u.fogParameters.x);
+        last.rgb=mix(u.fogColor.rgb,last.rgb,clamp(f,0,1));
     }
     outputColor=(u.stages[0].alpha.w&8u)!=0u?vec4(last.a,0,0,last.a):last;
 }

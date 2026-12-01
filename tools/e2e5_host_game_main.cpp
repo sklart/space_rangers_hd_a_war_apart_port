@@ -7,7 +7,7 @@
 #include "win32_compat_messages.hpp"
 #include "win32_compat_window.hpp"
 #include "e2e5_text_input.hpp"
-#if defined(E2E515_PERF_DIAGNOSTICS)
+#if defined(SRHD_PERFORMANCE_DIAGNOSTICS)
 #include "e2e515_perf.hpp"
 #endif
 
@@ -146,6 +146,34 @@ void DriveMenuProbe(const std::filesystem::path& stage,
     if (done) {
       srhd_awa::platform::e2e_stage::Log("HOST menu probe completed");
       return;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+}
+
+void DriveMenuExit(const std::filesystem::path& stage, const std::atomic<bool>& running) {
+  const auto log = stage / "sdmc:/switch/space-rangers-hd-a-war-apart/logs/e2e.log";
+  std::size_t confirmation_start = std::string::npos;
+  while (running.load()) {
+    try {
+      std::ifstream stream(log);
+      if (stream) {
+        const std::string lines{std::istreambuf_iterator<char>(stream), {}};
+        const auto window = srhd_awa::platform::win32_compat::MainWindow();
+        if (window && confirmation_start == std::string::npos &&
+            lines.find("screen first presented id=1 ") != std::string::npos &&
+            srhd_awa::platform::win32_compat::PostHostKey(window, 0x1b)) {
+          confirmation_start = lines.size();
+          srhd_awa::platform::e2e_stage::Log("HOST main menu exit requested");
+        } else if (window && confirmation_start != std::string::npos &&
+                   lines.find("loop name= phase=geometry ready", confirmation_start) != std::string::npos &&
+                   srhd_awa::platform::win32_compat::PostHostReturnKey(window)) {
+          srhd_awa::platform::e2e_stage::Log("HOST main menu exit confirmed");
+          return;
+        }
+      }
+    } catch (const std::ios_base::failure&) {
+      // The writer may still be opening the journal.
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
@@ -783,7 +811,7 @@ void DriveOriginalGameLoad(const std::filesystem::path& stage,
 // Test-only entrypoint. The original ProgramMain still performs startup and
 // runs the game; only its game and user roots are supplied by the host rig.
 int main() {
-#if defined(E2E515_PERF_DIAGNOSTICS)
+#if defined(SRHD_PERFORMANCE_DIAGNOSTICS)
   srhd_awa::platform::perf515::Session perf_session(srhd_awa::platform::e2e_stage::kRoot);
 #endif
   const auto stage = std::filesystem::current_path();
@@ -819,10 +847,13 @@ int main() {
   const char* expect_rejection = std::getenv("E2E5_HOST_EXPECT_LOAD_REJECTION");
   const char* options = std::getenv("E2E5_HOST_AUTO_OPTIONS");
   const char* menu_probe = std::getenv("E2E5_HOST_MENU_PROBE");
+  const bool exit_from_menu = std::getenv("E2E5_HOST_EXIT_FROM_MENU") != nullptr;
   if (std::getenv("E2E515_HOST_PAD_MAILBOX"))
     new_game_driver = std::thread(DriveRawPadMailbox, stage, std::cref(running));
   else if (menu_probe && (*menu_probe == 'M' || *menu_probe == 'A'))
     new_game_driver = std::thread(DriveMenuProbe, stage, std::cref(running), *menu_probe);
+  else if (exit_from_menu)
+    new_game_driver = std::thread(DriveMenuExit, stage, std::cref(running));
   else if (load_save && *load_save == '1')
     new_game_driver = std::thread(DriveOriginalGameLoad, stage, std::cref(running),
                                   expect_rejection && *expect_rejection == '1');
@@ -857,5 +888,6 @@ int main() {
     srhd_awa::platform::e2e_stage::Log("BOOT RETURNED EARLY");
     return 1;
   }
+  if (exit_from_menu) std::fputs("HOST ProgramMain returned after menu exit\n", stderr);
   return 0;
 }

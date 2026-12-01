@@ -69,7 +69,7 @@ tools/tests. Старые большие game/ASan/ARM/Windows suites не по�
 Прежняя E583 NRO сохранена:
 `53db0a16a8f187fc8dd50a55be20e2e3bd3335d6f86e80c02c13e164a9664233`.
 Инструкция будущего ручного теста и controller bindings:
-[E586 manual](../docs/matrixgame-e2e586-interactive-diagnostic.md).
+[E586 manual](../docs/archive/integration/matrixgame-e2e586-interactive-diagnostic.md).
 
 ## Воспроизведение
 

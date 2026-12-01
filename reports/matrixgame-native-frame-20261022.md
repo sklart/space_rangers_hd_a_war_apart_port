@@ -115,7 +115,7 @@ python tools/matrixgame_init_sdk.py --output build/matrixgame/frame-sdk-new --ca
 
 ## Следующий аппаратный доступ
 
-Использовать неизменённый [вечерний сценарий](../docs/e2e517-evening-switch-check.md):
+Использовать неизменённый [вечерний сценарий](../docs/archive/integration/e2e517-evening-switch-check.md):
 основную E2E-5.16 — для переходов экранов/задержек карты и сохранения после перелёта
 на копии данных; отдельную замороженную GPU NRO — для её существующего smoke test.
 Новые CPU/GPU связи этого отчёта в тех NRO отсутствуют. Для нового GPU entry ещё

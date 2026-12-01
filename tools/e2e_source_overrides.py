@@ -1790,7 +1790,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             if original.count(base) != 1:
                 raise RuntimeError(f"graph-button {event} diagnostic boundary changed")
             detail = f'''
-#if defined(E2E3_TRACE) && E2E3_TRACE
+#if defined(SRHD_STAGE_TRACE) && SRHD_STAGE_TRACE
         if (pas::view(ControlName) == u"New"sv || pas::view(ControlName) == u"Ok"sv) {{
             char detail[224]{{}};
             std::snprintf(detail, sizeof(detail),
@@ -1821,7 +1821,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         if text.count(new_binding) != 1:
             raise RuntimeError("original New button binding boundary changed")
         text = text.replace(new_binding, new_binding + '''
-#if defined(E2E3_TRACE) && E2E3_TRACE
+#if defined(SRHD_STAGE_TRACE) && SRHD_STAGE_TRACE
         {
             const auto* button = GetByName(u"New"sv);
             char detail[128]{};
@@ -1837,7 +1837,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         if text.count(load_binding) != 1:
             raise RuntimeError("original Load button binding boundary changed")
         text = text.replace(load_binding, load_binding + '''
-#if defined(E2E3_TRACE) && E2E3_TRACE
+#if defined(SRHD_STAGE_TRACE) && SRHD_STAGE_TRACE
         {
             const auto* button = GetByName(u"Load"sv);
             char detail[128]{};
@@ -2017,7 +2017,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         if text.count(load_binding) != 1:
             raise RuntimeError("original SaveManager Load button binding boundary changed")
         text = text.replace(load_binding, load_binding + '''
-#if defined(E2E3_TRACE) && E2E3_TRACE
+#if defined(SRHD_STAGE_TRACE) && SRHD_STAGE_TRACE
             {
                 char detail[160]{};
                 std::snprintf(detail, sizeof(detail),
@@ -2933,13 +2933,13 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         if text.count(queue_anchor) != 1:
             raise RuntimeError("manual save completion boundary changed")
         text = text.replace(queue_anchor, queue_anchor + '''
-#if defined(E2E4_QUICKSAVE_EXPERIMENT)
+#if defined(SRHD_QUICKSAVE)
                 // The save dialog must report the worker's result, not merely
                 // successful queueing. Autosaves stay asynchronous.
                 if (FileName != AutoName && FileName != TurnName && FileName != QuickName) {
                     SaveWriter->WaitForIdle(WindowsSdk::INFINITE);
-                    if (!srhd_awa::platform::e2e4_quicksave::GameSaveCommitted() ||
-                        !srhd_awa::platform::e2e4_quicksave::GameSavePathExists(FileName.pchar()))
+                    if (!srhd_awa::platform::quicksave::GameSaveCommitted() ||
+                        !srhd_awa::platform::quicksave::GameSavePathExists(FileName.pchar()))
                         pas::raise(pas::make_exception<pas::Exception>("E2E5 manual save file was not committed"_a));
                     GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({"E2E5 manual save committed path=",
                         static_cast<pas::AnsiString>(FileName)}));
@@ -2971,9 +2971,9 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         if text.count(writer_init) != 1:
             raise RuntimeError("quicksave startup recovery boundary changed")
         text = text.replace(writer_init, '''    void InitializeSaveWriter() {
-#if defined(E2E4_QUICKSAVE_EXPERIMENT) && !defined(E2E5_DISABLE_DISK_SAVE)
+#if defined(SRHD_QUICKSAVE) && !defined(E2E5_DISABLE_DISK_SAVE)
         const auto quick = fSaveManager::TfSaveManager::GetQuickSavePath(1);
-        const auto recovery = srhd_awa::platform::e2e4_quicksave::RecoverGamePaths(quick.pchar());
+        const auto recovery = srhd_awa::platform::quicksave::RecoverGamePaths(quick.pchar());
         const auto recovery_log = std::string("E2E4 quicksave startup recovery: ") +
             recovery.detail + " backup=" + recovery.backup_directory.string();
         GR_Main::AppendLogLineThreadSafe(pas::AnsiString(recovery_log.c_str()));
@@ -2991,8 +2991,8 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             }'''
         if saver.count(temp_delete) != 1:
             raise RuntimeError("quicksave temporary-file boundary changed")
-        saver = saver.replace(temp_delete, '''#if defined(E2E4_QUICKSAVE_EXPERIMENT)
-            const auto e2e_temp = srhd_awa::platform::e2e4_quicksave::PrepareGameTemp(TempName.pchar());
+        saver = saver.replace(temp_delete, '''#if defined(SRHD_QUICKSAVE)
+            const auto e2e_temp = srhd_awa::platform::quicksave::PrepareGameTemp(TempName.pchar());
             GR_Main::AppendLogLineThreadSafe(pas::AnsiString(e2e_temp.detail.c_str()));
             if (!e2e_temp.ok) {
                 pas::raise(pas::make_exception<pas::Abort>("E2E4 save: occupied temp or unsafe directory"_a));
@@ -3003,9 +3003,9 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         rotate_begin = saver.index("            SourceName = TempName;")
         rotate_end = saver.index("        } catch (...) {", rotate_begin)
         original_rotation = saver[rotate_begin:rotate_end]
-        saver = saver[:rotate_begin] + '''#if defined(E2E4_QUICKSAVE_EXPERIMENT)
+        saver = saver[:rotate_begin] + '''#if defined(SRHD_QUICKSAVE)
             if (Self->FileName == QuickName) {
-                const auto transaction = srhd_awa::platform::e2e4_quicksave::RotateGamePaths(
+                const auto transaction = srhd_awa::platform::quicksave::RotateGamePaths(
                     TempName.pchar(), QuickName.pchar(), GlobalsV::QuickSaveExtraSlots);
                 const auto transaction_log = std::string("E2E4 quicksave: ") +
                     transaction.detail + " backup=" + transaction.backup_directory.string();
@@ -3014,16 +3014,16 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                     pas::raise(pas::make_exception<pas::Abort>("E2E4 quicksave rotation failed; inspect retained backup directory"_a));
                 }
                 e2e_save_committed = true;
-                srhd_awa::platform::e2e4_quicksave::CompleteGameSave();
+                srhd_awa::platform::quicksave::CompleteGameSave();
             } else {
-                const auto replacement = srhd_awa::platform::e2e4_quicksave::ReplaceGameSavePath(
+                const auto replacement = srhd_awa::platform::quicksave::ReplaceGameSavePath(
                     TempName.pchar(), Self->FileName.pchar());
                 const auto replacement_log = std::string("E2E4 manual save: ") + replacement.detail;
                 GR_Main::AppendLogLineThreadSafe(pas::AnsiString(replacement_log.c_str()));
                 if (!replacement.ok)
                     pas::raise(pas::make_exception<pas::Abort>("E2E4 manual save failed; inspect retained temp and backup"_a));
                 e2e_save_committed = true;
-                srhd_awa::platform::e2e4_quicksave::CompleteGameSave();
+                srhd_awa::platform::quicksave::CompleteGameSave();
             }
 #else
 ''' + original_rotation + '''#endif
@@ -3031,7 +3031,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         marker = "        EC_File::TFileEC* F = nullptr;"
         if saver.count(marker) != 1:
             raise RuntimeError("save worker state boundary changed")
-        saver = saver.replace(marker, '''#if defined(E2E4_QUICKSAVE_EXPERIMENT)
+        saver = saver.replace(marker, '''#if defined(SRHD_QUICKSAVE)
         bool e2e_save_committed = false;
 #endif
 ''' + marker, 1)
@@ -3040,7 +3040,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         }'''
         if saver.count(cleanup) != 1:
             raise RuntimeError("quicksave post-failure temp cleanup boundary changed")
-        saver = saver.replace(cleanup, '''#if defined(E2E4_QUICKSAVE_EXPERIMENT)
+        saver = saver.replace(cleanup, '''#if defined(SRHD_QUICKSAVE)
         if (e2e_save_committed) {
 ''' + cleanup + '''
         }
@@ -3048,11 +3048,11 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
 ''' + cleanup + '''
 #endif''', 1)
         text = text[:saver_start] + saver + text[saver_end:]
-        text = _replace_exact(text, '        FileName = std::move(AFileName);', '''#if defined(E2E4_QUICKSAVE_EXPERIMENT)
-        srhd_awa::platform::e2e4_quicksave::BeginGameSave();
+        text = _replace_exact(text, '        FileName = std::move(AFileName);', '''#if defined(SRHD_QUICKSAVE)
+        srhd_awa::platform::quicksave::BeginGameSave();
 #endif
         FileName = std::move(AFileName);''', 1, source.name)
-        text = '#include <cstdlib>\n#include "e2e4_quicksave_transaction.hpp"\n' + text
+        text = '#include <cstdlib>\n#include "quicksave_transaction.hpp"\n' + text
     if source.name == "fGameLoad.cpp":
         text = '#include "pending_game_load.hpp"\n' + text
         text = _replace_exact(text,

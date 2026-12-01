@@ -13,12 +13,24 @@ public:
     virtual void Idle()=0;
     virtual void Draw(CForm&)=0;
     virtual Clock::time_point Now(){return Clock::now();}
+    virtual void BeginRun() noexcept {}
+    virtual void EndRun(bool) noexcept {}
 };
 class Scope {
 public:
     explicit Scope(Backend&);~Scope();
     Scope(const Scope&)=delete;Scope& operator=(const Scope&)=delete;
 private:Backend* backend_{};
+};
+class RunScope {
+public:
+    RunScope();
+    ~RunScope();
+    RunScope(const RunScope&)=delete;
+    RunScope& operator=(const RunScope&)=delete;
+private:
+    Backend& backend_;
+    int exceptions_;
 };
 void Pump();void Idle();void DrawCurrentForm();Clock::time_point Now();
 }

@@ -12,6 +12,7 @@ public:
     struct ResidentImage final:Image {
         std::shared_ptr<Arena> arena;
         Residency::Range range{};
+        std::uint32_t width{}, height{}, format{};
         dk::Image image;
         dk::ImageDescriptor descriptor;
         ~ResidentImage();
@@ -26,13 +27,17 @@ public:
     std::uint64_t Capacity()const noexcept;
     bool HasFailedTransfer()const noexcept{return bool(failed_staging_);}
 private:
-    void SubmitAndWait(dk::UniqueMemBlock&,const char* lost,const char* failed);
+    void SubmitAndWait(dk::UniqueMemBlock&,const char* lost,const char* failed,
+                       const std::shared_ptr<ResidentImage>& destination={});
     DkDevice device_;DkQueue queue_;
     std::shared_ptr<Arena> arena_;
     dk::UniqueMemBlock command_memory_;
+    // Available for another canvas upload only after a successful queue wait.
+    dk::UniqueMemBlock canvas_staging_;
     // A failed queue wait is not a completion proof. Queue owner must destroy
     // that channel before this store, keeping these submitted bytes alive.
     dk::UniqueMemBlock failed_staging_;
+    std::shared_ptr<ResidentImage> failed_image_;
     // Members are destroyed in reverse order: command backing outlives its user.
     dk::UniqueCmdBuf commands_;
 };

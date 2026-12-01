@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "platform_switch.hpp"
+#include "../../switch/platform/clock.hpp"
 #include "completed_block_pool.hpp"
 #include "native_upload_reuse.hpp"
 #include "native_display_owner.hpp"
@@ -11,6 +12,7 @@
 #include "../deko/stencil_deko.hpp"
 #include <switch.h>
 #include <deko3d.hpp>
+#include <bit>
 #include <limits>
 #include <map>
 #include <cstring>
@@ -31,6 +33,8 @@
 #include "native_draw_visibility.hpp"
 #include "native_early_submission.hpp"
 #include "native_geometry_cache.hpp"
+#include "native_uniform_cache.hpp"
+#include "native_optimization_mask.hpp"
 #include "native_resident_geometry.hpp"
 #include "native_command_state_cache.hpp"
 #include "native_draw_upload.hpp"
@@ -370,11 +374,11 @@ struct DekoDevice::Impl: presentation::Driver {
         materials::DekoCombinerProgram::Binding material;
         DkGpuAddr sampler_address{DK_GPU_ADDR_INVALID};
         DkGpuAddr image_address{DK_GPU_ADDR_INVALID};
-        std::uint32_t bytes{};
     };
     struct BatchStorage {
         dk::UniqueMemBlock command_memory;
-        std::vector<DrawPacket> packets;
+        // Each published descriptor set pins its images until this list retires.
+        std::vector<NativeImageSetCache<native_texture::Image,8>::Images> draw_images;
         NativeGpuUploadArena<dk::UniqueMemBlock> upload_arena;
         std::vector<std::shared_ptr<native_surfaces::Surface>> surface_packets;
         std::vector<std::shared_ptr<native_texture::Image>> target_images;
@@ -416,15 +420,15 @@ struct DekoDevice::Impl: presentation::Driver {
     std::unique_ptr<NativeDecodedGeometryCache<materials::Vertex>> decoded_geometry;
     bool tried_decoded_geometry{};
     bool tried_geometry_cache{};
-    std::optional<materials::uniform_packet::Fragment> fragment_key;
-    std::optional<materials::VertexUniforms> vertex_uniform_key;
-    DkGpuAddr vertex_uniform_address=DK_GPU_ADDR_INVALID;
-    DkGpuAddr fragment_address{DK_GPU_ADDR_INVALID};
+    NativeUniformCache<materials::uniform_packet::Fragment> fragment_uniforms;
+    NativeUniformCache<materials::VertexUniforms> vertex_uniforms;
     bool draw_drain_sdk_flush{};
-#ifdef MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET
-    unsigned optimization_mask{MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET};
+#if defined(SRHD_PRODUCT_RENDERER)
+    NativeOptimizationMask optimization_mask{0};
+#elif defined(MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET)
+    NativeOptimizationMask optimization_mask{MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET};
 #else
-    unsigned optimization_mask{7};
+    NativeOptimizationMask optimization_mask{7};
 #endif
     int image_slot{-1};NativeFrameScope frame;bool recording{},first_draw_batch{};
     static constexpr unsigned command_bytes=NativeCommandMemory<CommandDriver>::BaseBytes,frame_budget=NativeDrawBatch::ByteLimit;
@@ -472,6 +476,7 @@ struct DekoDevice::Impl: presentation::Driver {
         return std::move(block);
     }
     bool presenting{};const dk::Image* bound_color{};const dk::Image* bound_depth{};
+    NativePrimaryTargetBinding primary_target_binding;
     bool WaitForIdle()noexcept{
         if(!Healthy())return false;
         if(!deferred.Pending()){
@@ -490,8 +495,8 @@ struct DekoDevice::Impl: presentation::Driver {
     void StartRecording(){
         if(!Healthy())throw Unsupported("native render queue lost");
         if(recording){command_pages.Check();return;}
-        if(!frame){window.WaitForDrawable();{ProfileScope wait(diagnostics.acquire_gpu_wait);queue.waitIdle();}if(!Healthy())throw Unsupported("native render queue completion failed");ReleaseCompleted();batch.Retired();screenshot_frame.Invalidate();frame.Acquire();state.Frame(true);first_draw_batch=true;visible_frame_draws=0;}
-        command_pages.Retire([&]()noexcept{commands.clear();commands.addMemory(current->command_memory,0,command_bytes);});draw_command_state.Invalidate();bound_color=bound_depth=nullptr;recording=true;
+        if(!frame){window.WaitForDrawable();{ProfileScope wait(diagnostics.acquire_gpu_wait);queue.waitIdle();}if(!Healthy())throw Unsupported("native render queue completion failed");ReleaseCompleted();batch.Retired();screenshot_frame.Invalidate();frame.Acquire();state.Frame(true);first_draw_batch=true;visible_frame_draws=0;early_submission.BeginFrame();}
+        command_pages.Retire([&]()noexcept{commands.clear();commands.addMemory(current->command_memory,0,command_bytes);});draw_command_state.Invalidate();bound_color=bound_depth=nullptr;primary_target_binding.Invalidate();recording=true;
     }
     void AcquirePrimary(){
         if(image_slot>=0)return;if(!presentation_state.Ready())throw Unsupported("native presentation requires successful Reset");
@@ -503,20 +508,41 @@ struct DekoDevice::Impl: presentation::Driver {
         image_slot=queue.acquireImage(Targets().swapchain);if(image_slot<0 || unsigned(image_slot)>=Targets().value.BackBufferCount)throw std::runtime_error("native swapchain acquire failed");
     }
     void BindTargets(bool primary=false){
-        StartRecording();if(!primary)surface_session->RequireDraw();auto color=primary?surface_session->primary_color:surface_session->color;auto depth=primary?surface_session->primary_depth:surface_session->depth;
+        StartRecording();
+        if((optimization_mask&CachedPrimaryTargets) && surface_session->live){
+            const auto* color=(primary?surface_session->primary_color:surface_session->color).get();
+            const auto* depth=(primary?surface_session->primary_depth:surface_session->depth).get();
+            if(primary_target_binding.Matches(color,depth,image_slot) &&
+               color==surface_session->primary_color.get() && depth==surface_session->primary_depth.get() &&
+               !color->locked && !depth->locked){
+                ++diagnostics.primary_target_fast_hits;
+                return;
+            }
+        }
+        if(!primary)surface_session->RequireDraw();
+        auto color=primary?surface_session->primary_color:surface_session->color;
+        auto depth=primary?surface_session->primary_depth:surface_session->depth;
         if(!color || !color->resource)throw Unsupported("native color target expired");auto c=std::dynamic_pointer_cast<SurfaceResource>(color->resource);auto d=depth?std::dynamic_pointer_cast<SurfaceResource>(depth->resource):nullptr;
         if(!c || (depth && !d))throw std::invalid_argument("native target belongs to another GPU backend");if(c->display)AcquirePrimary();
         auto ci_owner=c->Resolve();auto di_owner=d?d->Resolve():nullptr;
-        const auto* ci=(optimization_mask&2) && ci_owner?&ci_owner->image:&c->Image(image_slot);
-        const auto* di=(optimization_mask&2) && di_owner?&di_owner->image:(d?&d->Image(image_slot):nullptr);
+        const auto* ci=(optimization_mask&ReuseTargetImages) && ci_owner?&ci_owner->image:&c->Image(image_slot);
+        const auto* di=(optimization_mask&ReuseTargetImages) && di_owner?&di_owner->image:(d?&d->Image(image_slot):nullptr);
         if(bound_color==ci && bound_depth==di)return;
-        ReserveTargetOwners(current->target_images,optimization_mask&4);if(ci_owner)current->target_images.push_back(ci_owner);if(di_owner)current->target_images.push_back(di_owner);
-        ReserveTargetOwners(current->surface_packets,optimization_mask&4);current->surface_packets.push_back(color);if(depth)current->surface_packets.push_back(depth);
+        primary_target_binding.Invalidate();
+        ReserveTargetOwners(current->target_images,optimization_mask&ReserveCommandOwners);if(ci_owner)current->target_images.push_back(ci_owner);if(di_owner)current->target_images.push_back(di_owner);
+        ReserveTargetOwners(current->surface_packets,optimization_mask&ReserveCommandOwners);current->surface_packets.push_back(color);if(depth)current->surface_packets.push_back(depth);
         dk::ImageView cv{*ci};commands.barrier(DkBarrier_Full,DkInvalidateFlags_Image|DkInvalidateFlags_L2Cache);
         if(di){dk::ImageView dv{*di};commands.bindRenderTargets(&cv,&dv);}else commands.bindRenderTargets(&cv,nullptr);bound_color=ci;bound_depth=di;
-        draw_command_state.InvalidateScissor();
-        commands.setScissors(0,{{0,0,color->desc.Width,color->desc.Height}});
+        const std::array<unsigned,4> full_scissor{0,0,color->desc.Width,color->desc.Height};
+        commands.setScissors(0,{{0,0,full_scissor[2],full_scissor[3]}});
         command_pages.Check();
+        if(optimization_mask&CachedPrimaryTargets)draw_command_state.ScissorBound(full_scissor);
+        else draw_command_state.InvalidateScissor();
+        // Presentation surfaces have immutable backing for the acquired slot.
+        // A texture-backed target can replace its resident image between draws.
+        if((optimization_mask&CachedPrimaryTargets) && c->display && d && d->display==c->display &&
+           !c->texture && !d->texture && color==surface_session->primary_color && depth==surface_session->primary_depth)
+            primary_target_binding.Bound(color.get(),depth.get(),image_slot);
     }
     DkCmdList FinishBatch(){
         if(!recording)throw std::logic_error("native batch submission without recording");
@@ -543,21 +569,19 @@ struct DekoDevice::Impl: presentation::Driver {
         SubmitAndWait(cause,FinishBatch());
     }
     void RecycleBatch(BatchStorage& storage)noexcept{
-        for(auto& packet:storage.packets)completed_blocks.Put(packet.upload.TakeCompletedMemory());
         completed_blocks.Put(storage.upload_arena.Retire());
         diagnostics.max_pool_bytes=std::max(diagnostics.max_pool_bytes,std::uint64_t(completed_blocks.Bytes()));
         diagnostics.max_pool_blocks=std::max(diagnostics.max_pool_blocks,std::uint64_t(completed_blocks.Size()));
-        storage.packets.clear();storage.surface_packets.clear();storage.target_images.clear();
+        storage.draw_images.clear();storage.surface_packets.clear();storage.target_images.clear();
     }
     void ReleaseDeferred()noexcept{
         deferred.RetireCompleted([this](std::unique_ptr<BatchStorage>& storage)noexcept{RecycleBatch(*storage);});
     }
     void ResetRecording()noexcept{
         command_pages.Retire([&]()noexcept{if(commands){commands.clear();commands.addMemory(current->command_memory,0,command_bytes);}});
-        recording=false;bound_color=bound_depth=nullptr;
+        recording=false;bound_color=bound_depth=nullptr;primary_target_binding.Invalidate();
         sampler_set_cache.Invalidate();image_set_cache.Invalidate();
-        fragment_key.reset();fragment_address=DK_GPU_ADDR_INVALID;
-        vertex_uniform_key.reset();vertex_uniform_address=DK_GPU_ADDR_INVALID;
+        fragment_uniforms.Invalidate();vertex_uniforms.Invalidate();
         if(indexed_geometry)indexed_geometry->Invalidate();
         draw_visibility.Reset();
     }
@@ -580,12 +604,13 @@ struct DekoDevice::Impl: presentation::Driver {
         }
         ReleaseDeferred();
     }
-    bool TryDeferBatch(BatchWaitCause cause){
+    bool TryDeferBatch(BatchWaitCause cause,bool opportunistic=false){
         // A visible-frame limit can overlap CPU recording with GPU execution.
         // Keep command spills, oversized uploads and transfer paths synchronous.
-        const auto capacity_limit=(optimization_mask&2048)?NativeArenaBattleBytes:NativeArenaLargeBytes;
-        if(!(optimization_mask&8) || !UseSdkFlushForDrawLimit(draw_drain_sdk_flush,cause)
+        const auto capacity_limit=(optimization_mask&UseBattleArenaLimit)?NativeArenaBattleBytes:NativeArenaLargeBytes;
+        if(!(optimization_mask&DrawLimitSdkFlush) || !UseSdkFlushForDrawLimit(draw_drain_sdk_flush,cause)
             || command_pages.Pages() || current->upload_arena.Capacity()>capacity_limit)return false;
+        if(opportunistic && deferred.Pending())return false;
         WaitDeferred();
         try{
             if(!deferred.PrepareSpare([&](std::unique_ptr<BatchStorage>& spare){
@@ -618,10 +643,11 @@ struct DekoDevice::Impl: presentation::Driver {
         return true;
     }
     auto* DecodedGeometry()noexcept{
-        if(!(optimization_mask&1024))return static_cast<NativeDecodedGeometryCache<materials::Vertex>*>(nullptr);
+        if(!(optimization_mask&CacheVertexProcessing))return static_cast<NativeDecodedGeometryCache<materials::Vertex>*>(nullptr);
         if(!tried_decoded_geometry){
             tried_decoded_geometry=true;
-            decoded_geometry.reset(new(std::nothrow) NativeDecodedGeometryCache<materials::Vertex>);
+            decoded_geometry.reset(new(std::nothrow) NativeDecodedGeometryCache<materials::Vertex>(
+                optimization_mask&ReuseDecodedVertexRanges));
         }
         return decoded_geometry.get();
     }
@@ -647,21 +673,21 @@ struct DekoDevice::Impl: presentation::Driver {
         };
         surface_session->write=[this](const std::shared_ptr<native_surfaces::Surface>& s,std::span<const std::byte> bytes){
             FlushRecording(BatchWaitCause::Writeback);auto r=std::dynamic_pointer_cast<SurfaceResource>(s->resource);if(!r || r->depth)throw std::invalid_argument("native color writeback resource");
-            if(r->texture && !(r->texture->usage&1u)){auto next=*r->texture;auto& level=next.levels.at(r->level);level.bytes.assign(bytes.begin(),bytes.end());for(unsigned i=0;i<next.levels.size();++i){if(i!=r->level && next.levels[i].locked)throw std::logic_error("other mip level locked during surface upload");}level.locked=false;auto image=texture_store->Upload(next);r->texture->levels.at(r->level).bytes.swap(level.bytes);r->texture->image=std::move(image);r->texture->dirty=false;return;}
+            if(r->texture && !(r->texture->usage&1u)){auto next=*r->texture;auto& level=next.levels.at(r->level);level.bytes.assign(bytes.begin(),bytes.end());for(unsigned i=0;i<next.levels.size();++i){if(i!=r->level && next.levels[i].locked)throw std::logic_error("other mip level locked during surface upload");}next.SetLevelLocked(r->level,false);auto image=texture_store->Upload(next);r->texture->levels.at(r->level).bytes.swap(level.bytes);r->texture->image=std::move(image);r->texture->dirty=false;return;}
             if(r->display && s->desc.Format!=23){auto converted=std::vector<std::byte>(bytes.begin(),bytes.end());for(std::size_t i=0;i<converted.size();i+=4)std::swap(converted[i],converted[i+2]);texture_store->WriteImage(r->Image(image_slot),s->desc.Width,s->desc.Height,4,converted);}
             else texture_store->WriteImage(r->Image(image_slot),s->desc.Width,s->desc.Height,native_surfaces::PixelBytes(s->desc.Format),bytes,r->level);
         };
     }
     Impl(SwitchWindow& window,std::uint32_t texture_bytes):window(window),extent(window.ReadClientRect()),baseline_extent(extent),baseline_interval(window.NativeWindow().swap_interval),baseline_crop(window.NativeWindow().crop){
-#ifdef MATRIXGAME_INTEGRATED_OPTIMIZATION_AB
+#if !defined(SRHD_PRODUCT_RENDERER) && defined(MATRIXGAME_INTEGRATED_OPTIMIZATION_AB)
         if(auto* file=std::fopen("sdmc:/switch/space-rangers-hd-a-war-apart/integrated-e2e516-test-v30/optimization-mask.txt","r")){
             const int value=std::fgetc(file);
             std::fclose(file);
-            if(value>='0' && value<='7')optimization_mask=unsigned(value-'0');
+            if(value>='0' && value<='7')optimization_mask.Exchange(unsigned(value-'0'));
         }
 #endif
-#if defined(MATRIXGAME_INTEGRATED_OPTIMIZATION_AB) || defined(MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET)
-        std::fprintf(stderr,"[MATRIX_OPT] mask=%u\n",optimization_mask);
+#if defined(SRHD_PRODUCT_RENDERER) || defined(MATRIXGAME_INTEGRATED_OPTIMIZATION_AB) || defined(MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET)
+        std::fprintf(stderr,"[MATRIX_OPT] mask=%llu\n",static_cast<unsigned long long>(OptimizationBits(optimization_mask)));
 #endif
         // Do not adopt or disrupt a swapchain belonging to the main game.
         if(window.NativeWindow().slots_configured)throw std::logic_error("native window already has configured display buffers");
@@ -723,11 +749,14 @@ struct DekoDevice::Impl: presentation::Driver {
         const auto crop=nwindowSetCrop(&window.NativeWindow(),baseline_crop.left,baseline_crop.top,baseline_crop.right,baseline_crop.bottom);
         if(size || interval || crop)std::fprintf(stderr,"native window baseline restore failed: %08x/%08x/%08x\n",unsigned(size),unsigned(interval),unsigned(crop));
     }
-    materials::VertexUpload VertexPayload(std::span<const materials::Vertex> vertices,unsigned fvf)const noexcept{
-        if(!(optimization_mask&524288) || vertices.size()<8 || vertices.size()>4096 || !materials::CanPackVertex(fvf))
+    materials::VertexUpload VertexPayload(std::span<const materials::Vertex> vertices,const materials::FixedVertexState& vertex)const noexcept{
+        if(!(optimization_mask&PackVertices) || vertices.size()<8 || vertices.size()>4096)
             return {vertices};
-        const auto count=(optimization_mask&8388608)?(fvf>>8)&15:8;
-        return {vertices,materials::PackedVertexBytes(count)};
+        const auto fvf=vertex.Layout();
+        const bool packable=(optimization_mask&PreparedVertexPacking)?vertex.PackableLayout():materials::CanPackVertex(fvf);
+        if(!packable)return {vertices};
+        const auto count=(optimization_mask&CompactUvLayout)?(fvf>>8)&15:8;
+        return {vertices,materials::PackedVertexBytes(count),bool(optimization_mask&FixedUvVertexUpload)};
     }
     void UploadVertices(const materials::VertexUpload& upload,std::byte* destination)noexcept{
         upload.Write(destination);
@@ -738,8 +767,10 @@ struct DekoDevice::Impl: presentation::Driver {
                 DkIdxFormat index_format,std::uint32_t count,std::int32_t base,DkPrimitive primitive,
                 const NativeRenderState* override_state=nullptr,const NativeGeometryCache::Key* geometry_key=nullptr,
                 const NativeGeometryCache::Binding* reused_geometry=nullptr,bool persistent_geometry=false){
-        const auto fvf=(override_state?*override_state:state.Read()).vertex.Layout();
-        return RecordUpload(VertexPayload(vertices,fvf),indices,index_format,count,base,primitive,override_state,geometry_key,
+        if(vertices.empty())return RecordUpload({},indices,index_format,count,base,primitive,override_state,geometry_key,
+            reused_geometry,persistent_geometry);
+        const auto& vertex=(override_state?*override_state:state.Read()).vertex;
+        return RecordUpload(VertexPayload(vertices,vertex),indices,index_format,count,base,primitive,override_state,geometry_key,
             reused_geometry,persistent_geometry);
     }
     bool RecordUpload(materials::VertexUpload vertices,std::span<const std::byte> indices,
@@ -754,23 +785,27 @@ struct DekoDevice::Impl: presentation::Driver {
         if(!target)throw std::logic_error("native draw has no color attachment");
         PreparedDrawState prepared;
         {ProfileScope validation_timing(diagnostics.state_validation);
+        const bool optimize=optimization_mask&ReusePreparedState;
+        const bool cached_rules=optimization_mask&CachedDrawValidation;
         prepared=saved_state.PrepareDraw(primitive==DkPrimitive_Points,primitive==DkPrimitive_Lines || primitive==DkPrimitive_LineStrip,
-            target->desc.MultiSampleType,target->desc.MultiSampleQuality,optimization_mask&2097152);}
+            target->desc.MultiSampleType,target->desc.MultiSampleQuality,optimize,cached_rules,optimization_mask&CachedSamplerValidation,
+            optimization_mask&PreparedFillMode,optimization_mask&ReusePreparedFog);
+        if(optimize && cached_rules && saved_state.registers.Canonical())++diagnostics.cached_draw_rule_checks;}
         const auto& stencil=prepared.stencil;const auto stencil_depth=presenting?surface_session->primary_depth:surface_session->depth;
         RequireStencilAttachment(stencil,bool(stencil_depth),stencil_depth?stencil_depth->desc.Format:0);
         const auto& vertex=saved_state.vertex;
         const auto& textures=saved_state.textures;const auto& samplers=saved_state.samplers;
         const bool alpha_target=target->desc.Format==28;
         const auto raster=alpha_target?AlphaTargetRaster(saved_state.raster):saved_state.raster;const auto cull=saved_state.cull;
-        auto uniforms=vertex.Prepare(optimization_mask&1024);const auto& fog=prepared.fog;
+        auto uniforms=vertex.Prepare(optimization_mask&CacheVertexProcessing,optimization_mask&ReusePreparedLights);const auto& fog=prepared.fog;
         const auto packed_stride=reused_geometry?reused_geometry->packed_stride:vertices.packed_stride;
         const auto uv_count=materials::VertexUpload{{},packed_stride}.UvCount();
         if(uv_count<8)uniforms.coordinates[2][3]=uv_count+1;
-        const bool specialize_material=optimization_mask&131072;
+        const bool specialize_material=optimization_mask&SpecializeMaterial;
         if(specialize_material){
             const auto fast=materials::SelectSingleTexturePath(prepared.combiner);
             unsigned extended=0;
-            if(optimization_mask&4194304){
+            if(optimization_mask&TrimTextureStages){
                 if(!fast)extended=materials::SelectExtendedTexturePath(prepared.combiner);
                 if(uniforms.controls[0] && !(uniforms.controls[3]&4))
                     uniforms.coordinates[1][3]=materials::ActiveLightLimit(uniforms);
@@ -784,13 +819,23 @@ struct DekoDevice::Impl: presentation::Driver {
         static_assert(NativeDrawUpload::ArenaUniformBytes==materials::uniform_packet::MinimumBytes);
         static_assert(NativeDrawUpload::ArenaVertexUniformBytes==materials::uniform_packet::VertexBytes);
         std::optional<materials::uniform_packet::Fragment> fragment;
-        if(optimization_mask&32)fragment.emplace(prepared.combiner,fog,saved_state.shade,alpha_target);
-        bool fragment_reused=fragment && fragment_key && *fragment==*fragment_key;
-        const bool compact_uniforms=optimization_mask&8192;
-        const bool compact_uploads=optimization_mask&65536;
-        bool vertex_reused=compact_uniforms && (fragment_reused || (compact_uploads && fragment)) && vertex_uniform_key &&
-            std::memcmp(&*vertex_uniform_key,&uniforms,sizeof(uniforms))==0;
+        if(optimization_mask&ReuseFragmentBindings)fragment.emplace(prepared.combiner,fog,saved_state.shade,alpha_target);
+        const bool uniform_history=optimization_mask&UniformHistory;
+        const bool descriptor_history=optimization_mask&DescriptorHistory;
+        const bool extended_image_history=optimization_mask&ExtendedImageHistory;
+        const auto uniform_generation=fragment_uniforms.Generation();
+        const auto fragment_hit=fragment?fragment_uniforms.Find(*fragment,uniform_history):std::nullopt;
+        bool fragment_reused=fragment_hit.has_value();
+        const bool compact_uniforms=optimization_mask&CompactUniforms;
+        const bool compact_uploads=optimization_mask&CompactDrawUploads;
+        const auto vertex_hit=(compact_uniforms && (fragment_reused || (compact_uploads && fragment)))
+            ?vertex_uniforms.Find(uniforms,uniform_history):std::nullopt;
+        bool vertex_reused=vertex_hit.has_value();
         DrawPacket packet;
+        bool any_texture=false;
+        const auto sampled_slots=uniforms.coordinates[0][3]&255u;
+        const bool compact_images=compact_uploads && specialize_material && (optimization_mask&CompactImageDescriptors);
+        const unsigned image_slots=compact_images?std::max(1u,unsigned(std::bit_width(sampled_slots))):NativeDrawUpload::Slots;
         const auto collect_images=[&]{
             for(unsigned i=0;i<8;++i)if(textures[i]){
                 if(target->texture==textures[i])throw Unsupported("render target texture feedback is invalid");
@@ -798,22 +843,36 @@ struct DekoDevice::Impl: presentation::Driver {
                     ++diagnostics.unsampled_textures_omitted;
                     continue;
                 }
-                packet.images[i]=native_texture::Resident(textures[i]);
+                packet.images[i]=native_texture::Resident(textures[i],optimization_mask&TextureLockSummary);
+                any_texture=true;
             }
         };
         std::uint64_t image_address{};
         bool image_reused=false;
+        const bool cache_empty_images=compact_uploads && (optimization_mask&EmptyImageSet);
         if(compact_uploads){
             ProfileScope timing(diagnostics.residency);
             collect_images();
-            image_reused=image_set_cache.Find(packet.images,image_address);
+            if(cache_empty_images && !any_texture){
+                if(const auto empty=image_set_cache.FindEmpty(image_slots)){image_address=*empty;image_reused=true;}
+            }else image_reused=image_set_cache.Find(packet.images,image_address,descriptor_history,extended_image_history,image_slots);
         }
-        NativeSamplerSetCache::Key sampler_key;for(unsigned i=0;i<8;++i)sampler_key[i]=samplers[i].Words();
-        std::uint64_t sampler_address{};bool sampler_reused=sampler_set_cache.Find(sampler_key,sampler_address);
+        const bool sampled_sampler_keys=specialize_material && (optimization_mask&SampledSamplerKeys);
+        NativeSamplerSetCache::Key sampler_key;
+        if(sampled_sampler_keys){
+            // Only slots selected by NeededVertexWork are sampled. Cached
+            // sets still describe every slot for subsequent draws.
+            sampler_key=NativeSamplerSetCache::MakeSampledKey(samplers,sampled_slots);
+            diagnostics.sampler_key_slots_omitted+=8-std::popcount(sampled_slots);
+        }else for(unsigned i=0;i<8;++i)sampler_key[i]=samplers[i].Words();
+        std::uint64_t sampler_address{};
+        bool sampler_reused=sampled_sampler_keys
+            ?sampler_set_cache.FindSampled(sampler_key,sampled_slots,sampler_address,descriptor_history)
+            :sampler_set_cache.Find(sampler_key,sampler_address,descriptor_history);
         const auto plan_upload=[&]{
             return NativeDrawUpload::PrepareArena(vertices.Bytes(),indices.size(),
                 !(vertex_reused && fragment_reused),!sampler_reused,fragment_reused && !vertex_reused,
-                bool(reused_geometry),!image_reused,vertex_reused && !fragment_reused);
+                bool(reused_geometry),!image_reused,vertex_reused && !fragment_reused,optimization_mask&PackedUploadSections,image_slots);
         };
         auto upload_plan=plan_upload();
         auto limits=batch.LimitsReached(upload_plan.layout().bytes);
@@ -823,29 +882,52 @@ struct DekoDevice::Impl: presentation::Driver {
         }
         // Start the GPU sooner on typical two-list battles. Keep the physical
         // arena and the subsequent list limits unchanged.
-        const bool early_ready=(optimization_mask&32768)?early_submission.Ready(batch.Draws()):
-            ((optimization_mask&128) && batch.Bytes()>=6ull*1024*1024);
-        const bool early=!limits && early_ready && !presenting && !override_state && (optimization_mask&8) && draw_drain_sdk_flush &&
-            first_draw_batch && image_slot>=0 && current->upload_arena.Capacity()<=NativeArenaLargeBytes &&
+        const bool early_ready=(optimization_mask&AdaptiveEarlySubmission)?early_submission.Ready(batch.Draws()):
+            ((optimization_mask&SplitAtUploadThreshold) && batch.Bytes()>=6ull*1024*1024);
+        const bool can_split=!limits && !presenting && !override_state && (optimization_mask&DrawLimitSdkFlush) && draw_drain_sdk_flush &&
+            image_slot>=0 &&
             !command_pages.Pages() && !command_pages.NeedsDrain();
+        const bool opportunistic=optimization_mask&OpportunisticSubmission;
+        const bool early=!opportunistic && can_split && early_ready && first_draw_batch &&
+            current->upload_arena.Capacity()<=NativeArenaLargeBytes;
         if(early)limits|=NativeDrawBatch::UploadBytes;
         const auto cause=BatchLimitCause(limits,command_pages.NeedsDrain());
+        bool split=false;
+        if(opportunistic && can_split && (!reused_geometry || persistent_geometry) &&
+           early_submission.Opportunistic(batch.Draws(),visible_frame_draws,deferred.Pending())){
+            early_submission.Attempt();
+            if(TryDeferBatch(BatchLimitCause(NativeDrawBatch::UploadBytes,false),true)){
+                if(deferred.Pending()){
+                    ++diagnostics.early_submissions;
+                    if(!first_draw_batch)++diagnostics.early_after_drain;
+                }
+                first_draw_batch=false;
+                ++diagnostics.batch_drains;
+                split=true;
+            }
+        }
         if(unsigned(cause)){
             // Rebuild from CPU buffers after rollover; the old arena may be
             // submitted or recycled by the time the new commands execute.
             if(reused_geometry && !persistent_geometry)return false;
             DrainBatch(cause);
             if(early)++diagnostics.early_submissions;
+            split=true;
+        }
+        if(split){
             sampler_reused=fragment_reused=vertex_reused=image_reused=false;
             upload_plan=plan_upload();
         }
         BindTargets(presenting);
-        if(reused_geometry && !persistent_geometry && !indexed_geometry->Find(*geometry_key))return false;
+        if(reused_geometry && !persistent_geometry){
+            const auto* still_cached=(optimization_mask&ReuseGeometryCacheSlot)
+                ?indexed_geometry->FindAt(*geometry_key,reused_geometry->cache_slot):indexed_geometry->Find(*geometry_key);
+            if(!still_cached)return false;
+        }
         // A recorder boundary must never leave a borrowed address behind. If
         // a future BindTargets path retires the batch, replan with storage.
-        if((sampler_reused && !sampler_set_cache.Find(sampler_key,sampler_address)) ||
-           (fragment_reused && !fragment_key) || (vertex_reused && !vertex_uniform_key) ||
-           (image_reused && !image_set_cache.Find(packet.images,image_address))){
+        if((sampler_reused || fragment_reused || vertex_reused || image_reused) &&
+           fragment_uniforms.Generation()!=uniform_generation){
             if(reused_geometry && !persistent_geometry)return false;
             sampler_reused=fragment_reused=vertex_reused=image_reused=false;
             upload_plan=plan_upload();
@@ -859,7 +941,7 @@ struct DekoDevice::Impl: presentation::Driver {
                 return current->upload_arena.Ensure(upload_plan.layout().bytes,frame_budget,[this](std::uint64_t requested){
                     const auto plan=PlanUploadReuse(completed_blocks,requested,frame_budget);
                     return DrawMemory(requested,plan.capacity);
-                },arena_preference.Preferred((optimization_mask&512) && !first_draw_batch));
+                },arena_preference.Preferred((optimization_mask&ReuseDrawArena) && !first_draw_batch));
             };
             bool fallback;
             try{fallback=ensure();}
@@ -890,62 +972,74 @@ struct DekoDevice::Impl: presentation::Driver {
             if(reused)++diagnostics.image_descriptor_reuses;
             return &descriptor;
         };
-        if(!(optimization_mask&512))
+        if(!(optimization_mask&ReuseDrawArena))
             for(unsigned i=0;i<8;++i)if(packet.images[i])image_descriptors[i]=descriptor_for(i);
-        if(image_reused || image_set_cache.Find(packet.images,image_address)){
+        if(image_reused || (!compact_uploads && image_set_cache.Find(packet.images,image_address,descriptor_history,extended_image_history))){
             ++diagnostics.image_set_reuses;
             if(image_reused)++diagnostics.image_slices_omitted;
         }
+        else if(cache_empty_images && !any_texture){
+            packet.upload.ClearImages();
+            image_address=packet.upload.Images();
+            image_set_cache.PublishEmpty(image_address,image_slots);
+        }
         else{
-            bool any_texture=false;for(const auto& image:packet.images)any_texture|=bool(image);
             if(!any_texture)packet.upload.ClearImages();
             const DkImageDescriptor empty_descriptor{};
-            for(unsigned i=0;i<8;++i)if(packet.images[i]){
+            for(unsigned i=0;i<image_slots;++i)if(packet.images[i]){
                 if(!image_descriptors[i])image_descriptors[i]=descriptor_for(i);
                 packet.upload.WriteImage(i,*image_descriptors[i]);
             }else if(any_texture)packet.upload.WriteImage(i,empty_descriptor);
-            image_address=packet.upload.Images();image_set_cache.Publish(packet.images,image_address);
+            // A cache hit borrows descriptors and image owners from this same
+            // list. Only the first publication needs to retain another set.
+            current->draw_images.push_back(std::move(packet.images));
+            image_address=packet.upload.Images();
+            image_set_cache.Publish(current->draw_images.back(),image_address,descriptor_history,extended_image_history,image_slots);
         }
         packet.image_address=image_address;
         }
         ProfileScope encode_timing(diagnostics.command_encode);
-        if(sampler_reused && !sampler_set_cache.Find(sampler_key,sampler_address))
+        if(sampler_reused && fragment_uniforms.Generation()!=uniform_generation)
             throw std::logic_error("sampler set retired during draw preparation");
         if(sampler_reused){++diagnostics.sampler_set_reuses;++diagnostics.sampler_slices_omitted;}
         else{
             for(unsigned i=0;i<8;++i){bool reused=false;
+                if(sampled_sampler_keys && !(sampled_slots&(1u<<i)))sampler_key[i]=samplers[i].Words();
                 const auto& descriptor=sampler_cache.Get(i,sampler_key[i],[&]{
                     const auto sampler=MakeDekoSampler(samplers[i]);dk::SamplerDescriptor value;value.initialize(sampler);return value;
                 },reused);
                 if(reused)++diagnostics.sampler_descriptor_reuses;
                 packet.upload.WriteSampler(i,descriptor);
             }
-            sampler_address=packet.upload.Samplers();sampler_set_cache.Publish(sampler_key,sampler_address);
+            sampler_address=packet.upload.Samplers();sampler_set_cache.Publish(sampler_key,sampler_address,descriptor_history);
         }
         packet.sampler_address=sampler_address;
         static const std::array<DkResHandle,8> handles=[](){std::array<DkResHandle,8> value{};for(unsigned i=0;i<8;++i)value[i]=dkMakeTextureHandle(i,i);return value;}();
         if(vertex_reused && fragment_reused){
-            packet.material={vertex_uniform_address,true,handles,fragment_address};
+            packet.material={*vertex_hit,true,handles,*fragment_hit};
             ++diagnostics.uniform_slices_omitted;
         }else if(vertex_reused){
             materials::uniform_packet::WriteFragment(packet.upload.UniformStorage(),*fragment);
-            fragment_key=fragment;fragment_address=packet.upload.UniformAddress();
-            packet.material={vertex_uniform_address,true,handles,fragment_address};
+            const auto address=packet.upload.UniformAddress();
+            fragment_uniforms.Publish(*fragment,address,uniform_history);
+            packet.material={*vertex_hit,true,handles,address};
             ++diagnostics.fragment_only_uploads;
         }else if(fragment_reused){
-            packet.material=programs->PrepareVertexSlice(handles,uniforms,packet.upload.UniformStorage(),packet.upload.UniformAddress(),fragment_address);
+            packet.material=programs->PrepareVertexSlice(handles,uniforms,packet.upload.UniformStorage(),packet.upload.UniformAddress(),*fragment_hit);
             ++diagnostics.fragment_uniform_reuses;
         }else{
-            packet.material=programs->PrepareUniformSlice(prepared.combiner,handles,&uniforms,alpha_target,&fog,
-                saved_state.shade,packet.upload.UniformStorage(),packet.upload.UniformAddress());
-            fragment_key=fragment;fragment_address=packet.material.address;
+            auto storage=packet.upload.UniformStorage();
+            const auto address=packet.upload.UniformAddress();
+            if(fragment)packet.material=programs->PrepareUniformSlice(*fragment,handles,&uniforms,storage,address);
+            else packet.material=programs->PrepareUniformSlice(prepared.combiner,handles,&uniforms,alpha_target,&fog,
+                saved_state.shade,storage,address);
+            if(fragment)fragment_uniforms.Publish(*fragment,packet.material.FragmentAddress(),uniform_history);
         }
         if(compact_uniforms && !vertex_reused){
-            vertex_uniform_key=uniforms;
-            vertex_uniform_address=packet.material.VertexAddress();
+            vertex_uniforms.Publish(uniforms,packet.material.VertexAddress(),uniform_history);
         }
         if(packet.upload.StorageBytes()!=upload_plan.layout().bytes)throw std::logic_error("native arena upload capacity changed before publication");
-        current->packets.push_back(std::move(packet));auto& saved=current->packets.back();batch.Add(upload_plan.layout().bytes);++diagnostics.recorded_draws;
+        auto& saved=packet;batch.Add(upload_plan.layout().bytes);++diagnostics.recorded_draws;
         if(image_slot>=0)++visible_frame_draws;
         const auto uniform_bytes=(vertex_reused && fragment_reused)?0:saved.upload.UniformStorage().size();
         diagnostics.upload_requested_bytes+=upload_plan.layout().bytes-uniform_bytes;
@@ -953,16 +1047,18 @@ struct DekoDevice::Impl: presentation::Driver {
         diagnostics.arena_slice_bytes+=saved.upload.StorageBytes();
         diagnostics.max_live_draw_packets=std::max(diagnostics.max_live_draw_packets,batch.Draws());
         diagnostics.max_live_draw_bytes=std::max(diagnostics.max_live_draw_bytes,batch.Bytes());
-        const auto raster_viewport=LegacyRasterViewport(uniforms.viewport);
+        const bool prepared_viewport=optimization_mask&PreparedRasterViewport;
+        const auto raster_viewport=prepared_viewport?vertex.RasterViewport():LegacyRasterViewport(uniforms.viewport);
         if(draw_command_state.NeedsViewport(raster_viewport)){
             commands.setViewports(0,{{raster_viewport[0],raster_viewport[1],raster_viewport[2],raster_viewport[3],0,1}});
             draw_command_state.ViewportBound(raster_viewport);
         }else ++diagnostics.viewport_reuses;
-        const auto clip=LegacyRasterClip(uniforms.viewport);
+        const auto clip=prepared_viewport?vertex.RasterScissor():LegacyRasterClip(uniforms.viewport);
         if(draw_command_state.NeedsScissor(clip)){
             commands.setScissors(0,{{clip[0],clip[1],clip[2],clip[3]}});draw_command_state.ScissorBound(clip);
         }else ++diagnostics.scissor_reuses;
-        const auto fill_mode=saved_state.Render(8);const std::array<std::uint32_t,2> raster_key{std::uint32_t(cull),fill_mode};
+        const auto fill_mode=prepared.fill_mode?prepared.fill_mode:saved_state.Render(8);
+        const std::array<std::uint32_t,2> raster_key{std::uint32_t(cull),fill_mode};
         if(draw_command_state.NeedsRaster(raster_key)){
             dk::RasterizerState rs;rs.setFrontFace(DkFrontFace_CW).setProvokingVertex(DkProvokingVertex_First).setCullMode(cull==1?DkFace_None:cull==2?DkFace_Front:DkFace_Back);
             ApplyLegacyPolygonMode(rs,fill_mode);commands.bindRasterizerState(rs);draw_command_state.RasterBound(raster_key);
@@ -973,24 +1069,44 @@ struct DekoDevice::Impl: presentation::Driver {
                 commands.setLineWidth(1.f);commands.setLineStipple(false,1,0xffff);draw_command_state.LineStateBound();
             }else ++diagnostics.line_reuses;
         }
-        const NativeCommandStateCache::DepthKey depth_key{raster.depth_test,raster.depth_write,std::uint32_t(raster.depth_compare),stencil};
+        const bool split_stencil=optimization_mask&SplitStencilCommands;
+        const NativeCommandStateCache::DepthKey depth_key{raster.depth_test,raster.depth_write,
+            std::uint32_t(raster.depth_compare),split_stencil?stencil.PipelineState():stencil};
         const bool bind_depth=draw_command_state.NeedsDepth(depth_key);
         dk::DepthStencilState depth;
-        if(bind_depth){depth.setDepthTestEnable(raster.depth_test).setDepthWriteEnable(raster.depth_write).setDepthCompareOp(static_cast<DkCompareOp>(raster.depth_compare));PrepareStencil(commands,depth,stencil);}
+        const auto stencil_masks=stencil.DynamicKey();
+        if(bind_depth){
+            depth.setDepthTestEnable(raster.depth_test).setDepthWriteEnable(raster.depth_write).setDepthCompareOp(static_cast<DkCompareOp>(raster.depth_compare));
+            PrepareStencil(commands,depth,depth_key.stencil,!split_stencil);
+            if(!split_stencil)draw_command_state.StencilMasksBound(stencil_masks);
+        }
+        if(stencil.enabled && draw_command_state.NeedsStencilMasks(stencil_masks)){
+            SetStencilMasks(commands,stencil);
+            draw_command_state.StencilMasksBound(stencil_masks);
+        }
         if(draw_command_state.NeedsMultisample()){commands.bindMultisampleState(dk::MultisampleState{});draw_command_state.MultisampleBound();}
         else ++diagnostics.multisample_reuses;
-        const auto color_key=raster.Words();const bool bind_color=draw_command_state.NeedsColor(color_key);
-        if(bind_color){
+        const auto color_key=raster.Words();
+        using ColorCache=NativeCommandStateCache;
+        const auto color_changes=(optimization_mask&SplitColorCommands)?draw_command_state.ColorChanges(color_key):
+            (draw_command_state.NeedsColor(color_key)?ColorCache::AllColorCommands:0u);
+        if(color_changes&ColorCache::ColorState){
             dk::ColorState color;color.setBlendEnable(0,raster.blend_enable).setAlphaCompareOp(raster.alpha_test?static_cast<DkCompareOp>(raster.alpha_compare):DkCompareOp_Always);
-            dk::ColorWriteState write;write.setMask(0,raster.color_write);
-            commands.bindColorState(color);commands.bindColorWriteState(write);
+            commands.bindColorState(color);
+        }
+        if(color_changes&ColorCache::ColorWrite){
+            dk::ColorWriteState write;write.setMask(0,raster.color_write);commands.bindColorWriteState(write);
         }
         if(bind_depth){commands.bindDepthStencilState(depth);draw_command_state.DepthBound(depth_key);}else ++diagnostics.depth_reuses;
-        if(bind_color){
+        if(color_changes&ColorCache::BlendState){
             dk::BlendState blend;blend.setFactors(static_cast<DkBlendFactor>(raster.source),static_cast<DkBlendFactor>(raster.destination),static_cast<DkBlendFactor>(raster.source),static_cast<DkBlendFactor>(raster.destination))
                 .setOps(static_cast<DkBlendOp>(raster.operation),static_cast<DkBlendOp>(raster.operation));
-            commands.bindBlendStates(0,{blend});commands.setAlphaRef(float(raster.alpha_reference)/255);draw_command_state.ColorBound(color_key);
-        }else ++diagnostics.color_reuses;
+            commands.bindBlendStates(0,{blend});
+        }
+        if(color_changes&ColorCache::AlphaRef)commands.setAlphaRef(float(raster.alpha_reference)/255);
+        if(color_changes)draw_command_state.ColorBound(color_key);
+        else ++diagnostics.color_reuses;
+        if(optimization_mask&SplitColorCommands)diagnostics.color_commands_omitted+=4-std::popcount(color_changes);
         const bool bind_layout=draw_command_state.NeedsVertexLayout(packed_stride);
         if(bind_layout){
             std::array<DkVtxAttribState,12> attributes;
@@ -1013,9 +1129,9 @@ struct DekoDevice::Impl: presentation::Driver {
             commands.bindVtxBuffer(0,vertex_address,vertex_bytes);
             draw_command_state.VertexBufferBound(vertex_address,vertex_bytes);
         }else ++diagnostics.geometry_bind_reuses;
-        const bool bind_images=draw_command_state.NeedsImageSet(saved.image_address);
+        const bool bind_images=draw_command_state.NeedsImageSet(saved.image_address,image_slots);
         if(bind_images){
-            commands.bindImageDescriptorSet(saved.image_address,8);draw_command_state.ImageSetBound(saved.image_address);
+            commands.bindImageDescriptorSet(saved.image_address,image_slots);draw_command_state.ImageSetBound(saved.image_address,image_slots);
         }else ++diagnostics.image_bind_reuses;
         const bool bind_samplers=draw_command_state.NeedsSamplerSet(saved.sampler_address);
         if(bind_samplers){
@@ -1023,19 +1139,19 @@ struct DekoDevice::Impl: presentation::Driver {
         }else ++diagnostics.sampler_bind_reuses;
         const bool bind_material=draw_command_state.NeedsMaterialBindings();
         const auto fragment_gpu=saved.material.FragmentAddress();
-        const bool bind_fragment=!(optimization_mask&32) || draw_command_state.NeedsFragmentUniforms(fragment_gpu);
+        const bool bind_fragment=!(optimization_mask&ReuseFragmentBindings) || draw_command_state.NeedsFragmentUniforms(fragment_gpu);
         const auto vertex_gpu=saved.material.VertexAddress();
         const bool bind_vertex=!compact_uniforms || draw_command_state.NeedsVertexUniforms(vertex_gpu);
         programs->Bind(commands,saved.material,bind_material,bind_fragment,bind_vertex);
         draw_command_state.VertexUniformsBound(vertex_gpu);
         draw_command_state.FragmentUniformsBound(fragment_gpu);
         if(bind_material)draw_command_state.MaterialBindingsBound();else ++diagnostics.material_binding_reuses;
-        const bool invalidate_l2=draw_visibility.InvalidateL2(optimization_mask&16);
+        const bool invalidate_l2=draw_visibility.InvalidateL2(optimization_mask&InvalidateOnlyDirtyUploads);
         if(invalidate_l2)++diagnostics.draw_l2_invalidations;
         const bool indexed=(reused_geometry && reused_geometry->indices) || !indices.empty();
         const auto index_address=indexed?(reused_geometry?reused_geometry->indices:saved.upload.Indices()):0;
         const bool bind_indices=indexed && (!compact_uniforms || draw_command_state.NeedsIndexBuffer(index_address,index_format));
-        const bool selective_barriers=optimization_mask&1048576;
+        const bool selective_barriers=optimization_mask&SelectVisibilityBarriers;
         const bool shader_dirty=bind_material || bind_fragment || bind_vertex || bind_layout || bind_vertex_buffer || bind_indices;
         const bool descriptors_dirty=bind_images || bind_samplers;
         unsigned invalidate=invalidate_l2?DkInvalidateFlags_L2Cache:0u;
@@ -1050,40 +1166,47 @@ struct DekoDevice::Impl: presentation::Driver {
                 draw_command_state.IndexBufferBound(index_address,index_format);
             }else ++diagnostics.geometry_bind_reuses;
             commands.drawIndexed(primitive,count,1,0,base,0);
-            if(geometry_key && !reused_geometry){
-                command_pages.Check();
-                indexed_geometry->Publish(*geometry_key,{vertex_address,index_address,vertex_bytes,packed_stride});
-            }
         }else commands.draw(primitive,count,1,0,0);
         command_pages.Check();
-        if(persistent_geometry)++diagnostics.resident_geometry_draws;
+        if(indexed && geometry_key && !reused_geometry)
+            indexed_geometry->Publish(*geometry_key,{vertex_address,index_address,vertex_bytes,packed_stride});
+        if(persistent_geometry){
+            ++diagnostics.resident_geometry_draws;
+            if(reused_geometry && reused_geometry->small_resident)++diagnostics.small_resident_draws;
+        }
         else if(reused_geometry)++diagnostics.geometry_reuses;
         return true;
     }
     auto* ResidentGeometry()noexcept{
-        if(!(optimization_mask&4096))return static_cast<NativeResidentGeometry<dk::UniqueMemBlock>*>(nullptr);
+        if(!(optimization_mask&KeepResidentGeometry))return static_cast<NativeResidentGeometry<dk::UniqueMemBlock>*>(nullptr);
         if(!tried_resident_geometry){
             tried_resident_geometry=true;
-            resident_geometry.reset(new(std::nothrow) NativeResidentGeometry<dk::UniqueMemBlock>(optimization_mask&16777216));
+            resident_geometry.reset(new(std::nothrow) NativeResidentGeometry<dk::UniqueMemBlock>(
+                optimization_mask&AssociativeGeometry,optimization_mask&RepeatedSmallResidentMeshes));
         }
         return resident_geometry.get();
     }
     std::optional<NativeGeometryCache::Binding> FindResident(const NativeGeometryCache::Key& key){
+        return FindResidentAt(key,NativeGeometryCache::Index(key));
+    }
+    std::optional<NativeGeometryCache::Binding> FindResidentAt(const NativeGeometryCache::Key& key,std::size_t slot){
         auto* cache=ResidentGeometry();
-        const auto* binding=cache?cache->Find(key):nullptr;
+        const auto* binding=cache?cache->FindAt(key,slot):nullptr;
         if(!binding)return {};
         ++diagnostics.resident_geometry_hits;
+        if(binding->small_resident)++diagnostics.small_resident_hits;
         return *binding;
     }
     void RecordStatic(const NativeGeometryCache::Key* key,std::span<const materials::Vertex> vertices,
         std::span<const std::byte> indices,DkIdxFormat format,std::uint32_t elements,int base,DkPrimitive primitive,
         bool allow_transient){
-        const auto upload=VertexPayload(vertices,state.Read().vertex.Layout());
+        const auto upload=VertexPayload(vertices,state.Read().vertex);
         if(key){
             if(auto* cache=ResidentGeometry()){
                 const auto* binding=cache->UploadWritten(*key,upload.Bytes(),indices,[this](std::uint64_t size){
                     return Allocate(size,BlockKind::Draw);
-                },upload.packed_stride,[&](std::byte* destination){UploadVertices(upload,destination);});
+                },upload.packed_stride,[&](std::byte* destination){UploadVertices(upload,destination);},
+                    optimization_mask&CompactResidentGeometry);
                 if(binding){
                     const auto stable=*binding;
                     RecordUpload({},{},format,elements,base,primitive,nullptr,nullptr,&stable,true);
@@ -1181,7 +1304,7 @@ DisplayMode DekoDevice::ReadAdapterDisplayMode(std::uint32_t adapter){
     struct EventOwner {Event& event;~EventOwner(){eventClose(&event);}} event_owner{event};
     std::array<std::uint64_t,9> timestamps{};
     for(auto& timestamp:timestamps){if(!event.autoclear)CheckNx(eventClear(&event),"display VBlank clear");
-        CheckNx(eventWait(&event,250'000'000),"display VBlank wait");timestamp=armTicksToNs(armGetSystemTick());}
+        CheckNx(eventWait(&event,250'000'000),"display VBlank wait");timestamp=srhd_awa::platform::clock::Nanoseconds();}
     CheckNx(viGetDisplayResolution(&display,&after_width,&after_height),"VI display resolution recheck");
     if(width!=after_width || height!=after_height)throw Unsupported("display mode changed during native query");
     // VI does not return a D3D scanout format. Report the actual native layer
@@ -1232,7 +1355,7 @@ DeviceResult DekoDevice::SetVideoLight(std::uint32_t i,const VideoLight& l){impl
 DeviceResult DekoDevice::EnableVideoLight(std::uint32_t i,bool on){impl_->state.Edit().vertex.EnableLight(i,on);return 0;}
 DeviceResult DekoDevice::SetSamplerState(std::uint32_t i,SamplerRegister r,std::uint32_t v){impl_->state.Edit().Sampler(i,unsigned(r),v);return DeviceSuccess;}
 std::uint32_t DekoDevice::ReadSamplerState(std::uint32_t i,SamplerRegister r){return impl_->state.Read().Sampler(i,unsigned(r));}
-DeviceResult DekoDevice::SetRenderState(RasterRegister r,std::uint32_t v){impl_->state.Edit().Render(unsigned(r),v);return DeviceSuccess;}
+DeviceResult DekoDevice::SetRenderState(RasterRegister r,std::uint32_t v){impl_->state.Edit().Render(unsigned(r),v,impl_->optimization_mask&RetainCombinerOnFactorChange);return DeviceSuccess;}
 std::uint32_t DekoDevice::ReadRenderState(RasterRegister r){return impl_->state.Read().Render(unsigned(r));}
 NativeStateStore& DekoDevice::StoredStates(){return impl_->state;}
 DeviceResult DekoDevice::ClearTexture(std::uint32_t i){auto& state=impl_->state.Edit();state.textures.at(i).reset();state.combiner.Bind(i,false);return 0;}
@@ -1261,7 +1384,7 @@ DeviceResult DekoDevice::NativeDraw(std::uint32_t kind,std::uint32_t start,std::
     const auto& vertex_state=impl_->state.Read().vertex;vertex_state.ValidateDecode(bytes,binding.stride);
     auto* cache=impl_->DecodedGeometry();
     std::optional<NativeGeometryCache::Key> key;
-    if((cache || (impl_->optimization_mask&4096)) && !binding.buffer->Dynamic() && !binding.buffer->Locked() &&
+    if((cache || (impl_->optimization_mask&KeepResidentGeometry)) && !binding.buffer->Dynamic() && !binding.buffer->Locked() &&
         binding.offset<=UINT32_MAX && binding.stride<=UINT32_MAX){
         key.emplace(NativeGeometryCache::Key{{binding.buffer->Id(),binding.buffer->Version(),0,0},
             std::uint32_t(binding.offset),std::uint32_t(binding.stride),vertex_state.Layout(),
@@ -1301,30 +1424,32 @@ DeviceResult DekoDevice::NativeDrawIndexed(std::uint32_t kind,int base,std::uint
     const auto primitive=NativePrimitive(kind);
     std::optional<NativeGeometryCache::Key> key;
     std::optional<ProfileScope> retry_decode;
-    const bool reuse_validation=impl_->optimization_mask&256;
+    const bool reuse_validation=impl_->optimization_mask&ReuseIndexedValidation;
     const auto validate=[&]{
-        staging_draw::ValidateIndexed(context,kind,base,minimum,count,start,primitives,impl_->optimization_mask&1);
+        staging_draw::ValidateIndexed(context,kind,base,minimum,count,start,primitives,impl_->optimization_mask&ContiguousVertexProof,
+            impl_->optimization_mask&BlockIndexValidation);
     };
     if(!reuse_validation)validate();
-    if((impl_->optimization_mask&64) && !impl_->tried_geometry_cache){
+    if((impl_->optimization_mask&CacheIndexedGeometry) && !impl_->tried_geometry_cache){
         impl_->tried_geometry_cache=true;
-        impl_->indexed_geometry.reset(new(std::nothrow) NativeGeometryCache(impl_->optimization_mask&16777216));
+        impl_->indexed_geometry.reset(new(std::nothrow) NativeGeometryCache(impl_->optimization_mask&AssociativeGeometry));
     }
     // Map exposes writable bytes before Unmap advances the generation. A
     // mapped resource must never qualify for a cached validation.
-    if((impl_->optimization_mask&64) && impl_->indexed_geometry && binding.buffer && index &&
+    if((impl_->optimization_mask&CacheIndexedGeometry) && impl_->indexed_geometry && binding.buffer && index &&
         !binding.buffer->Locked() && !index->Locked() && binding.offset<=UINT32_MAX && binding.stride<=UINT32_MAX){
         key.emplace(NativeGeometryCache::Key{{binding.buffer->Id(),binding.buffer->Version(),index->Id(),index->Version()},
             std::uint32_t(binding.offset),std::uint32_t(binding.stride),impl_->state.Read().vertex.Layout(),
             std::uint32_t(base),minimum,count,start,std::uint32_t(elements)});
+        const auto slot=NativeGeometryCache::Index(*key);
         if(!binding.buffer->Dynamic() && !index->Dynamic()){
-            if(auto stable=impl_->FindResident(*key)){
+            if(auto stable=impl_->FindResidentAt(*key,slot)){
                 timing.Stop();
                 impl_->Record({},{},index_format,elements,-int(minimum),primitive,nullptr,nullptr,&*stable,true);
                 return 0;
             }
         }
-        if(const auto* cached=impl_->indexed_geometry->Find(*key)){
+        if(const auto* cached=impl_->indexed_geometry->FindAt(*key,slot)){
             const auto geometry=*cached;
             timing.Stop();
             if(impl_->Record({},{},index_format,elements,-int(minimum),primitive,nullptr,&*key,&geometry)){
@@ -1346,20 +1471,72 @@ DeviceResult DekoDevice::NativeDrawIndexed(std::uint32_t kind,int base,std::uint
             return 0;
         }
     }
-    if(reuse_validation)validate();
-    const auto indices=index->Storage().subspan(std::uint64_t(start)*width,elements*width);
-    auto vertex_lease=impl_->vertex_scratch.Acquire(count);auto& vertices=vertex_lease.Values();NativeVertexMarks decoded(count,impl_->vertex_marks_scratch);
-    // The following decode loop is callback-free and read-only for state/VB.
-    // Acquire checked inputs after allocations, as at the original first decode.
+    auto* range_cache=(cache && count>=32 && count<=NativeDecodedGeometryCache<materials::Vertex>::EntryLimit/sizeof(materials::Vertex)
+        && (impl_->optimization_mask&ReuseDecodedVertexRanges))?cache:nullptr;
+    const bool may_fuse=reuse_validation && (impl_->optimization_mask&FusedIndexedGather);
+    const auto contiguous=(may_fuse || range_cache)
+        ?staging_draw::ContiguousIndexedVertices(binding,base,minimum,count):std::span<const std::byte>{};
+    std::optional<NativeGeometryCache::Key> range_key;
+    if(range_cache && !contiguous.empty()){
+        const auto origin=std::size_t(contiguous.data()-binding.buffer->Storage().data());
+        if(origin<=UINT32_MAX){
+            // The snapshot includes every vertex in this byte range. Index
+            // validation for the current draw remains separate.
+            range_key.emplace(NativeGeometryCache::Key{{key->source[0],key->source[1],0,0},
+                std::uint32_t(origin),key->stride,key->layout,0,0,count,0,0});
+            if(const auto vertices=range_cache->FindRange(*range_key)){
+                if(reuse_validation)validate();
+                const auto indices=index->Storage().subspan(std::uint64_t(start)*width,elements*width);
+                ++impl_->diagnostics.decoded_vertex_range_hits;
+                impl_->diagnostics.decoded_vertex_range_hit_bytes+=vertices->size()*sizeof(materials::Vertex);
+                timing.Stop();if(retry_decode)retry_decode->Stop();
+                impl_->RecordStatic(&*key,*vertices,indices,index_format,elements,-int(minimum),primitive,true);
+                return 0;
+            }
+        }
+    }
+    const bool fuse_gather=may_fuse && !contiguous.empty();
+    if(reuse_validation && !fuse_gather)validate();
+    const auto indices=fuse_gather?staging_draw::ValidatedIndexBytes(index,start,elements):
+        index->Storage().subspan(std::uint64_t(start)*width,elements*width);
     const auto& vertex_state=impl_->state.Read().vertex;
-    const auto vertex_bytes=binding.buffer->Storage();
-    auto decode_indices=[&]<class Index>(){for(std::size_t i=0;i<elements;++i){Index raw;std::memcpy(&raw,indices.data()+i*sizeof(Index),sizeof(Index));const std::uint32_t value=raw;
-        // ValidateIndexed proved the declared range for every index above;
-        // state and index storage remain read-only until this loop finishes.
-        const auto local=value-minimum;if(decoded.MarkFirst(local)){const auto offset=binding.offset+std::uint64_t(std::int64_t(base)+value)*binding.stride;
-            vertex_state.DecodeTo(vertices[local],vertex_bytes.subspan(offset,binding.stride),binding.stride);}}};
-    if(width==2)decode_indices.template operator()<std::uint16_t>();else decode_indices.template operator()<std::uint32_t>();
+    if(binding.stride<vertex_state.Stride()){
+        // An invalid index keeps priority over a malformed vertex stride.
+        if(fuse_gather)validate();
+        throw std::invalid_argument("FVF staging single vertex stride/range");
+    }
+    const bool reuse_vertex_storage=(impl_->optimization_mask&ReuseIndexedVertexStorage) && elements>=count;
+    auto vertex_lease=impl_->vertex_scratch.AcquireForIndexed(count,reuse_vertex_storage);
+    const auto vertices=std::span{vertex_lease.Values()}.first(count);
+    NativeVertexMarks decoded(count,impl_->vertex_marks_scratch);
+    // The following decode loop is callback-free and read-only for state/VB.
+    // Each visited index is validated and the draw's stride is checked above.
+    if(fuse_gather){
+        staging_draw::VisitIndexedVertices(indices,width,minimum,count,true,[&](std::uint32_t local){
+            if(decoded.MarkFirst(local))
+                vertex_state.DecodeValidated(vertices[local],contiguous.data()+std::size_t(local)*binding.stride);
+        });
+        ++impl_->diagnostics.fused_index_draws;
+        impl_->diagnostics.fused_index_elements+=elements;
+    }else{
+        const auto vertex_bytes=binding.buffer->Storage();
+        staging_draw::VisitIndexedVertices(indices,width,minimum,count,false,[&](std::uint32_t local){
+            if(decoded.MarkFirst(local)){
+                const auto offset=binding.offset+std::uint64_t(std::int64_t(base)+minimum+local)*binding.stride;
+                vertex_state.DecodeValidated(vertices[local],vertex_bytes.data()+offset);
+            }
+        });
+    }
+    const auto reused_prefix=vertex_lease.ReusedPrefix();
+    if(reused_prefix){
+        const auto reset=decoded.VisitUnmarkedPrefix(reused_prefix,[vertices](std::size_t first,std::size_t length){
+            std::fill_n(vertices.data()+first,length,materials::Vertex{});
+        });
+        impl_->diagnostics.indexed_vertex_defaults_omitted+=reused_prefix-reset;
+    }
     if(cache)cache->Publish(*key,vertices);
+    if(range_key && elements>=count && decoded.Covers(count))
+        range_cache->PublishRange(*range_key,*key);
     // Binding begins at the declared minimum; indices and their order stay
     // unchanged. The GPU base compensates this upload view's byte origin.
     timing.Stop();if(retry_decode)retry_decode->Stop();
@@ -1418,10 +1595,10 @@ void DekoDevice::PresentNativeFrame(){
     }
     {diagnostic::Operation gamma_trace("GPU.presentation_gamma");
     auto& targets=v.Targets();const auto ramp=v.gamma.Read(0);
-    const bool identity=(v.optimization_mask&262144) && IsIdentityGamma(ramp);
+    const bool identity=(v.optimization_mask&SkipIdentityGamma) && IsIdentityGamma(ramp);
     const auto prepare=[&]{return v.gamma_program->Prepare(targets.images->scene[v.image_slot],ramp,identity);};
     const DekoGammaProgram::Packet* packet;
-    if(v.optimization_mask&16384){
+    if(v.optimization_mask&ReuseGammaPackets){
         bool reused=false;
         packet=&targets.gamma_packets.Get(v.image_slot,ramp,prepare,reused,identity);
         if(reused)++v.diagnostics.gamma_packet_reuses;
@@ -1431,6 +1608,7 @@ void DekoDevice::PresentNativeFrame(){
     if(identity)++v.diagnostics.identity_gamma_frames;
     const auto& p=targets.value;
     v.draw_command_state.Invalidate();
+    v.primary_target_binding.Invalidate();
     v.gamma_program->Record(v.commands,*packet,targets.images->color[v.image_slot],p.BackBufferWidth,p.BackBufferHeight);}
     v.command_pages.Check();v.commands.barrier(DkBarrier_Full,DkInvalidateFlags_L2Cache);
     const auto list=v.command_pages.FinishForSubmission([&]{return v.commands.finishList();});
@@ -1448,7 +1626,7 @@ void DekoDevice::PresentNativeFrame(){
     const auto completed_slot=v.image_slot;
     v.queue.presentImage(v.Targets().swapchain,v.image_slot);v.image_slot=-1;
     // WaitForIdle flushes its completion fence and all preceding submissions.
-    if(!(v.optimization_mask&512))v.queue.flush();
+    if(!(v.optimization_mask&ReuseDrawArena))v.queue.flush();
     {ProfileScope wait(v.diagnostics.present_gpu_wait);if(!v.WaitForIdle())throw std::runtime_error("native presentation queue error");}++v.diagnostics.presents;
     v.screenshot_frame.Presented(completed_slot,v.Targets().value.BackBufferCount);
     v.ReleaseCompleted();v.batch.Retired();v.frame.Presented();v.state.Frame(false);
@@ -1456,9 +1634,10 @@ void DekoDevice::PresentNativeFrame(){
     if(v.resident_geometry)v.resident_geometry->FrameCompleted();
 }
 void DekoDevice::SetDrawDrainSdkFlush(bool enabled)noexcept{impl_->draw_drain_sdk_flush=enabled;}
-unsigned DekoDevice::ExchangeOptimizationMask(unsigned mask)noexcept{
-    return std::exchange(impl_->optimization_mask,mask&16777215u);
+std::uint64_t DekoDevice::ExchangeOptimizationMask(std::uint64_t mask)noexcept{
+    return impl_->optimization_mask.Exchange(mask);
 }
+std::uint64_t DekoDevice::OptimizationMask()const noexcept{return impl_->optimization_mask;}
 DekoDevice::DiagnosticCounters DekoDevice::Diagnostics()const noexcept{
     auto result=impl_->diagnostics;result.queue_healthy=impl_->Healthy();
     result.block_pool_hits=impl_->completed_blocks.hits;result.block_pool_misses=impl_->completed_blocks.misses;result.block_pool_bytes=impl_->completed_blocks.Bytes();

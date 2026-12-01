@@ -7,7 +7,7 @@ def apply(name, text):
                  'StartPlanetBattleWithBombardment')
     old = '        aSaveLoad::SaveGameToFile(fSaveManager::TfSaveManager::GetAutoSavePath(), u"as"_w);'
     new = '''        const bool autosave_ok = [&] {
-            srhd_awa::platform::e2e5_save_commit_wait::Scope wait_for_autosave;
+            srhd_awa::platform::save_queue::Scope wait_for_autosave;
             return aSaveLoad::SaveGameToFile(fSaveManager::TfSaveManager::GetAutoSavePath(), u"as"_w);
         }();
         if (!autosave_ok) {
@@ -24,4 +24,4 @@ def apply(name, text):
         if body.count(old) != 1:
             raise RuntimeError('unexpected autosave in ' + function)
         text = text[:start] + body.replace(old, new) + text[end:]
-    return '#include "e2e5_save_commit_wait.hpp"\n' + text
+    return '#include "save_queue.hpp"\n' + text

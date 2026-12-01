@@ -136,5 +136,5 @@ graphics/readback, audio/HID/focus/F9/recovery. Hardware часть выполн
 `build/matrixgame/e2e575-hosted-diagnostic/sdk/diagnostic-nro/matrixgame-native-diagnostic.nro`,
 SHA256 `9dcd90d5175bc0ae7cbfe6db75b180b1fca406b01655880cf64d6f4f31cab356`.
 Обычная SDK build-цель и ресурсный manifest описаны в
-[инструкции E575](../docs/matrixgame-e2e575-hosted-diagnostic.md).
+[инструкции E575](../docs/archive/integration/matrixgame-e2e575-hosted-diagnostic.md).
 Новой NRO в E578 нет; полный native Init/map остаётся **PARTIAL / NOT RUN**.

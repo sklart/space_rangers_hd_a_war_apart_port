@@ -74,6 +74,7 @@ std::int32_t PAS_STDCALL NativeRangersRunBinding::Run(std::uint32_t module,std::
  },state.options);
  {
   native_form::Session form;g_ExitState=0;g_Flags&=~GFLAG_EXITLOOP;
+  native_loop::RunScope run;
   RunOriginalNativeLoop();
  }
  const int code=(g_Flags&GFLAG_EXITLOOP)?g_ExitState:0;

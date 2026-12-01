@@ -17,7 +17,12 @@ public:
         std::uint32_t offset,stride,layout,base,minimum,vertices,first_index,elements;
         bool operator==(const Key&)const=default;
     };
-    struct Binding {std::uint64_t vertices,indices,vertex_bytes;unsigned packed_stride{};};
+    struct Binding {
+        std::uint64_t vertices,indices,vertex_bytes;
+        unsigned packed_stride{};
+        bool small_resident{};
+        std::uint16_t cache_slot{};
+    };
     static constexpr std::size_t Slots=1024;
     static std::size_t Index(const Key& key)noexcept{
         std::uint64_t hash=14695981039346656037ull;
@@ -40,7 +45,9 @@ public:
         if(associative)alternate_.reset(new(std::nothrow) Alternate);
     }
     const Binding* Find(const Key& key)const noexcept{
-        const auto index=Index(key);
+        return FindAt(key,Index(key));
+    }
+    const Binding* FindAt(const Key& key,std::size_t index)const noexcept{
         const auto& first=entries_[index];
         if(first.epoch==epoch_ && first.key==key)return &first.binding;
         if(!alternate_)return nullptr;
@@ -48,7 +55,10 @@ public:
         return second.epoch==epoch_ && second.key==key?&second.binding:nullptr;
     }
     void Publish(const Key& key,Binding binding)noexcept{
-        const auto index=Index(key);
+        PublishAt(key,Index(key),binding);
+    }
+    void PublishAt(const Key& key,std::size_t index,Binding binding)noexcept{
+        binding.cache_slot=static_cast<std::uint16_t>(index);
         auto& first=entries_[index];
         if(!alternate_ || first.epoch!=epoch_ || first.key==key){
             first={key,binding,epoch_};
@@ -79,7 +89,10 @@ template<class Vertex> class NativeDecodedGeometryCache {
     using Key=NativeGeometryCache::Key;
     using Vertices=std::vector<Vertex>;
     struct Entry {Key key{};std::shared_ptr<const Vertices> vertices;};
+    struct RangeAlias {Key range{},draw{};bool valid{};};
+    using RangeAliases=std::array<RangeAlias,NativeGeometryCache::Slots>;
     std::array<Entry,NativeGeometryCache::Slots> entries_{};
+    std::unique_ptr<RangeAliases> range_aliases_;
     std::size_t bytes_{},eviction_{};
     void Discard(Entry& entry)noexcept{
         if(!entry.vertices)return;
@@ -87,10 +100,24 @@ template<class Vertex> class NativeDecodedGeometryCache {
         entry.vertices.reset();
     }
 public:
+    explicit NativeDecodedGeometryCache(bool reuse_ranges=false)noexcept{
+        if(reuse_ranges)range_aliases_.reset(new(std::nothrow) RangeAliases{});
+    }
     static constexpr std::size_t Budget=16*1024*1024,EntryLimit=256*1024;
     std::shared_ptr<const Vertices> Find(const Key& key)const noexcept{
         const auto& entry=entries_[NativeGeometryCache::Index(key)];
         return entry.key==key?entry.vertices:nullptr;
+    }
+    std::shared_ptr<const Vertices> FindRange(const Key& range)const noexcept{
+        if(!range_aliases_)return {};
+        const auto& alias=(*range_aliases_)[NativeGeometryCache::Index(range)];
+        return alias.valid && alias.range==range?Find(alias.draw):nullptr;
+    }
+    // The draw snapshot must contain every vertex in the named range.
+    // Keeping only keys here preserves the backing cache's byte budget.
+    void PublishRange(const Key& range,const Key& draw)noexcept{
+        if(range_aliases_ && Find(draw))
+            (*range_aliases_)[NativeGeometryCache::Index(range)]={range,draw,true};
     }
     void Publish(const Key& key,std::span<const Vertex> vertices){
         if(vertices.empty() || vertices.size_bytes()>EntryLimit)return;

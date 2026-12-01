@@ -3,7 +3,9 @@
 #include "native_ui_target.hpp"
 #include "native_stick_policy.hpp"
 #include "native_camera_motion.hpp"
+#include "../../switch/platform/clock.hpp"
 #include "../../switch/platform/robot_turn_sensitivity.hpp"
+#include "../../switch/platform/switch_hid.hpp"
 #include "platform_3g.hpp"
 #include "MatrixConfig.hpp"
 #include "MatrixMap.hpp"
@@ -12,8 +14,9 @@
 #include <cmath>
 namespace srhd_awa::matrixgame::native_input {
 namespace robot_turn=srhd_awa::platform::robot_turn;
+namespace switch_hid=srhd_awa::platform::switch_hid;
 namespace {
-std::uint64_t Now(){return armTicksToNs(armGetSystemTick())/1'000'000;}
+using platform::clock::Milliseconds64;
 bool DirectRobot(){
     return !CurrentUiTarget() && g_MatrixMap && g_MatrixMap->GetPlayerSide() &&
         g_MatrixMap->GetPlayerSide()->IsRobotMode();
@@ -35,9 +38,9 @@ void SwitchInput::Attach(){
     if(!serviceIsActive(hidGetServiceSession()) || !hidGetSharedmemAddr())throw platform3g::Unsupported("live libnx HID service/shared memory required");
     saved_keys_=ReadEngineKeys();
     // Idempotent libnx peripheral activation; no service shutdown or Npad policy change.
-    hidInitializeMouse();hidInitializeKeyboard();hidInitializeTouchScreen();padInitializeDefault(&pad_);
+    hidInitializeMouse();hidInitializeKeyboard();padInitializeDefault(&pad_);
     router_.Reset();keyboard_known_=mouse_known_=touch_known_=touching_=false;touch_gesture_.Cancel();zoom_repeat_.Reset();
-    last_ms_=Now();pointer_x_=float(cursor_.Read().x);pointer_y_=float(cursor_.Read().y);restore_position_=true;attached_=true;
+    last_ms_=Milliseconds64();pointer_x_=float(cursor_.Read().x);pointer_y_=float(cursor_.Read().y);restore_position_=true;attached_=true;
 }
 void SwitchInput::Detach()noexcept{if(attached_){router_.Reset();touch_gesture_.Cancel();zoom_repeat_.Reset();camera_motion::Reset();robot_turn::axis=0;RestoreEngineKeys(saved_keys_);attached_=false;}}
 void SwitchInput::Prime(){
@@ -45,9 +48,9 @@ void SwitchInput::Prime(){
     aim_late_ms_=0;
     HidMouseState mouse{};blocked_mouse_.Prime(0);if(hidGetMouseStates(&mouse,1)){mouse_sample_=mouse.sampling_number;mouse_known_=true;blocked_mouse_.Prime(mouse.buttons&7);}
     HidKeyboardState keyboard{};blocked_keyboard_.Prime({});if(hidGetKeyboardStates(&keyboard,1)){keyboard_sample_=keyboard.sampling_number;keyboard_known_=true;blocked_keyboard_.Prime(Keyboard(keyboard).keys);}
-    HidTouchScreenState touch{};blocked_touch_.Prime(0);if(hidGetTouchScreenStates(&touch,1)){touch_sample_=touch.sampling_number;touch_known_=true;blocked_touch_.Prime(touch.count>0?1:0);}
-    padUpdate(&pad_);blocked_pad_.Prime(padGetButtons(&pad_));
-    touching_=false;battle_touch_=false;touch_wait_release_=false;touch_gesture_.Cancel();zoom_repeat_.Reset();camera_motion::Reset();last_ms_=Now();pointer_x_=float(router_.X());pointer_y_=float(router_.Y());
+    HidTouchScreenState touch{};blocked_touch_.Prime(0);if(switch_hid::ReadTouch(&touch,1)){touch_sample_=touch.sampling_number;touch_known_=true;blocked_touch_.Prime(touch.count>0?1:0);}
+    blocked_pad_.Prime(switch_hid::SamplePad(pad_).buttons);
+    touching_=false;battle_touch_=false;touch_wait_release_=false;touch_gesture_.Cancel();zoom_repeat_.Reset();camera_motion::Reset();last_ms_=Milliseconds64();pointer_x_=float(router_.X());pointer_y_=float(router_.Y());
 }
 void SwitchInput::Focus(bool active){if(attached_ && router_.Active()!=active){Prime();router_.Focus(active);}}
 void SwitchInput::CancelHeldInput(){
@@ -69,9 +72,8 @@ bool SwitchInput::SampleRobotAimForDisplay(unsigned width,unsigned height,bool a
     if(!attached_ || !active || !width || !height || !router_.Active() || !DirectRobot() ||
        (g_MatrixMap->m_Flags&MMFLAG_DIALOG_MODE))return false;
     auto pad=pad_;
-    padUpdate(&pad);
-    const auto stick=padGetStickPos(&pad,1);
-    const auto now=Now();
+    const auto stick=switch_hid::SamplePad(pad).right;
+    const auto now=Milliseconds64();
     const auto since=aim_late_ms_?aim_late_ms_:last_ms_;
     const auto motion=RobotAimMotion({stick.x,stick.y},float(std::min<std::uint64_t>(now-since,100)));
     // Retain the integrated position for the next input poll without sending
@@ -86,7 +88,7 @@ void SwitchInput::Poll(unsigned width,unsigned height,bool active){
     if(!attached_)throw std::logic_error("native input not attached");
     router_.Extent(width,height);
     if(restore_position_){const auto position=cursor_.Read();router_.Warp(position.x,position.y);restore_position_=false;}
-    Focus(active);const auto now=Now();
+    Focus(active);const auto now=Milliseconds64();
     const auto elapsed=std::min<std::uint64_t>(now-last_ms_,100);last_ms_=now;
     HidMouseState mouse[17];const auto mice=hidGetMouseStates(mouse,17);
     Samples(mouse,mice,mouse_sample_,mouse_known_,[&](const HidMouseState& value){Sample sample;
@@ -100,7 +102,7 @@ void SwitchInput::Poll(unsigned width,unsigned height,bool active){
         sample.keys=blocked_keyboard_.Filter(sample.keys);
         router_.Feed(Source::Keyboard,sample,now);});
     if(!keyboards)router_.Feed(Source::Keyboard,{},now);
-    HidTouchScreenState touch[17];const auto touches=hidGetTouchScreenStates(touch,17);
+    HidTouchScreenState touch[17];const auto touches=switch_hid::ReadTouch(touch,17);
     int pan_x=0,pan_y=0;bool battle_touch_output=battle_touch_;
     auto coordinate=[](std::uint32_t value,unsigned extent,unsigned source){return int(std::uint64_t(std::min(value,source-1))*extent/source);};
     Samples(touch,touches,touch_sample_,touch_known_,[&](const HidTouchScreenState& value){Sample sample;
@@ -134,10 +136,10 @@ void SwitchInput::Poll(unsigned width,unsigned height,bool active){
         scroll(directions.up,KA_SCROLL_UP);scroll(directions.down,KA_SCROLL_DOWN);
         router_.Feed(Source::Touch,swipe,now);
     }
-    padUpdate(&pad_);Sample controller;const auto physical_buttons=padGetButtons(&pad_);const auto buttons=blocked_pad_.Filter(physical_buttons);
+    const auto pad=switch_hid::SamplePad(pad_);Sample controller;const auto buttons=blocked_pad_.Filter(pad.buttons);
     controller.buttons=((buttons&HidNpadButton_A)?1u:0u)|((buttons&HidNpadButton_B)?2u:0u);
-    const auto left_stick=padGetStickPos(&pad_,0);
-    const auto right_stick=padGetStickPos(&pad_,1);
+    const auto left_stick=pad.left;
+    const auto right_stick=pad.right;
     const bool ui=CurrentUiTarget()!=nullptr;
     const bool direct_robot=DirectRobot();
     robot_turn::axis=active && direct_robot?robot_turn::TurnFraction(left_stick.x,robot_turn::sensitivity):0.f;

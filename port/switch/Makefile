@@ -1,4 +1,15 @@
-DEVKITPRO ?= C:/devkitPro
+DEVKITPRO ?= $(if $(filter Windows_NT,$(OS)),C:/devkitPro,/opt/devkitpro)
+SWITCH_PROFILE ?= release
+SWITCH_VERSION ?= 0.1.0-test
+SWITCH_DEBUG_FONT ?=
+SWITCH_TEXT_FONTS ?=
+.DEFAULT_GOAL := switch
+
+.PHONY: switch
+switch:
+	cd ../.. && $(PYTHON) tools/build.py --target switch --profile "$(SWITCH_PROFILE)" \
+		--version "$(SWITCH_VERSION)" --sdk "$(DEVKITPRO)" \
+		--debug-font "$(SWITCH_DEBUG_FONT)" --text-fonts "$(SWITCH_TEXT_FONTS)"
 
 .PHONY: switch-e2e-game
 switch-e2e-game:
@@ -17,7 +28,7 @@ host-e2e-events-test:
 .PHONY: host-e2e-threads-test
 host-e2e-threads-test:
 	@mkdir -p build/e2e-threads
-	g++ -std=c++20 -O2 -pthread -Iplatform ../../tests/test_e2e_threads.cpp platform/e2e_threads.cpp -o build/e2e-threads/test_e2e_threads
+	g++ -std=c++20 -O2 -pthread -Iplatform ../../tests/test_threading.cpp platform/threading.cpp -o build/e2e-threads/test_e2e_threads
 	build/e2e-threads/test_e2e_threads
 
 .PHONY: host-e2e-command-line-test
@@ -79,9 +90,8 @@ host-e2e4-save-replace-test:
 
 .PHONY: host-e2e4-quicksave-transaction-test
 host-e2e4-quicksave-transaction-test:
-	@mkdir -p build/e2e4
-	g++ -std=gnu++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_e2e4_quicksave_transaction.cpp platform/e2e4_quicksave_transaction.cpp platform/user_root.cpp -lz -o build/e2e4/test_quicksave_transaction
-	build/e2e4/test_quicksave_transaction build/e2e4/quicksave-test
+	cd ../.. && cmake --preset host-fast && cmake --build --preset host-fast --target switch-quicksave-test
+	cd ../.. && ctest --preset host-fast -R '^switch-quicksave$$'
 
 .PHONY: host-e2e4-audio-mixer-test
 host-e2e4-audio-mixer-test:
@@ -126,8 +136,8 @@ DEVKITA64 ?= $(DEVKITPRO)/devkitA64
 LIBNX ?= $(DEVKITPRO)/libnx
 PORTLIBS ?= $(DEVKITPRO)/portlibs/switch
 # CMake is started from devkitPro MSYS and therefore needs POSIX paths.
-DEVKITA64_MSYS := $(shell cygpath -u "$(DEVKITA64)")
-PORTLIBS_MSYS := $(shell cygpath -u "$(PORTLIBS)")
+DEVKITA64_MSYS = $(if $(shell command -v cygpath),$(shell cygpath -u "$(DEVKITA64)"),$(DEVKITA64))
+PORTLIBS_MSYS = $(if $(shell command -v cygpath),$(shell cygpath -u "$(PORTLIBS)"),$(PORTLIBS))
 
 TARGET := SpaceRangersHDAWarApart
 BUILD := build
