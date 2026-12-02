@@ -83,10 +83,11 @@ Host backend внедряемый; без него обычный host keyboard 
 |---|---|---|---|---|
 | Главное меню | Enter / Escape / нажатие кнопки | Confirm / Cancel | fMainForm.cpp: MainPanelKeyDown, QuitClicked | Native focus + прямые callbacks; пять ресурсных A/New/B циклов PASS; остальные пункты требуют route |
 | Игровое меню | Escape, S/F2, L/F3, C, E, H | BackToGame, SaveLoad, Options, Help | fGameMenu.cpp: MainPanelKeyDown | Fallback; direct actions OPEN |
-| Ангар | Space, F, A, B, S; right click | EndTurn, takeoff, repair, refuel, inspect, context | fHangar.cpp: MainKeyDown, MainRightButtonDown, TakeOffClicked | ButTakeOff через native focus/UpCallback → карта PASS; остальные операции требуют route |
+| Ангар | Space, F, A, B, S; right click | EndTurn, takeoff, repair, refuel, inspect, context | fHangar.cpp: MainKeyDown, MainRightButtonDown, TakeOffClicked, RepairHullClicked, RefuelClicked | На хосте D-pad и A выполнили взлёт, ремонт и заправку. Состояние корабля и списание средств сверены |
 | Планета | Space, Q, панель | EndTurn, quest, Confirm | fPlanet.cpp: MainPanelKeyDown | Pointer fallback; direct actions OPEN |
 | Карта | Keys, right click, wheel | IssueCommand, OpenContextAction, Zoom | fStarMap.cpp: MapKeyDown, MapRightButtonDown, ProcessMouseWheel | Pointer + прежние swipe; новые actions OPEN |
 | Галактика / перелёт | Click star, Jump, end turns | MovePointer/touch, Confirm | fGalaxy2.cpp: MapLeftButtonDown, JumpClicked; fStarMap.cpp: EndTurnClicked | Raw touch по исходной проекции + native ButJump/PM_EndTurn: реальный перелёт 41→5 PASS на host; cursor-only route/прочие команды OPEN |
+| Окно корабля | Нажатие по предмету и по месту назначения, наведение, Escape | D-pad, A, X, B | TfShip2::EquipmentSlotMouseDown, RemoteHoldItemMouseDown, ShowItemInfo, MainKeyDown | Хост подтвердил характеристики радара в слоте и трюме, перенос, возврат на исходное место и выход |
 | Оборудование/магазин | Keys, wheel | Inspect, Scroll, drag, tabs | fEquipmentShop.cpp: MainPanelKeyDown, ProcessMouseWheel | Pointer fallback; drag/tab/focus audit OPEN |
 | Торговля | Right click, keys | OpenContextAction, trade | fGoodsShop2.cpp: GoodsMouseUp, GoodsRightMouseDown, MainPanelKeyDown | Native товарная строка, количество D-pad, покупка/продажа одной единицы PASS на host; Y/right-click fallback, drag OPEN |
 | Диалог | Выбор ответа, прокрутка, отмена | Confirm, Scroll, Cancel | fTalk.cpp / fRuinsTalk.cpp: ChoiceMouseDown, ChoiceMouseUp | Четыре стартовых выбора проверены на хосте |

@@ -2797,12 +2797,13 @@
              Data = reinterpret_cast<std::uint8_t*>(reinterpret_cast<std::uint8_t*>(Data) + 1);
 --- a/fShip2.cpp
 +++ b/fShip2.cpp
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
++#include "controller_ui.hpp"
 +#include "stage_log.hpp"
  #include "layout/fShip2.hpp"
  #include "types/Achievements.hpp"
  #include "types/EC_BlockPar.hpp"
-@@ -99,7 +100,9 @@
+@@ -99,7 +101,9 @@
          ParentLoop->DrawQueuedUpdateRects();
          Globals::ShipScreen->ParentLoop = ParentLoop;
          ParentLoop->ChildLoop = Globals::ShipScreen;
@@ -2812,7 +2813,7 @@
          Globals::ShipScreen->ParentLoop = nullptr;
          ParentLoop->ChildLoop = nullptr;
          ParentLoop->InvalidateViewport();
-@@ -1643,7 +1646,7 @@
+@@ -1643,7 +1647,7 @@
          RewardsWindow->SetActive(false);
      }
  
@@ -2821,7 +2822,7 @@
          GI_MessageLoop::TObjectGI* Panel{};
          if (!RemoteHoldMode) {
              Panel = GetByName(u"PanelRight"sv);
-@@ -1735,7 +1738,7 @@
+@@ -1735,7 +1739,7 @@
              Position = ClassesImports::Point(10, 10);
              if (Sender->UserValue == -1) {
                  if (Sender->UserData != 0) {
@@ -2830,7 +2831,7 @@
                      aScript::RunCustomShipInfoActionCode(Info, aGalaxyStruct::satOnShowingItemInfo, PlayerHoldShip, nullptr, nullptr, 0);
                      CustomDescription = Info->Description;
                      if (CustomDescription == u"") {
-@@ -2103,7 +2106,7 @@
+@@ -2103,7 +2107,7 @@
                  }
                  if (GlobalsV::AnimItem && Item != nullptr) {
                      GI_GAI::TgaiGI* cpp_with_5 = pas::checked_cast<GI_GAI::TgaiGI*>(GetByName(pas::view(pas::concat_wide({u"S_", aConst::EquipmentSlotLayouts[I].Name, u"_", pas::wide_int_to_str(Slot), u"anim"}))));
@@ -2839,7 +2840,7 @@
                      cpp_with_5->SetPosition(SlotImage->LocalPosition);
                      cpp_with_5->SetImagePath(pas::concat_wide({fEquipmentShop::GetShopItemIconName(Item), u"a"}));
                      cpp_with_5->SequenceIndex = 0;
-@@ -3870,7 +3873,7 @@
+@@ -3870,7 +3874,7 @@
          }
      }
  
@@ -2848,7 +2849,7 @@
          if (UserData == 0) {
              --HoldFirstIndex;
          } else {
-@@ -5415,7 +5418,7 @@
+@@ -5415,7 +5419,7 @@
          CloseClicked(nullptr);
      }
  
@@ -2857,7 +2858,69 @@
          std::uint32_t cpp_left = MMSystem::timeGetTime();
          double Progress = pas::real_divide(cpp_left - ScriptVideoStartedAt, 3.0E+4L);
          if (Progress > 1.0L) {
-@@ -6228,17 +6231,17 @@
+@@ -6027,6 +6031,7 @@
+     }
+ 
+     void TfShip2::ShowItemInfo() {
++        const auto FocusPoint = srhd_awa::platform::controller_ui::ShipItemInfoPoint(this);
+         aItem::TEquipment* Item{};
+         std::int32_t I{};
+         std::int32_t Slot{};
+@@ -6051,7 +6056,7 @@
+                 Item = PlayerHoldShip->FindEquippedItemInSlot(aConst::t_Artefact, Slot);
+                 if (Item != nullptr) {
+                     GI_Zone::TZoneGI* cpp_with = ArtefactSlotZones[Slot];
+-                    if (cpp_with->HitTest(GetCursorPoint())) {
++                    if (cpp_with->HitTest(FocusPoint)) {
+                         CenterX = true;
+                         Position = ClassesImports::Point(cpp_with->HitTestBounds.Left + cpp_with->ClientSize.X / 2, cpp_with->HitTestBounds.Top + cpp_with->ClientSize.Y);
+                         ShowEquipmentInfo(Item, false);
+@@ -6069,7 +6074,7 @@
+                     Item = PlayerHoldShip->FindEquippedItemInSlot(aConst::EquipmentSlotLayouts[I].ItemType, Slot);
+                     if (Item != nullptr) {
+                         GI_Zone::TZoneGI* cpp_with_2 = EquipmentSlotZones[I][Slot];
+-                        if (cpp_with_2->HitTest(GetCursorPoint())) {
++                        if (cpp_with_2->HitTest(FocusPoint)) {
+                             CenterX = true;
+                             Position = ClassesImports::Point(cpp_with_2->HitTestBounds.Left + cpp_with_2->ClientSize.X / 2, cpp_with_2->HitTestBounds.Top + cpp_with_2->ClientSize.Y);
+                             ShowEquipmentInfo(Item, false);
+@@ -6086,7 +6091,7 @@
+         }
+         if (!Found) {
+             GI_Zone::TZoneGI* S_Hull_0z = pas::checked_cast<GI_Zone::TZoneGI*>(GetByName(u"S_Hull_0z"sv));
+-            if (S_Hull_0z->HitTest(GetCursorPoint())) {
++            if (S_Hull_0z->HitTest(FocusPoint)) {
+                 CenterX = true;
+                 Position = ClassesImports::Point(S_Hull_0z->HitTestBounds.Left + S_Hull_0z->ClientSize.X / 2, S_Hull_0z->HitTestBounds.Top + S_Hull_0z->ClientSize.Y);
+                 ShowEquipmentInfo(PlayerHoldShip->GetHull(), false);
+@@ -6105,7 +6110,7 @@
+                 }
+                 {
+                     GI_Zone::TZoneGI* cpp_with_4 = HoldSlotZones[I];
+-                    if (cpp_with_4->HitTest(GetCursorPoint())) {
++                    if (cpp_with_4->HitTest(FocusPoint)) {
+                         CenterX = true;
+                         Position = ClassesImports::Point(cpp_with_4->HitTestBounds.Left + cpp_with_4->ClientSize.X / 2, cpp_with_4->HitTestBounds.Top + cpp_with_4->ClientSize.Y);
+                         CellSize = cpp_with_4->ClientSize;
+@@ -6127,7 +6132,7 @@
+             for (Row = 0; Row <= 10; ++Row) {
+                 Column = 0;
+                 while (Column < 5) {
+-                    if (RemoteHoldImages[Row * 5 + Column]->ContainsPoint(GetCursorPoint())) {
++                    if (RemoteHoldImages[Row * 5 + Column]->ContainsPoint(FocusPoint)) {
+                         CenterY = true;
+                         Position.X = -(670 + GR_Main::ExtraScreenWidth / 2);
+                         {
+@@ -6158,7 +6163,7 @@
+         }
+         if (static_cast<std::uint8_t>(Found ^ 1) && StorageUpButton->Active) {
+             for (auto cpp_range_5 = pas::for_to<std::int32_t>(0, StorageImageCount - 1); cpp_range_5.next(I); ) {
+-                if (StorageImages[I]->ContainsPoint(GetCursorPoint())) {
++                if (StorageImages[I]->ContainsPoint(FocusPoint)) {
+                     Slot = aPlayer::GetPlayer()->FindStorageIndexByLocationAndSlot(TfShip2::GetLocalStorageOwner(), StorageFirstSlot + I);
+                     if (Slot >= 0) {
+                         Stored = pas::list_at<aPlayer::TStorageEntry>(aPlayer::GetPlayer()->StorageEntries, Slot);
+@@ -6228,17 +6233,17 @@
              HoveredEquipmentAnimation->SetSequenceFrame(std::min<std::int64_t>(static_cast<std::int64_t>(static_cast<std::uint32_t>(HoveredEquipmentAnimation->UserState)), static_cast<std::int64_t>(HoveredEquipmentAnimation->SequenceFrameCount - 1)));
              HoveredEquipmentAnimation->SetActive(true);
              HoveredEquipmentAnimation->RestartPlayback();
@@ -2881,7 +2944,7 @@
          DisplayedItemKey = 0;
          if (ItemInfoHideTimer != nullptr) {
              CancelCallbackTimer(ItemInfoHideTimer);
-@@ -6422,8 +6425,8 @@
+@@ -6422,8 +6427,8 @@
              } else {
                  CloseUseSidePanel();
              }
@@ -2892,7 +2955,7 @@
              TfShip2::UpdateInfoHint(0, 0);
              GR_Main::SoundManager->PlaySound(u"Sound.ShipItemInfo"_wref.get());
              if (aGalaxy::Galaxy != nullptr && static_cast<std::uint8_t>(aGalaxy::Galaxy->Destroying ^ 1) && aPlayer::GetPlayer() != nullptr) {
-@@ -6758,8 +6761,8 @@
+@@ -6758,8 +6763,8 @@
              CancelCallbackTimer(ItemInfoHideTimer);
              ItemInfoHideTimer = nullptr;
          }
@@ -2903,7 +2966,7 @@
              if (SelectedHoldKind == phkEmpty) {
                  RefreshActionPanels(phkGoods, static_cast<std::uint8_t>(Goods->ItemType), Goods->Quantity, Goods->Cost, nullptr, 0);
              } else {
-@@ -6847,7 +6850,7 @@
+@@ -6847,7 +6852,7 @@
          RefreshMoneyWarning();
      }
  
@@ -2912,7 +2975,7 @@
          --MoneyWarningTicks;
          if (MoneyWarningTicks <= 0) {
              if (MoneyWarningTimer != nullptr) {
-@@ -6907,7 +6910,7 @@
+@@ -6907,7 +6912,7 @@
          GateSlideTimer = ScheduleCallbackTimer(20, 20, pas::bind_method<&TfShip2::SlideGateTimer>(this), 2);
      }
  
@@ -2921,7 +2984,7 @@
          if (UserData == 1) {
              GateSlideOffset += 2;
              if (GR_Main::GiScalePixels(20) <= GateSlideOffset) {
-@@ -6973,7 +6976,7 @@
+@@ -6973,7 +6978,7 @@
          UseSlideTimer = ScheduleCallbackTimer(20, 20, pas::bind_method<&TfShip2::SlideUseTimer>(this), 2);
      }
  
@@ -2930,7 +2993,7 @@
          if (UserData == 1) {
              UseSlideOffset += 2;
              if (GR_Main::GiScalePixels(20) <= UseSlideOffset) {
-@@ -7021,7 +7024,7 @@
+@@ -7021,7 +7026,7 @@
          UsePanelSlideTimer = ScheduleCallbackTimer(20, 20, pas::bind_method<&TfShip2::SlideUsePanelTimer>(this), 2);
      }
  
@@ -2939,7 +3002,7 @@
          GI_Panel::TPanelGI* Panel = pas::checked_cast<GI_Panel::TPanelGI*>(GetByName(u"UsePanel"sv));
          if (UserData == 1) {
              UsePanelSlideOffset += 6;
-@@ -7064,7 +7067,7 @@
+@@ -7064,7 +7069,7 @@
          pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"SC_Slot1_But"sv))->UpCallback = nullptr;
      }
  
@@ -2948,7 +3011,7 @@
          GI_GAI::TgaiGI* Animation = pas::checked_cast<GI_GAI::TgaiGI*>(GetByName(u"SC_Slot1_Anim"sv));
          if (UserData == 1) {
              Animation->SetSequenceFrame(std::min<std::int32_t>(Animation->SequenceFrame + 1, Animation->SequenceFrameCount - 1));
-@@ -7106,7 +7109,7 @@
+@@ -7106,7 +7111,7 @@
          pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"SC_Slot2_But"sv))->UpCallback = nullptr;
      }
  
@@ -2957,7 +3020,7 @@
          GI_GAI::TgaiGI* Animation = pas::checked_cast<GI_GAI::TgaiGI*>(GetByName(u"SC_Slot2_Anim"sv));
          if (UserData == 1) {
              Animation->SetSequenceFrame(std::min<std::int32_t>(Animation->SequenceFrame + 1, Animation->SequenceFrameCount - 1));
-@@ -7148,7 +7151,7 @@
+@@ -7148,7 +7153,7 @@
          pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"SC_Slot3_But"sv))->UpCallback = nullptr;
      }
  
@@ -2966,7 +3029,7 @@
          GI_GAI::TgaiGI* Animation = pas::checked_cast<GI_GAI::TgaiGI*>(GetByName(u"SC_Slot3_Anim"sv));
          if (UserData == 1) {
              Animation->SetSequenceFrame(std::min<std::int32_t>(Animation->SequenceFrame + 1, Animation->SequenceFrameCount - 1));
-@@ -7193,7 +7196,7 @@
+@@ -7193,7 +7198,7 @@
          pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"SC_Down"sv))->SetActive(true);
      }
  
@@ -2975,7 +3038,7 @@
          GI_Panel::TPanelGI* Panel = pas::checked_cast<GI_Panel::TPanelGI*>(GetByName(u"SC_Storage_Panel"sv));
          if (UserData == 1) {
              StorageSlideOffset += StorageImageCount;
-@@ -7502,7 +7505,7 @@
+@@ -7502,7 +7507,7 @@
          aShip::PCustomShipInfo Info{};
          EC_BlockPar::TBlockParEC* Block{};
          // Nested helper captures the panel, accumulated height and Self.
@@ -2984,7 +3047,7 @@
              GI_Label::TLabelGI* LabelControl = pas::construct_call<GI_Label::TLabelGI>(GI_Label::TLabelGI_Create, Panel);
              LabelControl->SetFontName(GlobalsV::SmallFontName);
              LabelControl->SetPosition(ClassesImports::Point(0, Height));
-@@ -7706,7 +7709,7 @@
+@@ -7706,7 +7711,7 @@
                      {
                          std::int32_t strToInt = SysUtils::StrToInt(static_cast<pas::AnsiString>(Block->GetParam(u"Icon"sv)));
                          pas::WideString cpp_arg_4 = pas::concat_wide({Title, u"~", Description});
@@ -2993,7 +3056,7 @@
                      }
                  }
              }
-@@ -7856,7 +7859,7 @@
+@@ -7856,7 +7861,7 @@
          }
      }
  

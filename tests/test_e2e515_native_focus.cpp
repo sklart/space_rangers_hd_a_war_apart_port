@@ -6,6 +6,7 @@
 #include "units/GI_Edit.hpp"
 #include "units/GI_PanelScrollBar.hpp"
 #include "units/GI_CountBar.hpp"
+#include "types/GR_Rect.hpp"
 #include <cassert>
 #include <filesystem>
 #include <fstream>
@@ -18,12 +19,18 @@ unsigned context_clicked{};
 unsigned choice_edge{};
 unsigned slots_selected{};
 unsigned settings_slider_changes{};
+unsigned inventory_activations{};
 void Click(GI_MessageLoop::TObjectGI* sender) { ++clicked[sender->UserIndex]; }
 void ContextClick(GI_MessageLoop::TObjectGI*, std::uint32_t, WindowsSdk::TPoint) { ++context_clicked; }
 void ChoicePress(GI_MessageLoop::TObjectGI*, std::uint32_t, WindowsSdk::TPoint) { assert(choice_edge == 0); choice_edge = 1; }
 void ChoiceRelease(GI_MessageLoop::TObjectGI*, std::uint32_t, WindowsSdk::TPoint) { assert(choice_edge == 1); choice_edge = 2; }
 void ChoiceResult(std::int32_t) {}
 void SettingsSliderChanged(GI_MessageLoop::TObjectGI*) { ++settings_slider_changes; }
+void InventoryActivate(GI_MessageLoop::TObjectGI* sender, std::uint32_t keys, WindowsSdk::TPoint point) {
+  assert(keys == 0 && sender->ContainsPoint(point));
+  assert(point.X == sender->HitTestBounds.Left + 20 && point.Y == sender->HitTestBounds.Top + 10);
+  ++inventory_activations;
+}
 void SlotSelect(GI_MessageLoop::TObjectGI* sender, std::uint32_t, WindowsSdk::TPoint) {
   ++slots_selected;
   auto* owner = pas::class_cast_if<fSaveManager::TfSaveManager*>(sender->MessageLoop);
@@ -85,6 +92,28 @@ int main() {
     const auto* row = reinterpret_cast<const std::uint16_t*>(
         static_cast<const unsigned char*>(GR_Main::ScreenRenderBuffer->GetPixels()) + 8 * GR_Main::ScreenRenderBuffer->PitchBytes);
     assert(row[8] == 0xffe0); // Actual RGB565 focus frame, through effective FinishQueuedDraw.
+    loop->UpdateRects->Clear();
+    first->SetPosition({120, 20});
+    loop->RootUiObject->UpdateAbsolutePosition();
+    loop->RootUiObject->UpdateSubtreeHitBounds();
+    ui::Refresh(loop);
+    const auto queued = [&](int x, int y) {
+      for (auto* rect = loop->UpdateRects->FirstRect; rect; rect = rect->Next) {
+        const auto bounds = rect->Bounds;
+        if (x >= bounds.Left && x < bounds.Right && y >= bounds.Top && y < bounds.Bottom) return true;
+      }
+      return false;
+    };
+    assert(queued(8, 8) && queued(118, 18));
+    assert(scope.selected == reinterpret_cast<std::uintptr_t>(first));
+    loop->FinishQueuedDraw();
+    loop->UpdateRects->Clear();
+    ui::Refresh(loop);
+    assert(!loop->UpdateRects->FirstRect);
+    first->SetPosition({10, 10});
+    loop->RootUiObject->UpdateAbsolutePosition();
+    loop->RootUiObject->UpdateSubtreeHitBounds();
+    ui::Refresh(loop);
     input_platform::RawInput raw{}; raw.a = true;
     win32_compat::InjectHostInput(raw); assert(drain() == 1);
     assert(clicked[0] == 1 && !peek(&message,0,0x201,0x201,1));
@@ -352,6 +381,47 @@ int main() {
     assert(scope.selected == below && quest_list->ScrollOffset.Y > 0);
   }
   pas::free(selector);
+  auto* ship = pas::construct_call<fShip2::TfShip2>(GI_MessageLoop::TMessageLoopGI_Create);
+  ship->RootUiObject = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, nullptr);
+  ship->RootUiObject->MessageLoop = ship;
+  ship->ContentPanel = ship->RootUiObject;
+  ship->ViewportRect = {0, 0, 256, 160};
+  ship->RootUiObject->SetSize({256, 160});
+  auto* artefact = pas::construct_call<GI_Zone::TZoneGI>(GI_Zone::TZoneGI_Create, ship->RootUiObject);
+  artefact->SetName(pas::WideString(u"Art0z"));
+  artefact->SetPosition({15, 20});
+  artefact->SetSize({40, 20});
+  artefact->ZoneMouseDownCallback = pas::bind_static_method<&InventoryActivate>(ship);
+  auto* hold_slot = pas::construct_call<GI_Zone::TZoneGI>(GI_Zone::TZoneGI_Create, ship->RootUiObject);
+  hold_slot->SetName(pas::WideString(u"S_0z"));
+  hold_slot->SetPosition({85, 20});
+  hold_slot->SetSize({40, 20});
+  hold_slot->ZoneMouseDownCallback = pas::bind_static_method<&InventoryActivate>(ship);
+  ship->RootUiObject->UpdateAbsolutePosition();
+  ship->RootUiObject->UpdateSubtreeHitBounds();
+  {
+    ui::Scope scope(ship);
+    ui::Refresh(ship);
+    const auto artefact_id = reinterpret_cast<std::uintptr_t>(artefact);
+    const auto hold_id = reinterpret_cast<std::uintptr_t>(hold_slot);
+    assert(scope.selected == artefact_id && !controller_focus::Find(scope.graph, hold_id));
+    const auto press = [&](controller_actions::Action action) {
+      assert(ui::Process(ship, controller_messages::kMessage, static_cast<unsigned>(action),
+                         static_cast<int>(controller_messages::Edge::Pressed)));
+    };
+    press(controller_actions::Action::Confirm);
+    assert(inventory_activations == 1);
+    ship->SelectedHoldKind = fShip2::phkArtefact;
+    press(controller_actions::Action::NavigateRight);
+    assert(scope.selected == hold_id);
+    press(controller_actions::Action::Confirm);
+    assert(inventory_activations == 2);
+    hold_slot->SetActive(false);
+    ui::Refresh(ship);
+    assert(scope.selected == artefact_id && !controller_focus::Find(scope.graph, hold_id));
+  }
+  ship->SelectedHoldKind = fShip2::phkEmpty;
+  pas::free(ship);
   auto* goods = pas::construct_call<fGoodsShop2::TfGoodsShop2>(GI_MessageLoop::TMessageLoopGI_Create);
   goods->RootUiObject = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, nullptr);
   goods->RootUiObject->MessageLoop = goods;

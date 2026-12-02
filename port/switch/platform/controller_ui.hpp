@@ -11,9 +11,15 @@
 #include "units/GR_Main.hpp"
 #include "units/GR_GraphBuf.hpp"
 #include "types/fTalk.hpp"
+#include "types/fGalaxy2.hpp"
+#include "types/fStarMap.hpp"
+#include "units/aGalaxy.hpp"
+#include "units/aPlayer.hpp"
+#include "types/aMyFunction.hpp"
 #include "types/fRuinsTalk.hpp"
 #include "types/fPlanetQuest.hpp"
 #include "types/fLoadQuest.hpp"
+#include "types/fLoadAB.hpp"
 #include "types/GI_PanelScrollBar.hpp"
 #include "types/GI_ScrollBar.hpp"
 #include "types/fSaveManager.hpp"
@@ -21,6 +27,18 @@
 #include "types/GI_CountBar.hpp"
 #include "types/fGoodsShop2.hpp"
 #include "types/fCount2.hpp"
+#include "types/aShip.hpp"
+#include "types/GI_Image.hpp"
+#if defined(E2E5_HOST_SDL_WINDOW)
+#include "types/aItem.hpp"
+#include "types/GI_Window.hpp"
+#include "types/fHangar.hpp"
+#include "types/ab_MainForm.hpp"
+#include "units/ab_Global.hpp"
+#endif
+#include "units/EC_Str.hpp"
+#include "units/fShip2.hpp"
+#include "units/GI_Zone.hpp"
 #if defined(E2E5_HOST_SDL_WINDOW)
 #include "save_checkpoint.hpp"
 #include "types/BreakMessageGIException.hpp"
@@ -29,8 +47,10 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <cstdlib>
 #include <sstream>
+#include <tuple>
 #include <vector>
 
 namespace srhd_awa::platform::controller_ui {
@@ -90,8 +110,15 @@ inline fLoadQuest::TfLoadQuest* QuestSelectorRow(GI_MessageLoop::TObjectGI* obje
 inline bool QuestEntryUnlocked(fLoadQuest::TfLoadQuest* selector, GI_MessageLoop::TObjectGI* row) {
   return selector->Entries[static_cast<std::int32_t>(row->UserValue)].RequiredAccess <= selector->AccessLevel;
 }
+inline fLoadAB::TfLoadAB* ArcadeSelectorRow(GI_MessageLoop::TObjectGI* object) {
+  if (!object || !object->Parent || object->Parent->ControlName != u"PanelSlot" ||
+      !pas::assigned(object->LeftButtonDownCallback) || object->UserValue < 0) return nullptr;
+  auto* selector = pas::class_cast_if<fLoadAB::TfLoadAB*>(object->MessageLoop);
+  return selector && object->UserValue < selector->Entries.length() ? selector : nullptr;
+}
 inline bool VisibleWithinList(GI_MessageLoop::TObjectGI* object, WindowsSdk::TPoint center) {
-  if (PlanetQuestChoice(object) || QuestSelectorRow(object)) return object->Parent->ContainsPoint(center);
+  if (PlanetQuestChoice(object) || QuestSelectorRow(object) || ArcadeSelectorRow(object))
+    return object->Parent->ContainsPoint(center);
   if (const auto* row = SaveSlotRow(object)) return row->Parent->ContainsPoint(center);
   return true;
 }
@@ -113,6 +140,35 @@ inline GI_CountBar::TCountBarGI* SettingsSlider(GI_MessageLoop::TObjectGI* objec
       !pas::class_cast_if<fCfgSettings::TfCfgSettings*>(object->MessageLoop)) return nullptr;
   return slider;
 }
+inline const GI_MessageLoop::TObjectMouseEventGI* ShipInventoryAction(GI_MessageLoop::TObjectGI* object) {
+  auto* ship = pas::class_cast_if<fShip2::TfShip2*>(object->MessageLoop);
+  if (!ship) return nullptr;
+  const bool carrying = ship->SelectedHoldKind != fShip2::phkEmpty;
+  const auto name = pas::view(object->ControlName);
+  if (auto* zone = pas::class_cast_if<GI_Zone::TZoneGI*>(object)) {
+    if (name == u"S_Hull_0z" && carrying && pas::assigned(zone->ZoneMouseUpCallback))
+      return &zone->ZoneMouseUpCallback;
+    if (!pas::assigned(zone->ZoneMouseDownCallback)) return nullptr;
+    if (name.starts_with(u"Art") && name.ends_with(u"z")) return &zone->ZoneMouseDownCallback;
+    if (name.size() == 4 && name.starts_with(u"S_") && name[2] >= u'0' && name[2] <= u'5' && name[3] == u'z') {
+      const auto index = ship->HoldFirstIndex + (name[2] - u'0');
+      auto* entries = fShip2::PlayerHoldEntries;
+      if (carrying || (entries && index >= 0 && index < pas::list_count(entries) &&
+          pas::list_at<fShip2::TPlayerHoldUnit>(entries, index)->Kind != fShip2::phkEmpty))
+        return &zone->ZoneMouseDownCallback;
+    } else if (name.starts_with(u"S_") && name.ends_with(u"z") && fShip2::PlayerHoldShip) {
+      if (carrying || fShip2::PlayerHoldShip->FindEquippedItemInSlot(
+                          fShip2::TfShip2::SlotToTip(name), EC_Str::ExtractDigitsToIntW(name)))
+        return &zone->ZoneMouseDownCallback;
+    }
+  } else if (auto* image = pas::class_cast_if<GI_Image::TImageGI*>(object)) {
+    if (name.starts_with(u"RHItem") && pas::assigned(image->LeftButtonDownCallback) &&
+        (carrying || !pas::view(image->ImagePath).empty())) return &image->LeftButtonDownCallback;
+    if (name.starts_with(u"Storage_") && pas::assigned(image->LeftButtonUpCallback) &&
+        (carrying || !pas::view(image->ImagePath).empty())) return &image->LeftButtonUpCallback;
+  }
+  return nullptr;
+}
 inline bool Callable(GI_MessageLoop::TObjectGI* object) {
   if (auto* selector = QuestSelectorRow(object)) return QuestEntryUnlocked(selector, object);
   if (PlanetQuestChoice(object) || SettingsSlider(object)) return true;
@@ -123,6 +179,9 @@ inline bool Callable(GI_MessageLoop::TObjectGI* object) {
   // its drag. Keep it in the cursor adapter instead of starting a stuck drag.
   if (object->ControlName == u"PanelBar" && pas::class_cast_if<fCount2::TfCount2*>(object->MessageLoop)) return false;
   if (GoodsRow(object)) return true;
+  if (ShipInventoryAction(object)) return true;
+  if (pas::view(object->ControlName).starts_with(u"RHItem") &&
+      pas::class_cast_if<fShip2::TfShip2*>(object->MessageLoop)) return false;
   if (auto* button = pas::class_cast_if<GI_GraphButton::TGraphButtonGI*>(object)) {
     if (button->Disabled && (button->Kind == GI_GraphButton::gbkDisable || button->Kind == GI_GraphButton::gbkFixDisable)) return false;
     // Dual-edge hold controls retain the cursor fallback until their complete
@@ -171,8 +230,21 @@ public:
   std::uint64_t selected{}, profile_revision{};
   const std::uint64_t serial{++scope_serial};
   std::string trace_snapshot;
+  std::optional<WindowsSdk::TPoint> ship_inspection;
+  std::optional<WindowsSdk::TRect> painted_focus;
   bool focus{}, available{}, quest_answer_initialized{};
 };
+
+inline WindowsSdk::TPoint ShipItemInfoPoint(fShip2::TfShip2* ship) {
+  if (active && active->owner == ship && active->ship_inspection) return *active->ship_inspection;
+  return ship->GetCursorPoint();
+}
+
+inline void CloseShipInspection(Scope& state) {
+  if (!state.ship_inspection) return;
+  state.ship_inspection.reset();
+  static_cast<fShip2::TfShip2*>(state.owner)->HideItemInfo(nullptr, 0);
+}
 
 // Opt-in host instrumentation publishes immutable snapshots on the UI thread.
 // The pad driver can match visible quest labels without dereferencing game controls.
@@ -182,8 +254,62 @@ inline void TraceGraph(Scope& state) {
   if (!enabled) return;
   static const bool trace_quest_text = std::getenv("E2E515_QUEST_TRACE") != nullptr;
   std::ostringstream snapshot;
+  const auto utf16 = [&](std::u16string_view text) {
+    constexpr char hex[] = "0123456789abcdef";
+    for (const auto unit : text.substr(0, 4096))
+      snapshot << hex[(unit >> 12) & 15] << hex[(unit >> 8) & 15] << hex[(unit >> 4) & 15] << hex[unit & 15];
+    snapshot << '\n';
+  };
   snapshot << "controller graph scope=" << state.serial << " selected=" << state.selected
            << " count=" << state.entries.size() << '\n';
+  if (trace_quest_text) if (auto* quest = pas::class_cast_if<fPlanetQuest::TfPlanetQuest*>(state.owner)) {
+    snapshot << "quest page utf16=";
+    utf16(pas::view(quest->CurrentText));
+  }
+#if defined(E2E5_HOST_SDL_WINDOW)
+  if (std::getenv("E2E515_ARCADE_TRACE")) {
+    if (auto* arcade = pas::class_cast_if<ab_MainForm::TfAB*>(state.owner)) {
+      snapshot << "arcade state view=" << static_cast<unsigned>(ab_Global::ArcadeViewMode)
+               << " autopilot=" << static_cast<unsigned>(ab_Global::ArcadeAutopilotEnabled)
+               << " paused=" << static_cast<unsigned>(arcade->SimulationPaused)
+               << " ticks=" << ab_Global::ArcadeTickCount / 8 * 8 << '\n';
+    }
+    if (auto* selector = pas::class_cast_if<fLoadAB::TfLoadAB*>(state.owner)) {
+      snapshot << "arcade selector category=" << selector->Category << " selected=" << selector->SelectedIndex
+               << " entries=" << selector->Entries.length() << '\n';
+    }
+  }
+  if (std::getenv("E2E515_SYSTEM_CAMERA_TRACE")) if (auto* map = pas::class_cast_if<fStarMap::TfStarMap*>(state.owner)) {
+    auto* player = aPlayer::GetPlayer();
+    if (player && map->Mode == fStarMap::smmOrders) {
+      const auto center = map->GetMapCenter();
+      snapshot << "system camera x=" << center.X << " y=" << center.Y
+               << " ship_x=" << static_cast<int>(player->Position.X)
+               << " ship_y=" << static_cast<int>(player->Position.Y)
+               << " order=" << static_cast<unsigned>(player->Order)
+               << " focus=" << input_platform::UiFocusMode() << '\n';
+    }
+  }
+  static const bool trace_inventory = std::getenv("E2E515_INVENTORY_TRACE") != nullptr;
+  if (trace_inventory) if (auto* ship = pas::class_cast_if<fShip2::TfShip2*>(state.owner)) {
+    const auto kind = ship->SelectedHoldKind;
+    const auto* item = (kind == fShip2::phkEquipment || kind == fShip2::phkArtefact) ? ship->SelectedHoldItem : nullptr;
+    snapshot << "ship inventory held_kind=" << static_cast<unsigned>(kind)
+             << " held_item=" << (item ? static_cast<std::uint32_t>(item->Id) : 0) << '\n';
+    snapshot << "ship cargo first=" << ship->HoldFirstIndex << '\n';
+    if (std::getenv("E2E515_STORAGE_FIXTURE") && fShip2::PlayerHoldShip) {
+      const auto quantity = kind == fShip2::phkGoods && ship->SelectedGoodsIndex == aConst::t_Medicine ?
+          ship->SelectedGoodsQuantity : 0;
+      snapshot << "ship storage first=" << ship->StorageFirstSlot << " held_medicine=" << quantity
+               << " cargo_medicine=" << fShip2::PlayerHoldShip->CargoGoods[aConst::t_Medicine].Count << '\n';
+    }
+    const bool item_info = ship->ItemInfoWindow && ship->ItemInfoWindow->Active && ship->DisplayedItemKey &&
+        ship->ItemNameLabel && !pas::view(ship->ItemNameLabel->GetText()).empty();
+    snapshot << "ship item info visible=" << item_info
+             << " requested=" << state.ship_inspection.has_value()
+             << " key=" << (item_info ? static_cast<std::uint32_t>(ship->DisplayedItemKey) : 0) << '\n';
+  }
+#endif
   for (const auto& entry : state.entries) {
     std::string name;
     for (auto c : static_cast<std::u16string_view>(entry.control->ControlName)) {
@@ -191,17 +317,15 @@ inline void TraceGraph(Scope& state) {
       name += c >= '!' && c <= '~' ? static_cast<char>(c) : '_';
     }
     if (name.empty() && DialogChoice(entry.control)) name = "DialogChoice" + std::to_string(entry.node.y);
+    if (name.empty() && ArcadeSelectorRow(entry.control)) name = "Arena" + std::to_string(entry.control->UserValue);
     snapshot << "controller node scope=" << state.serial << " id=" << entry.node.id
              << " box=" << entry.node.x << ',' << entry.node.y << ',' << entry.node.width << ',' << entry.node.height
              << " name=" << name << '\n';
     if (trace_quest_text && PlanetQuestChoice(entry.control)) {
       if (auto* label = FirstLabel(entry.control)) {
         const auto text = label->GetText();
-        constexpr char hex[] = "0123456789abcdef";
         snapshot << "quest answer id=" << entry.node.id << " utf16=";
-        for (const auto unit : pas::view(text).substr(0, 4096))
-          snapshot << hex[(unit >> 12) & 15] << hex[(unit >> 8) & 15] << hex[(unit >> 4) & 15] << hex[unit & 15];
-        snapshot << '\n';
+        utf16(pas::view(text));
       }
     }
   }
@@ -233,6 +357,10 @@ inline void TraceGraph(Scope& state) {
 #endif
 }
 
+inline WindowsSdk::TRect FocusDamage(const controller_focus::Node& node) {
+  return {node.x - 3, node.y - 3, node.x + node.width + 3, node.y + node.height + 3};
+}
+
 inline void Refresh(GI_MessageLoop::TMessageLoopGI* loop) {
   if (!active || active->owner != loop) return;
   auto& state = *active;
@@ -248,9 +376,9 @@ inline void Refresh(GI_MessageLoop::TMessageLoopGI* loop) {
   if (AllowedContext(input_platform::GetInputContext())) Collect(loop->ContentPanel ? loop->ContentPanel : loop->RootUiObject, loop, state.entries);
   for (const auto& entry : state.entries) state.graph.push_back(entry.node);
   const auto previous_selection = state.selected;
-  const bool selection_missing = !controller_focus::Find(state.graph, state.selected);
-  if (selection_missing || (quest && !state.quest_answer_initialized)) {
-    if (selection_missing) state.selected = controller_focus::First(state.graph);
+  const auto* selection = controller_focus::Find(state.graph, previous_selection);
+  if (!selection || (quest && !state.quest_answer_initialized)) {
+    if (!selection) state.selected = controller_focus::First(state.graph);
     if (quest) {
       const Entry* first_answer = nullptr;
       for (const auto& entry : state.entries)
@@ -266,10 +394,20 @@ inline void Refresh(GI_MessageLoop::TMessageLoopGI* loop) {
     if (pas::class_cast_if<fCount2::TfCount2*>(loop))
       for (const auto& entry : state.entries) if (entry.control->ControlName == u"Ok") { state.selected = entry.node.id; break; }
   }
-  if (quest && state.selected != previous_selection && input_platform::UiFocusMode()) {
-    InvalidateFocus(loop, previous_selection);
-    InvalidateFocus(loop, state.selected);
+  const bool selection_changed = state.selected != previous_selection;
+  if (selection_changed) selection = controller_focus::Find(state.graph, state.selected);
+  const bool visible = selection && input_platform::UiFocusMode();
+  const auto damage = visible ? FocusDamage(*selection) : WindowsSdk::TRect{};
+  bool repaint = selection_changed;
+  if (const auto& previous = state.painted_focus; previous &&
+      (!visible || previous->Left != damage.Left || previous->Top != damage.Top ||
+       previous->Right != damage.Right || previous->Bottom != damage.Bottom)) {
+    // The control may have moved or been destroyed since the last draw.
+    loop->QueueUpdateRect(*previous);
+    state.painted_focus.reset();
+    repaint = true;
   }
+  if (visible && repaint) loop->QueueUpdateRect(damage);
   state.available = !state.entries.empty() || (quest && AllowedContext(input_platform::GetInputContext()));
   input_platform::SetUiFocusPolicy(state.available, state.focus);
   TraceGraph(state);
@@ -277,9 +415,17 @@ inline void Refresh(GI_MessageLoop::TMessageLoopGI* loop) {
 inline void InvalidateFocus(GI_MessageLoop::TMessageLoopGI* loop, std::uint64_t id) {
   if (!active) return;
   if (const auto* node = controller_focus::Find(active->graph, id))
-    loop->QueueUpdateRect({node->x - 3, node->y - 3, node->x + node->width + 3, node->y + node->height + 3});
+    loop->QueueUpdateRect(FocusDamage(*node));
 }
 inline void Activate(GI_MessageLoop::TObjectGI* object) {
+  if (const auto* action = ShipInventoryAction(object)) {
+    const auto& box = object->HitTestBounds;
+    const WindowsSdk::TPoint point{box.Left + (box.Right - box.Left) / 2, box.Top + (box.Bottom - box.Top) / 2};
+    // The original transaction can rebuild the inventory or open a modal window.
+    const auto callback = *action;
+    callback(object, 0, point);
+    return;
+  }
   if (auto* shop = GoodsRow(object)) {
     if (!shop->CursorControl) return;
     const auto& box = object->HitTestBounds;
@@ -336,6 +482,17 @@ inline void Activate(GI_MessageLoop::TObjectGI* object) {
     return;
   }
   if (auto* button = pas::class_cast_if<GI_GraphButton::TGraphButtonGI*>(object)) {
+#if defined(E2E5_HOST_SDL_WINDOW)
+    const char* service = nullptr;
+    if (pas::class_cast_if<fHangar::TfHangar*>(object->MessageLoop)) {
+      if (std::getenv("E2E515_STORAGE_FIXTURE") && object->ControlName == u"PM_Ship")
+        save_checkpoint::ObserveCurrentWorld("warehouse-fixture");
+      if (std::getenv("E2E515_HANGAR_SERVICE_FIXTURE")) {
+        if (object->ControlName == u"ButRepair") service = "hangar-repair";
+        if (object->ControlName == u"ButRefuel") service = "hangar-refuel";
+      }
+    }
+#endif
     if (button->Kind == GI_GraphButton::gbkFix || button->Kind == GI_GraphButton::gbkFixDisable) {
       button->Down = !button->Down;
       button->UpdateStateVisuals();
@@ -344,6 +501,9 @@ inline void Activate(GI_MessageLoop::TObjectGI* object) {
     } else if (pas::assigned(button->UpCallback)) button->UpCallback(button);
     else if (pas::assigned(button->DownCallback)) button->DownCallback(button);
     button->ExecuteOnPressCode();
+#if defined(E2E5_HOST_SDL_WINDOW)
+    if (service) save_checkpoint::ObserveCurrentWorld(service);
+#endif
     return;
   }
   if (pas::assigned(object->LeftButtonDownCallback)) {
@@ -459,20 +619,28 @@ inline bool NavigateSaveList(Action action, Scope& state) {
   return true;
 }
 
+template<class Selector, std::size_t TabCount>
+inline bool SwitchSelectorTab(Selector* selector, Action action, Scope& state,
+                              const std::u16string_view (&tabs)[TabCount]) {
+  if (!selector->ContentPanel || selector->Category < 0 ||
+      static_cast<std::size_t>(selector->Category) >= TabCount) return false;
+  const auto index = (static_cast<std::size_t>(selector->Category) +
+                      (action == Action::PrevTab ? TabCount - 1 : 1)) % TabCount;
+  auto* button = selector->ContentPanel->FindByNameRecursive(tabs[index]);
+  if (!button || !button->Active || button->HitTestDisabled || !Callable(button)) return false;
+  const auto id = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(button));
+  InvalidateFocus(selector, state.selected);
+  selector->SelectCategory(button);
+  state.selected = id;
+  Refresh(selector);
+  InvalidateFocus(selector, state.selected);
+  return true;
+}
+
 inline bool NavigateQuestSelector(fLoadQuest::TfLoadQuest* selector, Action action, Scope& state) {
   if (action == Action::PrevTab || action == Action::NextTab) {
-    if (!selector->ContentPanel || selector->Category < 0 || selector->Category > 2) return false;
     constexpr std::u16string_view tabs[]{u"ButGroup0", u"ButGroup1", u"ButGroup2"};
-    const auto index = (selector->Category + (action == Action::PrevTab ? 2 : 1)) % 3;
-    auto* button = selector->ContentPanel->FindByNameRecursive(tabs[index]);
-    if (!button || !button->Active || button->HitTestDisabled || !Callable(button)) return false;
-    const auto id = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(button));
-    InvalidateFocus(selector, state.selected);
-    selector->SelectCategory(button);
-    state.selected = id;
-    Refresh(selector);
-    InvalidateFocus(selector, state.selected);
-    return true;
+    return SwitchSelectorTab(selector, action, state, tabs);
   }
   if (action != Action::NavigateUp && action != Action::NavigateDown) return false;
   auto* selected = SelectedControl(state);
@@ -482,6 +650,23 @@ inline bool NavigateQuestSelector(fLoadQuest::TfLoadQuest* selector, Action acti
   auto* next = NextListRow(list, selected, action == Action::NavigateDown, [selector](auto* row) {
     return QuestSelectorRow(row) == selector && QuestEntryUnlocked(selector, row);
   });
+  if (!next) return false;
+  FocusListRow(state, list, next);
+  return true;
+}
+
+inline bool NavigateArcadeSelector(fLoadAB::TfLoadAB* selector, Action action, Scope& state) {
+  if (action == Action::PrevTab || action == Action::NextTab) {
+    constexpr std::u16string_view tabs[]{u"ButGroup0", u"ButGroup1"};
+    return SwitchSelectorTab(selector, action, state, tabs);
+  }
+  if (action != Action::NavigateUp && action != Action::NavigateDown) return false;
+  auto* selected = SelectedControl(state);
+  if (!ArcadeSelectorRow(selected)) return false;
+  auto* list = pas::class_cast_if<GI_PanelScrollBar::TPanelScrollBarGI*>(selected->Parent);
+  if (!list) return false;
+  auto* next = NextListRow(list, selected, action == Action::NavigateDown,
+                         [selector](auto* row) { return ArcadeSelectorRow(row) == selector; });
   if (!next) return false;
   FocusListRow(state, list, next);
   return true;
@@ -512,6 +697,91 @@ inline bool NavigatePlanetQuest(fPlanetQuest::TfPlanetQuest* quest, Action actio
   return true;
 }
 
+inline bool ScrollShipInventory(Scope& state, Action action) {
+  if (action != Action::PrevTab && action != Action::NextTab) return false;
+  auto* ship = pas::class_cast_if<fShip2::TfShip2*>(state.owner);
+  if (!ship) return false;
+  const bool next = action == Action::NextTab;
+  auto* selected = SelectedControl(state);
+  const bool storage = selected && pas::view(selected->ControlName).starts_with(u"Storage_");
+  const bool expanded = ship->RemoteHoldMode;
+  const auto name = storage ? (next ? u"Storage_Down"sv : u"Storage_Up"sv) :
+      expanded ? (next ? u"DownRH"sv : u"UpRH"sv) : (next ? u"S_Right"sv : u"S_Left"sv);
+  if (!ship->ContentPanel) return true;
+  const auto* arrow = pas::class_cast_if<GI_GraphButton::TGraphButtonGI*>(ship->ContentPanel->FindByNameRecursive(name));
+  if (!arrow || !arrow->Active || arrow->HitTestDisabled || arrow->Disabled) return true;
+  // Use one bounded step. The pointer button's press handlers also start a repeat timer.
+  if (storage) {
+    const auto offset = ship->StorageFirstSlot;
+    if (next) ship->ScrollStorageDown(nullptr);
+    else ship->ScrollStorageUp(nullptr);
+    if (ship->StorageFirstSlot != offset) {
+      Refresh(ship);
+      const auto is_storage = [](const Entry& entry) {
+        return pas::view(entry.control->ControlName).starts_with(u"Storage_");
+      };
+      if (std::none_of(state.entries.begin(), state.entries.end(), [&](const Entry& entry) {
+            return entry.node.id == state.selected && is_storage(entry);
+          })) {
+        const auto candidate = std::find_if(state.entries.begin(), state.entries.end(), is_storage);
+        if (candidate != state.entries.end()) {
+          InvalidateFocus(ship, state.selected);
+          state.selected = candidate->node.id;
+          InvalidateFocus(ship, state.selected);
+        }
+      }
+    }
+  } else if (expanded) {
+    ship->ScrollRemoteHoldTimer(nullptr, next);
+  } else {
+    ship->ScrollHoldTimer(nullptr, next);
+  }
+  return true;
+}
+
+inline bool NavigateGalaxy(GI_MessageLoop::TMessageLoopGI* loop, Action action) {
+  if (action != Action::PrevTab && action != Action::NextTab && action != Action::OpenContextAction) return false;
+  auto* map = pas::class_cast_if<fGalaxy2::TfGalaxy2*>(loop);
+  if (!map || !map->MapPanel || !map->MapPanel->Active || map->ViewMode == 1 || map->CreateMarkerMode ||
+      !pas::assigned(map->MapPanel->LeftButtonDownCallback) || !aGalaxy::Galaxy || !aPlayer::GetPlayer()) return false;
+  auto* current = aPlayer::GetPlayer()->CurrentStar;
+  if (!current) return false;
+  const auto point = [map](const aGalaxy::TStar* star) {
+    return map->MapPanel->ToAbsolutePoint(map->GalaxyPointToMapPoint(star->Position));
+  };
+  const auto selectable = [map](WindowsSdk::TPoint location) {
+    return map->MapPanel->ContainsPoint(location) && !map->MapPanel->IsOccludedAtPoint(location);
+  };
+  if (action == Action::OpenContextAction) {
+    const auto location = point(current);
+    if (selectable(location)) map->MapPanel->LeftButtonDownCallback(map->MapPanel, 0, location);
+    return true;
+  }
+  const auto key = [](const aGalaxy::TStar* star) {
+    return std::tuple{star->Position.X, star->Position.Y, star->Id};
+  };
+  const auto origin = key(map->SelectedJumpStar ? map->SelectedJumpStar : current);
+  const bool next = action == Action::NextTab;
+  const auto before = [next](const auto& a, const auto& b) { return next ? a < b : b < a; };
+  const aGalaxy::TStar* nearest = nullptr;
+  const aGalaxy::TStar* wrap = nullptr;
+  auto* stars = aGalaxy::Galaxy->Stars;
+  if (!stars) return true;
+  for (int index = 0; index < pas::list_count(stars); ++index) {
+    auto* star = pas::list_at<aGalaxy::TStar>(stars, index);
+    if (!star->IsConstellationVisible()) continue;
+    const auto position = key(star);
+    const bool wraps = !wrap || before(position, key(wrap));
+    const bool advances = before(origin, position) && (!nearest || before(position, key(nearest)));
+    if ((!wraps && !advances) || !selectable(point(star))) continue;
+    if (wraps) wrap = star;
+    if (advances) nearest = star;
+  }
+  const auto* target = nearest ? nearest : wrap;
+  if (target) map->MapPanel->LeftButtonDownCallback(map->MapPanel, 0, point(target));
+  return true;
+}
+
 inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
                     std::uint32_t wparam, std::int32_t lparam) {
   if (message != controller_messages::kMessage) return false;
@@ -519,6 +789,7 @@ inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
   const auto action = static_cast<Action>(wparam);
   const auto edge = static_cast<Edge>(lparam);
   if (action == Action::ToggleNavigationMode) {
+    CloseShipInspection(*active);
     InvalidateFocus(loop, active->selected);
     active->focus = edge == Edge::FocusMode;
     win32_compat::CancelActivePointerForMode(loop);
@@ -526,6 +797,18 @@ inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
     return true;
   }
   if (edge != Edge::Pressed && edge != Edge::Repeat) return true;
+  if (action == Action::CenterCamera) {
+    auto* map = pas::class_cast_if<fStarMap::TfStarMap*>(loop);
+    if (edge == Edge::Pressed && map && map->Mode == fStarMap::smmOrders && map->CenterShipButton &&
+        map->CenterShipButton->Active && !map->CenterShipButton->Disabled && aPlayer::GetPlayer())
+      map->CenterShipClicked(map->CenterShipButton);
+    return true;
+  }
+  if (active->ship_inspection) {
+    if (action == Action::Inspect && edge != Edge::Pressed) return true;
+    CloseShipInspection(*active);
+    if (action == Action::Inspect) return true;
+  }
   if (action == Action::OpenControllerSettings) { if (edge == Edge::Pressed) OpenPreferences(loop); return true; }
   if (preferences.active) if (auto* dialog = pas::class_cast_if<GI_MessageBox::TMessageBoxGI*>(loop)) {
     if (action == Action::Confirm) dialog->AcceptClick(nullptr);
@@ -555,10 +838,14 @@ inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
     }
   }
   Refresh(loop);
+  if (ScrollShipInventory(*active, action)) return true;
+  if (NavigateGalaxy(loop, action)) return true;
   if (auto* quest = pas::class_cast_if<fPlanetQuest::TfPlanetQuest*>(loop))
     if (NavigatePlanetQuest(quest, action, *active)) return true;
   if (auto* selector = pas::class_cast_if<fLoadQuest::TfLoadQuest*>(loop))
     if (NavigateQuestSelector(selector, action, *active)) return true;
+  if (auto* selector = pas::class_cast_if<fLoadAB::TfLoadAB*>(loop))
+    if (NavigateArcadeSelector(selector, action, *active)) return true;
   if (active->entries.empty()) return true;
   if (NavigateSaveList(action, *active)) return true;
   if (action == Action::NavigateLeft || action == Action::NavigateRight) {
@@ -599,7 +886,15 @@ inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
       }
       Activate(entry.control);
     }
-    else if (action == Action::Inspect && pas::assigned(entry.control->HelpCallback)) entry.control->HelpCallback(entry.control, false);
+    else if (action == Action::Inspect) {
+      auto* ship = pas::class_cast_if<fShip2::TfShip2*>(loop);
+      if (ship && ship->SelectedHoldKind == fShip2::phkEmpty && ShipInventoryAction(entry.control) &&
+          edge == Edge::Pressed) {
+        active->ship_inspection = WindowsSdk::TPoint{entry.node.x + entry.node.width / 2,
+                                                   entry.node.y + entry.node.height / 2};
+        ship->ShowItemInfo();
+      } else if (pas::assigned(entry.control->HelpCallback)) entry.control->HelpCallback(entry.control, false);
+    }
     else if (action == Action::OpenContextAction && pas::assigned(entry.control->RightButtonDownCallback))
       entry.control->RightButtonDownCallback(entry.control, 0, {entry.node.x + entry.node.width / 2, entry.node.y + entry.node.height / 2});
     break;
@@ -622,5 +917,6 @@ inline void Draw(GI_MessageLoop::TMessageLoopGI* loop) {
     if (y == top || y == bottom) for (int x = left; x <= right; ++x) row[x] = 0xffe0;
     else { row[left] = 0xffe0; row[right] = 0xffe0; }
   }
+  active->painted_focus = FocusDamage(*node);
 }
 } // namespace srhd_awa::platform::controller_ui

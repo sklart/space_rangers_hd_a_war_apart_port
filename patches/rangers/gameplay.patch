@@ -395,10 +395,11 @@
                  Stage = 16;
                  ++ab_Global::ArcadeTickCount;
 +                srhd_awa::platform::performance_diagnostics::Record("logical_tick");
-                 if (ab_Ship::PlayerArcadeShip != nullptr && static_cast<std::uint8_t>(ab_Global::ArcadeAutopilotEnabled ^ 1)) {
+-                if (ab_Ship::PlayerArcadeShip != nullptr && static_cast<std::uint8_t>(ab_Global::ArcadeAutopilotEnabled ^ 1)) {
 -                    if (ForwardKeyDown) {
-+                    const auto e2e_stick = srhd_awa::platform::input_platform::GetFlightStick();
-+                    const bool e2e_steering = e2e_stick.x || e2e_stick.y;
++                const auto e2e_stick = srhd_awa::platform::input_platform::GetFlightStick();
++                const bool e2e_steering = e2e_stick.x || e2e_stick.y;
++                if (ab_Ship::PlayerArcadeShip != nullptr && (e2e_steering || !ab_Global::ArcadeAutopilotEnabled)) {
 +                    if (e2e_steering) {
 +                        ab_Global::ArcadeLastInputTick = ab_Global::ArcadeTickCount;
 +                        if (ab_Global::ArcadeAutopilotEnabled) {

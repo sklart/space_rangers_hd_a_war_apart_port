@@ -71,6 +71,13 @@ int main() {
   e = arcade.Update(Up | ZR | ZL | Minus, Context::ArcadeGameplay, 0, 1, true, true);
   assert(e.Has(Action::QuickSave) && !e.Has(Action::PrimaryFire) && !e.Has(Action::SecondaryFire));
 
+  Router system;
+  e = system.Update(Minus, Context::StarSystem, 0, 0);
+  assert(e.Has(Action::CenterCamera) && !e.Has(Action::QuickSave));
+  system.Update(0, Context::StarSystem, 0, 1);
+  e = system.Update(ZR | ZL | Minus, Context::StarSystem, 0, 2, true, true);
+  assert(e.Has(Action::QuickSave) && !e.Has(Action::CenterCamera));
+
   // Test the adapter actually used by the message pump, not only the router.
   using namespace input_platform;
   SetInputContext(Context::MainMenu);

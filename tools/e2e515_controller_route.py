@@ -23,8 +23,8 @@ OUTPUT = ROOT / 'build/e2e515/controller-route'
 
 def quest_answer(value):
     value = value.strip()
-    if not value:
-        raise argparse.ArgumentTypeError('quest answer must be a row number or a visible text prefix')
+    if not all(part.strip() for branch in value.split('|') for part in branch.split('=>', 1)):
+        raise argparse.ArgumentTypeError('quest answer must be a row number or non-empty visible text prefixes')
     return int(value) if re.fullmatch(r'-?[0-9]+', value) else value
 
 
@@ -44,8 +44,14 @@ def main():
                         help='After a copied map-save route, leave campaign and quit through native menus; verify process exit')
     parser.add_argument('--quit-main-menu', action='store_true',
                         help='Quit the initial main menu without loading or generating a world')
+    parser.add_argument('--arcade-pad', action='store_true',
+                        help='Open a standalone arena and check manual stick takeover, pause, resume and exit')
+    parser.add_argument('--arcade-selector', action='store_true',
+                        help='Also verify category changes and scrolling of the original arcade catalog')
     parser.add_argument('--quest-answers', type=quest_answer, nargs='+', metavar='ANSWER',
-                        help='Complete an original quest via zero-based rows or visible answer text prefixes')
+                        help='Use zero-based rows or answer prefixes separated by |, optionally conditioned as page text=>answer')
+    parser.add_argument('--quest-follow-single', type=int, default=0, metavar='LIMIT',
+                        help='After scripted answers, continue through at most LIMIT pages with one visible answer')
     parser.add_argument('--quest-group', type=int, choices=range(3),
                         help='Select a category in the original quest list')
     parser.add_argument('--quest-tabs', action='store_true',
@@ -63,14 +69,34 @@ def main():
     parser.add_argument('--label', help='Separate result folder under build/e2e515')
     parser.add_argument('--scene-cycles', type=int, default=0, help='After campaign takeoff, repeat real ship/menu/modal/return transitions with requested frame captures')
     parser.add_argument('--planet-cycles', type=int, default=0, help='After loading a copied docked save, visit equipment/goods/info/hangar/planet via real pad actions')
+    parser.add_argument('--ship-inventory', action='store_true',
+                        help='Move an installed device to cargo, re-equip it and cancel a second pickup via gamepad')
+    parser.add_argument('--ship-inventory-scroll', action='store_true',
+                        help='Fill the compact hold with installed equipment via gamepad and verify scrolling both directions')
+    parser.add_argument('--hangar-service', action='store_true',
+                        help='Seed hull wear and low fuel in a copied hangar fixture, then repair and refuel via gamepad')
+    parser.add_argument('--ship-storage', action='store_true',
+                        help='Seed a copied docked save and verify warehouse scrolling and transfer by gamepad')
     parser.add_argument('--trade-dialog', action='store_true', help='Open a real market quantity dialog from native focus, hold A, cancel and verify ownership')
     parser.add_argument('--trade-roundtrip', action='store_true', help='After Cancel, buy and sell one unit through the original quantity UI on a copied save')
     parser.add_argument('--interstellar', action='store_true', help='Take off, touch an observed reachable star, issue original jump, advance real turns and resave')
+    parser.add_argument('--interstellar-pad', action='store_true',
+                        help='Run the original flight route with star selection through L/R')
+    parser.add_argument('--galaxy-pad', action='store_true',
+                        help='Select neighbouring stars with L/R and clear the preview with Y on the original galaxy screen')
+    parser.add_argument('--system-camera', action='store_true',
+                        help='Pan the original system map and return the camera to the player ship with Minus')
     args = parser.parse_args()
+    if args.arcade_selector:
+        args.arcade_pad = True
     if not 0 <= args.intro_hold_seconds <= 60 or (args.intro_hold_seconds and not args.campaign):
         parser.error('--intro-hold-seconds requires --campaign and a duration between 0 and 60')
     if args.trade_roundtrip:
         args.trade_dialog = True
+    if args.ship_inventory_scroll:
+        args.ship_inventory = True
+    if args.interstellar_pad:
+        args.interstellar = True
     if args.interstellar:
         if not args.load_save or args.advance_turns or args.trade_dialog or args.planet_cycles:
             parser.error('--interstellar requires --load-save and a separate flight route')
@@ -81,6 +107,25 @@ def main():
         parser.error('--planet-cycles requires --load-save and a count between 1 and 10')
     if args.trade_dialog and not args.load_save:
         parser.error('--trade-dialog requires --load-save')
+    if args.ship_inventory and (not args.load_save or args.planet_cycles or args.trade_dialog or args.interstellar or
+                                args.advance_turns or args.resave_name or args.normal_exit):
+        parser.error('--ship-inventory requires a separate --load-save route')
+    if args.hangar_service and (not args.load_save or args.planet_cycles or args.trade_dialog or args.interstellar or
+                                args.advance_turns or args.resave_name or args.normal_exit or args.ship_inventory or
+                                args.expect_checkpoint or args.ship_storage):
+        parser.error('--hangar-service requires a separate --load-save route')
+    if args.ship_storage and (not args.load_save or args.planet_cycles or args.trade_dialog or args.interstellar or
+                              args.advance_turns or args.resave_name or args.normal_exit or args.ship_inventory or
+                              args.expect_checkpoint):
+        parser.error('--ship-storage requires a separate --load-save route')
+    if args.galaxy_pad and (not args.load_save or args.planet_cycles or args.trade_dialog or args.interstellar or
+                            args.advance_turns or args.resave_name or args.normal_exit or args.ship_inventory or
+                            args.ship_storage or args.hangar_service):
+        parser.error('--galaxy-pad requires a separate --load-save route')
+    if args.system_camera and (not args.load_save or args.planet_cycles or args.trade_dialog or args.interstellar or
+                               args.advance_turns or args.resave_name or args.normal_exit or args.ship_inventory or
+                               args.ship_storage or args.hangar_service or args.galaxy_pad):
+        parser.error('--system-camera requires a separate --load-save route')
     if args.save and not args.campaign:
         parser.error('--save requires --campaign')
     if args.fail_save_once and not (args.save or args.resave_name):
@@ -89,14 +134,18 @@ def main():
         parser.error('--load-save is a separate fresh-process route')
     if args.normal_exit and (not args.load_save or args.resave_name or args.planet_cycles or args.trade_dialog or args.interstellar):
         parser.error('--normal-exit requires a copied map-save route without other panel/save scenarios')
-    if args.quit_main_menu and (args.load_save or args.campaign or args.save or args.normal_exit or args.quest_answers):
+    if args.quit_main_menu and (args.load_save or args.campaign or args.save or args.normal_exit or args.quest_answers or args.arcade_pad):
         parser.error('--quit-main-menu is a separate initial-menu route')
+    if args.arcade_pad and (args.load_save or args.campaign or args.quest_answers):
+        parser.error('--arcade-pad requires a standalone initial-menu route')
     if args.quest_answers and (args.load_save or args.campaign or
                                any(isinstance(row, int) and not 0 <= row < 1000 for row in args.quest_answers)):
         parser.error('--quest-answers requires a standalone route and nonnegative original row indices below 1000')
     if (args.quest_group is not None or args.quest_list_entry is not None or
-            args.quest_outcome == 'failure') and not args.quest_answers:
+            args.quest_outcome == 'failure' or args.quest_follow_single) and not args.quest_answers:
         parser.error('quest list selection requires --quest-answers')
+    if not 0 <= args.quest_follow_single <= 20:
+        parser.error('--quest-follow-single must be between 0 and 20')
     if args.quest_list_entry is not None and args.quest_list_entry < 0:
         parser.error('--quest-list-entry must be nonnegative')
     if args.quest_tabs and args.quest_group not in (1, 2):
@@ -175,10 +224,22 @@ def main():
                E2E511_HOST_FRAMES=str(frames.resolve()))
     if args.campaign:
         env['E2E515_HOST_ROUTE_OSK'] = '1'
-    if args.quest_answers and any(isinstance(answer, str) for answer in args.quest_answers):
+    if args.quest_follow_single or (args.quest_answers and any(isinstance(answer, str) for answer in args.quest_answers)):
         env['E2E515_QUEST_TRACE'] = '1'
-    if args.scene_cycles or args.planet_cycles or args.trade_dialog or args.expect_checkpoint or args.interstellar or args.advance_turns or args.quest_answers:
+    if args.ship_inventory or args.ship_storage:
+        env['E2E515_INVENTORY_TRACE'] = '1'
+    if args.ship_storage:
+        env['E2E515_STORAGE_FIXTURE'] = '1'
+    if args.hangar_service:
+        env['E2E515_HANGAR_SERVICE_FIXTURE'] = '1'
+    if args.scene_cycles or args.planet_cycles or args.ship_inventory or args.ship_storage or args.hangar_service or args.trade_dialog or args.expect_checkpoint or args.galaxy_pad or args.system_camera or args.interstellar or args.advance_turns or args.quest_answers or args.arcade_pad:
         env['E2E515_HOST_FRAME_CAPTURE'] = '1'
+    if args.arcade_pad:
+        env['E2E515_ARCADE_TRACE'] = '1'
+    if args.system_camera:
+        env['E2E515_SYSTEM_CAMERA_TRACE'] = '1'
+    if args.galaxy_pad:
+        env['E2E515_GALAXY_SNAPSHOT'] = str((stage / 'galaxy.json').resolve())
     if args.interstellar or args.advance_turns:
         env.update(E2E515_FLIGHT_ROUTE='1', E2E515_GALAXY_SNAPSHOT=str((stage / 'galaxy.json').resolve()))
     if args.resave_name:
@@ -230,7 +291,7 @@ def main():
         def manual_commits():
             return game_messages().count('E2E5 manual save committed path=')
 
-        def checkpoints():
+        def checkpoints(prefix='E2E515_CHECKPOINT|'):
             try:
                 text = (stage / 'stderr.log').read_text(errors='replace')
             except OSError as error:
@@ -238,7 +299,7 @@ def main():
                     raise
                 return []
             return [json.loads(line.split('|', 1)[1]) for line in text.splitlines()
-                    if line.startswith('E2E515_CHECKPOINT|') and line.endswith('}')]
+                    if line.startswith(prefix) and line.endswith('}')]
 
         def restored_screen(text):
             records = list(re.finditer(r'screen dispatch id=(\d+) postload=', text))
@@ -287,12 +348,14 @@ def main():
             scope, selected, nodes = graph()
             return scope, selected, len(nodes)
 
-        def raw(mask, duration=.17, touch=None):
+        def raw(mask, duration=.17, touch=None, stick=None):
             nonlocal sequence
             sequence += 1
             at = 0 if switch_effective else len(lines())
             temporary = stage / 'pad-input.tmp'
-            temporary.write_text(f'{sequence} {mask}' + (f' {touch[0]} {touch[1]}' if touch else '') + '\n')
+            axes = ''.join(f' {coordinates[0]} {coordinates[1]}' for coordinates in (touch, stick)
+                           if coordinates is not None)
+            temporary.write_text(f'{sequence} {mask}{axes}\n')
             temporary.replace(stage / 'pad-input.txt')
             if switch_effective:
                 def acknowledged(text):
@@ -314,7 +377,8 @@ def main():
             action = {1: 'Confirm', 2: 'Cancel', 4: 'NavigateUp', 8: 'NavigateDown',
                       16: 'NavigateLeft', 32: 'NavigateRight',
                       64: 'OpenControllerSettings', 128: 'ToggleNavigationMode', 256: 'Inspect',
-                      2048: 'PrevTab', 4096: 'NextTab'}.get(mask)
+                      2048: 'PrevTab', 4096: 'NextTab', 8192: 'OpenContextAction',
+                      16384: 'ToggleAutopilot' if args.arcade_pad else 'CenterCamera'}.get(mask)
             if action:
                 wait(lambda text: f'action={action} edge=pressed' in text[at:],
                      'game polls raw button ' + action)
@@ -404,7 +468,24 @@ def main():
             if not data['complete'] or data['screen'] != screen:
                 raise RuntimeError('Requested frame capture failed: ' + label)
             samples.append(dict(label=label, **data))
-            shutil.copyfile(stage / 'focus.txt', frames / f'frame-{sequence}.focus.txt')
+            focus_snapshot = ''
+
+            def focus_snapshot_ready(_text):
+                nonlocal focus_snapshot
+                focus_snapshot = read_focus()
+                return re.search(r'^controller graph ready scope=\d+\n\Z', focus_snapshot, re.MULTILINE)
+
+            wait(focus_snapshot_ready, 'complete focus snapshot for ' + label, 10)
+            (frames / f'frame-{sequence}.focus.txt').write_text(focus_snapshot, encoding='utf-8')
+
+        def enter_system_map(restored):
+            if restored == 16:
+                return
+            if restored != 4:
+                raise RuntimeError('System-map route requires a hangar or star-system save')
+            select('ButTakeOff')
+            at = len(lines()); pulse(1)
+            wait(lambda text: 'HOST map orders ready' in text[at:], 'takeoff into real orders mode', 180)
 
         def select(name, remaining=128, *, node_id=None):
             if remaining <= 0:
@@ -530,13 +611,30 @@ def main():
             def answers_visible():
                 return any(node[2].isascii() and node[2].isdigit() for node in graph()[2])
 
-            def matching_answers(prefix):
+            def quest_page_answers():
+                return re.findall(r'^quest answer id=(\d+) utf16=([0-9a-f]+)$', read_focus(), re.MULTILINE)
+
+            def visible_quest_text(encoded):
+                return re.sub(r'<[^>]*>', '', bytes.fromhex(encoded).decode('utf-16be', errors='replace'))
+
+            def record_quest_answer(identity, page):
+                selected = next((encoded for node, encoded in page if int(node) == identity), None)
+                if selected:
+                    report.setdefault('quest_confirmed_labels', []).append(visible_quest_text(selected).lstrip(' -\r\n\t'))
+
+            def matching_answers(answer):
+                snapshot = read_focus()
+                encoded_page = re.search(r'^quest page utf16=([0-9a-f]*)$', snapshot, re.MULTILINE)
+                page = ' '.join(visible_quest_text(encoded_page[1]).casefold().split()) if encoded_page else ''
+                prefixes = []
+                for branch in answer.casefold().split('|'):
+                    condition, separator, label = branch.partition('=>')
+                    if not separator or ' '.join(condition.split()) in page:
+                        prefixes.append((label if separator else condition).strip())
                 matches = []
-                for identity, encoded in re.findall(r'^quest answer id=(\d+) utf16=([0-9a-f]+)$',
-                                                     read_focus(), re.MULTILINE):
-                    label = bytes.fromhex(encoded).decode('utf-16be', errors='replace')
-                    label = re.sub(r'<[^>]*>', '', label).lstrip(' -\r\n\t')
-                    if label.casefold().startswith(prefix.casefold()):
+                for identity, encoded in re.findall(r'^quest answer id=(\d+) utf16=([0-9a-f]+)$', snapshot, re.MULTILINE):
+                    label = visible_quest_text(encoded).lstrip(' -\r\n\t')
+                    if label.casefold().startswith(tuple(prefixes)):
                         matches.append(int(identity))
                 return matches
 
@@ -598,10 +696,14 @@ def main():
                     raise RuntimeError(f'Quest answer navigation did not converge at step {index + 1}')
                 if isinstance(answer, str) and matching_answers(answer) != [selected]:
                     raise RuntimeError(f'Quest answer changed before confirmation at step {index + 1}')
+                selected_page = quest_page_answers()
+                if args.quest_follow_single and index + 1 == len(args.quest_answers):
+                    previous_page = selected_page
                 at = len(lines())
                 pulse(1)
                 wait(lambda text: 'controller native action=Confirm target=' + format(selected, 'x') in text[at:],
                      'confirm original quest answer')
+                record_quest_answer(selected, selected_page)
                 if index + 1 < len(args.quest_answers):
                     observed = wait(lambda text: 'screen dispatch id=39 ' in text[at:] or answers_visible(),
                                     'next page of original quest answers')
@@ -609,6 +711,28 @@ def main():
                         raise RuntimeError(f'Quest returned to the list after {index + 1} of {len(args.quest_answers)} answers')
                     capture(7, f'quest-after-answer-{index + 1}')
             try:
+                for index in range(args.quest_follow_single):
+                    def next_single_page(text):
+                        page = quest_page_answers()
+                        return 'screen dispatch id=39 ' in text[at:] or (page and page != previous_page)
+
+                    observed = wait(next_single_page, 'next original quest page or list')
+                    if 'screen dispatch id=39 ' in observed[at:]:
+                        break
+                    page = quest_page_answers()
+                    if len(page) != 1:
+                        raise RuntimeError(f'Quest has {len(page)} visible answers after the scripted choices')
+                    choice = int(page[0][0])
+                    select('only available quest answer', node_id=choice)
+                    if quest_page_answers() != page:
+                        raise RuntimeError('Quest page changed before confirming its sole answer')
+                    capture(7, f'quest-single-answer-{index + 1}')
+                    previous_page = page
+                    at = len(lines())
+                    pulse(1)
+                    wait(lambda text: 'controller native action=Confirm target=' + format(choice, 'x') in text[at:],
+                         'confirm sole original quest answer')
+                    record_quest_answer(choice, page)
                 wait(lambda text: 'screen dispatch id=39 ' in text[at:] and
                      any(node[2] == 'ButStart' for node in graph()[2]), 'return from completed quest')
             except RuntimeError:
@@ -653,6 +777,85 @@ def main():
                               normal_shutdown_seconds=round(time.monotonic() - started, 3),
                               normal_shutdown_route='initial main menu -> quit -> accept',
                               status='PASS')
+            elif args.arcade_pad:
+                def arcade_state():
+                    match = re.search(r'^arcade state view=(\d+) autopilot=([01]) paused=([01]) ticks=(\d+)$',
+                                      read_focus(), re.MULTILINE)
+                    return tuple(map(int, match.groups())) if match else None
+
+                select('LoadAB'); at = len(lines()); pulse(1)
+                wait(lambda text: 'screen dispatch id=40 ' in text[at:] and
+                     any(node[2] == 'ButStart' for node in graph()[2]), 'original standalone arcade selector')
+                capture(40, 'arcade-pad-selector')
+                if args.arcade_selector:
+                    def arcade_selector():
+                        match = re.search(r'^arcade selector category=(\d+) selected=(-?\d+) entries=(\d+)$',
+                                          read_focus(), re.MULTILINE)
+                        return tuple(map(int, match.groups())) if match else None
+
+                    def focused_arena():
+                        _, selected, nodes = graph()
+                        return next((int(node[2][5:]) for node in nodes if node[0] == selected and
+                                     re.fullmatch(r'Arena\d+', node[2])), -1)
+
+                    wait(lambda _text: arcade_selector(), 'first original arcade category')
+                    original = arcade_selector()
+                    pulse(4096)
+                    wait(lambda _text: (value := arcade_selector()) and value[0] == 1 - original[0],
+                         'R switches original arcade category')
+                    pulse(2048)
+                    wait(lambda _text: arcade_selector() == original, 'L returns to first arcade category')
+                    select('Arena0')
+                    visible = [int(node[2][5:]) for node in graph()[2] if re.fullmatch(r'Arena\d+', node[2])]
+                    last = max(visible) + 1
+                    if last >= original[2]:
+                        raise RuntimeError('Arcade fixture needs an arena below the first visible page')
+                    for index in range(1, last + 1):
+                        pulse(8, 0)
+                        wait(lambda _text: focused_arena() == index, 'D-pad advances in the arcade list')
+                    if arcade_selector()[1] != original[1]:
+                        raise RuntimeError('Focused row changed the selected arena before confirmation')
+                    capture(40, 'arcade-pad-list-scrolled')
+                    pulse(1)
+                    wait(lambda _text: (value := arcade_selector()) and value[1] == last,
+                         'A confirms the focused arena')
+                    for index in range(last - 1, -1, -1):
+                        pulse(4, 0)
+                        wait(lambda _text: focused_arena() == index, 'D-pad returns through the arcade list')
+                    pulse(1)
+                    wait(lambda _text: arcade_selector() == original, 'original default arena restored for flight')
+                    report['arcade_selector_verified'] = dict(category=original[0], last_checked=last)
+                select('ButStart'); pulse(1)
+                wait(lambda _text: (value := arcade_state()) and value[:3] == (0, 0, 0),
+                     'original arcade in manual flight', 120)
+                capture(21, 'arcade-pad-ready')
+                pulse(16384)
+                wait(lambda _text: (value := arcade_state()) and value[:3] == (0, 1, 0), 'Minus engages autopilot')
+                raw(32768, .25, stick=(18000, 24000))
+                raw(0)
+                wait(lambda _text: (value := arcade_state()) and value[:3] == (0, 0, 0), 'left stick takes over from autopilot')
+                capture(21, 'arcade-pad-manual')
+                pulse(512)
+                wait(lambda _text: (value := arcade_state()) and value[2] == 1, 'Plus pauses arcade simulation')
+                paused = arcade_state()[3]
+                raw(32768, .3, stick=(18000, 24000))
+                raw(0)
+                if arcade_state()[2:] != (1, paused):
+                    raise RuntimeError('Arcade simulation advanced during pause with held steering')
+                capture(21, 'arcade-pad-paused')
+                pulse(2)
+                wait(lambda _text: (value := arcade_state()) and value[2] == 0 and value[3] > paused,
+                     'B resumes arcade simulation')
+                parent = state()[0]
+                pulse(2)
+                wait(lambda _text: state()[0] != parent and state()[2] == 2, 'original arcade exit confirmation')
+                accept = min(graph()[2], key=lambda node: node[1][0])
+                select('accept arcade exit', node_id=accept[0]); at = len(lines()); pulse(1)
+                wait(lambda text: 'screen dispatch id=40 ' in text[at:] and
+                     any(node[2] == 'ButStart' for node in graph()[2]), 'arcade returns to selector after confirmation')
+                capture(40, 'arcade-pad-returned')
+                report.update(status='PASS', arcade_autopilot_takeover=True, arcade_pause_resume=True,
+                              scope='standalone original arena, continuous stick takes control, pause, resume and exit via raw gamepad')
             elif args.quest_answers:
                 finish_standalone_quest()
             elif args.load_save is None:
@@ -856,6 +1059,200 @@ def main():
                         raise RuntimeError('Loaded world checkpoint differs from saved state')
                     report['checkpoint_comparison_verified'] = True
                     capture(report['restored_screen'], 'restored-save-screen')
+                if args.ship_storage:
+                    def storage_state():
+                        match = re.search(r'ship storage first=(\d+) held_medicine=(\d+) cargo_medicine=(\d+)', read_focus())
+                        return tuple(map(int, match.groups())) if match else None
+
+                    def focused_storage():
+                        _, selection, nodes = graph()
+                        return any(node[0] == selection and node[2].startswith('Storage_') for node in nodes)
+
+                    report['status'] = 'RUNNING'
+                    if report['restored_screen'] != 4:
+                        raise RuntimeError('Warehouse scenario requires a save restored to the hangar')
+                    select('PM_Ship')
+                    pulse(1)
+                    wait(lambda _text: storage_state() is not None, 'docked ship equipment screen')
+                    select('Storage_0i')
+                    baseline = storage_state()[2]
+                    capture(10, 'warehouse-first-window')
+                    pulse(4096)
+                    wait(lambda _text: storage_state() == (3, 0, baseline) and focused_storage(),
+                         'R scrolls the warehouse and keeps focus there')
+                    capture(10, 'warehouse-next-window')
+                    pulse(2048)
+                    wait(lambda _text: storage_state() == (0, 0, baseline) and focused_storage(),
+                         'L returns to the first warehouse window')
+                    pulse(4096)
+                    wait(lambda _text: storage_state() == (3, 0, baseline), 'R reopens the next warehouse window')
+                    select('Storage_18i')
+                    pulse(1)
+                    wait(lambda _text: (value := storage_state()) and value[0] == 3 and value[1] > 0 and
+                         value[2] == baseline, 'original warehouse pickup')
+                    quantity = storage_state()[1]
+                    select('S_0z')
+                    pulse(1)
+                    if quantity > 1:
+                        wait(lambda _text: ((value := storage_state()) and value[1:] == (0, baseline + quantity)) or
+                             any(node[2] == 'Ok' for node in graph()[2]), 'warehouse transfer or original quantity dialog')
+                        if storage_state() is None:
+                            select('Ok')
+                            pulse(1)
+                    wait(lambda _text: (value := storage_state()) and value[1:] == (0, baseline + quantity),
+                         'original transfer to ship cargo')
+                    capture(10, 'warehouse-medicine-in-cargo')
+                    pulse(2)
+                    wait(lambda _text: storage_state() is None, 'return to the hangar')
+                    capture(4, 'warehouse-back-in-hangar')
+                    report.update(status='PASS', warehouse=dict(offsets=[0, 3, 0, 3], medicines_before=baseline,
+                                  medicines_after=baseline + quantity, transferred_quantity=quantity),
+                                  scope='original warehouse scrolling and transfer from a seeded copied docked save')
+                if args.hangar_service:
+                    def service_state(phase):
+                        return next((row for row in checkpoints('E2E515_HANGAR|') if row['phase'] == phase), None)
+
+                    report['status'] = 'RUNNING'
+                    if report['restored_screen'] != 4:
+                        raise RuntimeError('Hangar service probe requires a save restored to the hangar')
+                    before = service_state('load')
+                    if not before or not (before['hull'] < before['max_hull'] and before['fuel'] < before['max_fuel'] and
+                                          before['repair_cost'] > 0 and before['refuel_cost'] > 0 and
+                                          before['money'] >= before['repair_cost'] + before['refuel_cost']):
+                        raise RuntimeError(f'Hangar fixture is not eligible for both paid services: {before}')
+                    capture(4, 'hangar-service-before')
+                    select('ButRepair')
+                    pulse(1)
+                    wait(lambda _text: service_state('hangar-repair'), 'original repair handler')
+                    repaired = service_state('hangar-repair')
+                    if (repaired['hull'] != before['max_hull'] or repaired['fuel'] != before['fuel'] or
+                            repaired['money'] != before['money'] - before['repair_cost'] or repaired['refuel_cost'] <= 0):
+                        raise RuntimeError(f'Repair did not restore hull and charge the quoted price: {repaired}')
+                    capture(4, 'hangar-service-repaired')
+                    select('ButRefuel')
+                    pulse(1)
+                    wait(lambda _text: service_state('hangar-refuel'), 'original refuel handler')
+                    refueled = service_state('hangar-refuel')
+                    if (refueled['fuel'] != repaired['max_fuel'] or refueled['hull'] != repaired['hull'] or
+                            refueled['money'] != repaired['money'] - repaired['refuel_cost']):
+                        raise RuntimeError(f'Refuel did not fill the tank and charge the quoted price: {refueled}')
+                    wait(lambda _text: not any(node[2] in ('ButRepair', 'ButRefuel') for node in graph()[2]),
+                         'service buttons leave focus when the hull and tank are full')
+                    capture(4, 'hangar-service-refueled')
+                    report.update(status='PASS', hangar_service=dict(before=before, repaired=repaired, refueled=refueled),
+                                  scope='loaded host fixture with seeded hull wear and low fuel, original service handlers via raw gamepad')
+                if args.ship_inventory:
+                    def held_inventory_item():
+                        match = re.search(r'ship inventory held_kind=(\d+) held_item=(\d+)', read_focus())
+                        return tuple(map(int, match.groups())) if match else None
+
+                    def ship_item_info():
+                        match = re.search(r'ship item info visible=([01]) requested=([01]) key=(\d+)', read_focus())
+                        return tuple(map(int, match.groups())) if match else (0, 0, 0)
+
+                    def cargo_slots():
+                        return {node[2] for node in graph()[2] if re.fullmatch(r'S_[0-5]z', node[2])}
+
+                    def compact_hold_offset():
+                        match = re.search(r'ship cargo first=(\d+)', read_focus())
+                        return int(match[1]) if match else None
+
+                    def confirm_inventory(name):
+                        select(name)
+                        pulse(1)
+
+                    report['status'] = 'RUNNING'
+                    if report['restored_screen'] == 4:
+                        confirm_inventory('ButTakeOff')
+                        wait(lambda text: any(node[2] == 'PM_Ship' for node in graph()[2]) and
+                             'HOST map orders ready' in text, 'takeoff from copied hangar', 90)
+                    elif report['restored_screen'] != 16:
+                        raise RuntimeError('Ship inventory probe requires a hangar or star-system save')
+                    confirm_inventory('PM_Ship')
+                    wait(lambda _text: held_inventory_item() == (0, 0), 'real ship inventory')
+                    capture(10, 'ship-inventory-original')
+                    occupied = cargo_slots()
+                    devices = [node[2] for node in graph()[2] if
+                               re.fullmatch(r'S_(?:Radar|Scaner|RepairRobot)_0z', node[2])]
+                    if not devices:
+                        raise RuntimeError('Copied ship fixture needs an installed radar, scanner or repair robot')
+                    device = sorted(devices)[0]
+                    select(device)
+                    pulse(2048)
+                    _, selected, nodes = graph()
+                    if compact_hold_offset() != 0 or not any(node[0] == selected and node[2] == device for node in nodes):
+                        raise RuntimeError('L at the start of the hold changed scroll offset or selected equipment')
+                    pulse(256)
+                    wait(lambda _text: ship_item_info()[:2] == (1, 1), 'original equipment information')
+                    info_key = ship_item_info()[2]
+                    capture(10, 'ship-inventory-equipped-item-info')
+                    if ship_item_info() != (1, 1, info_key):
+                        raise RuntimeError('Equipment information did not persist for the focused device')
+                    pulse(256)
+                    wait(lambda _text: ship_item_info() == (0, 0, 0), 'X closes equipment information')
+                    confirm_inventory(device)
+                    wait(lambda _text: bool(held_inventory_item() and held_inventory_item()[0] == 2 and
+                         held_inventory_item()[1]), 'original equipment pickup')
+                    item_id = held_inventory_item()[1]
+                    destinations = sorted(cargo_slots() - occupied)
+                    if not destinations:
+                        raise RuntimeError('Copied ship fixture needs a visible free cargo slot')
+                    destination = destinations[0]
+                    confirm_inventory(destination)
+                    wait(lambda _text: held_inventory_item() == (0, 0) and destination in cargo_slots() and
+                         all(node[2] != device for node in graph()[2]), 'device moved into cargo')
+                    capture(10, 'ship-inventory-in-cargo')
+                    select(destination)
+                    pulse(256)
+                    wait(lambda _text: ship_item_info() == (1, 1, info_key), 'same device information in cargo')
+                    capture(10, 'ship-inventory-cargo-item-info')
+                    confirm_inventory(destination)
+                    wait(lambda _text: held_inventory_item() == (2, item_id), 'same device picked up from cargo')
+                    confirm_inventory(device)
+                    wait(lambda _text: held_inventory_item() == (0, 0) and destination not in cargo_slots() and
+                         any(node[2] == device for node in graph()[2]), 'device reinstalled into its original slot')
+                    confirm_inventory(device)
+                    wait(lambda _text: held_inventory_item() == (2, item_id), 'same device picked up again')
+                    pulse(2)
+                    wait(lambda _text: held_inventory_item() == (0, 0) and
+                         any(node[2] == device for node in graph()[2]), 'Cancel restores the original device')
+                    capture(10, 'ship-inventory-restored')
+                    if args.ship_inventory_scroll:
+                        installed = sorted(node[2] for node in graph()[2] if re.fullmatch(
+                            r'S_(?:Weapon|Radar|Scaner|RepairRobot|CargoHook|FuelTanks|Engine)_\d+z', node[2]))
+                        transfers = []
+                        for slot in installed:
+                            if len(cargo_slots()) >= 6:
+                                break
+                            occupied = cargo_slots()
+                            confirm_inventory(slot)
+                            wait(lambda _text: bool(held_inventory_item() and held_inventory_item()[0] == 2 and
+                                 held_inventory_item()[1]), f'pick up {slot} to fill the hold')
+                            device_id = held_inventory_item()[1]
+                            available = sorted(cargo_slots() - occupied)
+                            if not available:
+                                raise RuntimeError(f'No empty cargo cell for {slot}')
+                            cell = available[0]
+                            confirm_inventory(cell)
+                            wait(lambda _text: held_inventory_item() == (0, 0) and cell in cargo_slots() and
+                                 all(node[2] != slot for node in graph()[2]), f'move {slot} into the hold')
+                            transfers.append(dict(item=device_id, slot=slot, cargo=cell))
+                        if len(cargo_slots()) != 6:
+                            raise RuntimeError('Fixture could not fill all six visible cargo slots')
+                        capture(10, 'ship-cargo-first-window')
+                        pulse(4096)
+                        wait(lambda _text: compact_hold_offset() == 1, 'R advances the full cargo window')
+                        capture(10, 'ship-cargo-next-window')
+                        pulse(2048)
+                        wait(lambda _text: compact_hold_offset() == 0, 'L returns to the first cargo window')
+                        capture(10, 'ship-cargo-restored-window')
+                        report['compact_hold_scroll'] = dict(transfers=transfers, offsets=[0, 1, 0])
+                    pulse(2)
+                    wait(lambda _text: held_inventory_item() is None, 'Cancel leaves the ship screen')
+                    capture(16, 'ship-inventory-back-in-system')
+                    report.update(status='PASS', equipment_roundtrip=dict(slot=device, cargo=destination, item=item_id),
+                                  item_information_verified=True,
+                                  scope='original item information, equipment removal, cargo transfer, reinstallation and Cancel via raw gamepad')
                 if args.planet_cycles:
                     if report['restored_screen'] != 5:
                         raise RuntimeError('Planet tour requires an original inhabited-planet save')
@@ -975,12 +1372,75 @@ def main():
                             capture(34, operation + '-completed')
                         report.update(status='PASS', trade_roundtrip=operations,
                                       scope='copied save, original one-unit purchase and sale, numeric conservation; hardware pending')
-                if args.interstellar:
-                    if report['restored_screen'] != 5:
-                        raise RuntimeError('Flight route requires an inhabited-planet fixture')
+                if args.system_camera:
+                    def camera_state():
+                        match = re.search(r'^system camera x=(-?\d+) y=(-?\d+) ship_x=(-?\d+) ship_y=(-?\d+) '
+                                          r'order=(\d+) focus=([01])$', read_focus(), re.MULTILINE)
+                        return tuple(map(int, match.groups())) if match else None
+
                     report['status'] = 'RUNNING'
-                    select('PP_Hangar'); parent = state()[0]; pulse(1)
-                    wait(lambda text: state()[0] != parent and any(node[2] == 'ButTakeOff' for node in graph()[2]), 'flight hangar')
+                    enter_system_map(report['restored_screen'])
+                    wait(lambda _text: camera_state(), 'initial original system camera')
+                    before = camera_state()
+                    at = len(lines())
+                    raw(1024, .11, (640, 350))
+                    raw(1024, .11, (850, 430))
+                    raw(0)
+                    wait(lambda text: 'HOST native map swipe moved=1 ship_order_preserved=1' in text[at:] and
+                         (value := camera_state()) and value[:2] != before[:2] and value[-1] == 0,
+                         'touch swipe moves camera while preserving the original ship order')
+                    panned = camera_state()
+                    capture(16, 'system-camera-panned')
+                    pulse(16384)
+                    wait(lambda _text: (value := camera_state()) and value[:2] == value[2:4] and
+                         value[2:5] == before[2:5] and value[-1] == 0,
+                         'Minus centers the camera without moving the ship or changing its order')
+                    centered = camera_state()
+                    capture(16, 'system-camera-centered')
+                    report.update(status='PASS', system_camera=dict(before=before, panned=panned, centered=centered),
+                                  scope='original system camera pan and gamepad recenter in pointer mode')
+                if args.galaxy_pad:
+                    def galaxy_state():
+                        snapshot = stage / 'galaxy.json'
+                        return json.loads(snapshot.read_text()) if snapshot.exists() else {}
+
+                    report['status'] = 'RUNNING'
+                    enter_system_map(report['restored_screen'])
+                    select('PM_Gal')
+                    pulse(1)
+                    wait(lambda _text: bool(galaxy_state()), 'original galaxy map state')
+                    start = galaxy_state()
+                    if start['selected'] != start['star'] or not start['jump_disabled']:
+                        raise RuntimeError('Galaxy fixture needs a player without an existing route')
+                    capture(18, 'galaxy-pad-current-star')
+                    pulse(4096)
+                    wait(lambda _text: galaxy_state()['selected'] != start['star'], 'R selects another visible star')
+                    target = galaxy_state()['selected']
+                    if target not in {star['id'] for star in start['stars']}:
+                        raise RuntimeError('Controller chose a star absent from the original visible galaxy')
+                    capture(18, 'galaxy-pad-target')
+                    pulse(2048)
+                    wait(lambda _text: galaxy_state()['selected'] == start['star'], 'L returns to the preceding star')
+                    pulse(4096)
+                    wait(lambda _text: galaxy_state()['selected'] == target, 'R selects the same target again')
+                    pulse(8192)
+                    wait(lambda _text: (value := galaxy_state())['selected'] == start['star'] and value['jump_disabled'],
+                         'Y clears unconfirmed route preview')
+                    capture(18, 'galaxy-pad-cleared')
+                    pulse(2)
+                    wait(lambda _text: any(node[2] == 'PM_Gal' for node in graph()[2]) and
+                         not any(node[2] == 'ButExit' for node in graph()[2]), 'B returns from the galaxy')
+                    capture(16, 'galaxy-pad-back-in-system')
+                    report.update(status='PASS', galaxy_pad=dict(current=start['star'], target=target),
+                                  scope='original galaxy selection, reversible navigation and preview reset via raw gamepad')
+                if args.interstellar:
+                    report['status'] = 'RUNNING'
+                    if report['restored_screen'] == 5:
+                        select('PP_Hangar'); parent = state()[0]; pulse(1)
+                        wait(lambda text: state()[0] != parent and any(node[2] == 'ButTakeOff' for node in graph()[2]),
+                             'flight hangar')
+                    elif not args.interstellar_pad or report['restored_screen'] != 4:
+                        raise RuntimeError('Flight route requires an inhabited-planet or gamepad hangar fixture')
                     select('ButTakeOff'); at = len(lines()); pulse(1)
                     wait(lambda text: 'HOST map orders ready' in text[at:], 'takeoff completes into real orders mode', 180)
                     capture(16, 'flight-origin-map')
@@ -991,13 +1451,32 @@ def main():
                     galaxy = json.loads(snapshot.read_text())
                     candidates = [star for star in galaxy['stars'] if star['id'] != galaxy['star'] and
                                   0 < star['distance'] <= galaxy['jump_range'] and
-                                  32 <= star['x'] < 1248 and 32 <= star['y'] < 608]
+                                  (args.interstellar_pad or (32 <= star['x'] < 1248 and 32 <= star['y'] < 608))]
                     if not candidates:
-                        raise RuntimeError('Original fixture has no visible reachable star within touch-safe map bounds')
-                    target = min(candidates, key=lambda star: (star['distance'], star['id']))
+                        raise RuntimeError('Original fixture has no visible reachable star for this input route')
+                    if args.interstellar_pad:
+                        by_id = {star['id']: star for star in candidates}
+                        visited = [galaxy['selected']]
+                        for _ in range(len(galaxy['stars'])):
+                            pulse(4096)
+                            wait(lambda _text: json.loads(snapshot.read_text())['selected'] != visited[-1],
+                                 'R advances through original visible stars')
+                            selected = json.loads(snapshot.read_text())['selected']
+                            if selected in visited:
+                                raise RuntimeError('Galaxy selection wrapped before a reachable star was found')
+                            visited.append(selected)
+                            if selected in by_id:
+                                target = by_id[selected]
+                                break
+                        else:
+                            raise RuntimeError('Gamepad found no reachable star among the visible targets')
+                        report['flight_pad_selection'] = visited
+                    else:
+                        target = min(candidates, key=lambda star: (star['distance'], star['id']))
+                        raw(1024, .17, (target['x'], target['y'])); raw(0)
+                        wait(lambda _text: json.loads(snapshot.read_text())['selected'] == target['id'],
+                             'original touch selects requested star')
                     report.update(flight_origin=galaxy['star'], flight_target=target)
-                    raw(1024, .17, (target['x'], target['y'])); raw(0)
-                    wait(lambda text: json.loads(snapshot.read_text())['selected'] == target['id'], 'original touch selects requested star')
                     if json.loads(snapshot.read_text())['jump_disabled']:
                         raise RuntimeError('Original jump button remains disabled for selected star')
                     capture(18, 'flight-galaxy-selected')

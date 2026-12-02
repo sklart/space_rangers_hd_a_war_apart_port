@@ -20,7 +20,7 @@ enum class Action : std::uint8_t {
   PrimaryFire, SecondaryFire, Move, Aim, IssueCommand, OpenCommandWheel,
   OpenMap, OpenTextKeyboard, QuickSave, BackToGame, MoveForward, MoveBackward,
   TurnLeft, TurnRight, ToggleAutopilot, CyclePrimaryWeapon, CycleSecondaryWeapon,
-  ToggleNavigationMode, OpenControllerSettings, Count
+  ToggleNavigationMode, OpenControllerSettings, CenterCamera, Count
 };
 using Mask = std::uint64_t;
 static_assert(static_cast<unsigned>(Action::Count) <= 64);
@@ -32,7 +32,7 @@ constexpr const char* Name(Action action) {
       "NextWeapon", "PrevWeapon", "PrimaryFire", "SecondaryFire", "Move", "Aim", "IssueCommand",
       "OpenCommandWheel", "OpenMap", "OpenTextKeyboard", "QuickSave", "BackToGame", "MoveForward",
       "MoveBackward", "TurnLeft", "TurnRight", "ToggleAutopilot", "CyclePrimaryWeapon", "CycleSecondaryWeapon",
-      "ToggleNavigationMode", "OpenControllerSettings"};
+      "ToggleNavigationMode", "OpenControllerSettings", "CenterCamera"};
   static_assert(sizeof(names) / sizeof(*names) == static_cast<unsigned>(Action::Count));
   return action < Action::Count ? names[static_cast<unsigned>(action)] : "Invalid";
 }
@@ -88,11 +88,12 @@ public:
       bind(Left, Action::NavigateLeft); bind(Right, Action::NavigateRight);
       bind(L, Action::PrevTab); bind(R, Action::NextTab);
       bind(ZR, Action::StartDrag);
+      if (context == Context::StarSystem) bind(Minus, Action::CenterCamera);
     }
     constexpr Mask chord = ZL | ZR | Minus;
     if (enable_quicksave && (accepted & chord) == chord) {
       next &= ~(Bit(Action::PrimaryFire) | Bit(Action::SecondaryFire) |
-                Bit(Action::ToggleAutopilot) | Bit(Action::StartDrag));
+                Bit(Action::ToggleAutopilot) | Bit(Action::StartDrag) | Bit(Action::CenterCamera));
       next |= Bit(Action::QuickSave);
     }
     Events result{next & ~previous, next, previous & ~next, 0, accepted, context, changed};

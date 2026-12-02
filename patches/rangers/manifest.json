@@ -39,7 +39,7 @@
         },
         "ab_MainForm.cpp": {
           "before": "79b1116a6d2b010d357357d8386dcc0dd57bc547905906bdb68f3a4f2e377ee8",
-          "after": "46700915dc30791a2400424aeb69e2beb0f8dec8273c55e1df6f76e87836d6f8"
+          "after": "bf53552080c00eb8bbd4f630bff9a58de4ceff75074419b390c5b0bd1476c283"
         },
         "ab_Object.cpp": {
           "before": "94f96d0409818104bd8be725b84b7ce4c015f1ff75d4dbc36149dc37b89eafad",
@@ -780,7 +780,7 @@
         },
         "fShip2.cpp": {
           "before": "fceb90ffe2f0c08c7a9a715ee3cc396751af5a22ba1ac5f45bdce9949ce8dab0",
-          "after": "3a9cec9396f130e7fd8bfc260d8de8b47cf21ca135d5b267317ef566f5f00c9c"
+          "after": "0f2ccda9ef8b4736b15bdcd43e57eeaa04e51fbd40445aa6986b73bdd9569b13"
         },
         "fTalk.cpp": {
           "before": "49ce972be7d8edf264d8c7aff7d8514590081c7dcee2c16ffacea74f4f059384",

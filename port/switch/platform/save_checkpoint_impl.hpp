@@ -7,7 +7,9 @@
 #include "units/EC_Buf.hpp"
 #include "units/EC_Expression.hpp"
 #include "units/aPlayer.hpp"
+#include "units/aItem.hpp"
 #include "units/aScript.hpp"
+#include "units/fShip2.hpp"
 #include "units/System.hpp"
 #include "types/aItem.hpp"
 #include "types/aPlanet.hpp"
@@ -59,7 +61,45 @@ inline void Observe(aGalaxy::TGalaxy* galaxy, const char* phase) {
     if (!std::getenv("E2E515_SAVE_CHECKPOINTS")) return;
     auto* player = aPlayer::GetPlayer();
     if (!galaxy || !player) throw std::runtime_error("save checkpoint missing world/player");
-    if (std::string_view(phase).starts_with("flight-")) {
+    const std::string_view event = phase;
+    if (event == "warehouse-fixture" && std::getenv("E2E515_STORAGE_FIXTURE")) {
+        auto* owner = fShip2::TfShip2::GetLocalStorageOwner();
+        if (!owner || !fShip2::TfShip2::CanUseLocalStorage()) {
+            std::fprintf(stderr, "FAIL HOST storage fixture owner=%d docked=%d ruins=%d\n",
+                owner != nullptr, player->IsDockedToShip(), player->RuinsMode);
+            throw std::runtime_error("storage fixture needs an accessible warehouse");
+        }
+        // Two stacks on opposite sides of the warehouse's first visible window.
+        galaxy->CheckIntegrityChecksum(101);
+        player->AddGoodsToPlayerStorage(aConst::t_Food, 1, 10, owner, 0);
+        player->AddGoodsToPlayerStorage(aConst::t_Medicine, 1, 20, owner, 21);
+        galaxy->PrimeIntegrityChecksum(101);
+        return;
+    }
+    if (std::getenv("E2E515_HANGAR_SERVICE_FIXTURE") &&
+        (event == "load" || event == "hangar-repair" || event == "hangar-refuel")) {
+        auto* hull = player->GetHull();
+        auto* tank = player->GetFuelTanks();
+        if (!hull || hull->Weight < 2 || !tank || tank->Capacity < 2)
+            throw std::runtime_error("hangar fixture needs a hull and equipped fuel tank");
+        if (event == "load") {
+            // Only the copied host fixture is seeded. The game still computes
+            // both prices and applies service through the original UI handlers.
+            galaxy->CheckIntegrityChecksum(101);
+            hull->HullPoints = hull->Weight - std::max(1, hull->Weight / 8);
+            tank->Fuel = tank->Capacity / 2;
+            player->RefreshDerivedStats(true);
+            galaxy->PrimeIntegrityChecksum(101);
+        }
+        std::fprintf(stderr,
+            "E2E515_HANGAR|{\"phase\":\"%s\",\"money\":%d,\"hull\":%d,\"max_hull\":%d,"
+            "\"fuel\":%d,\"max_fuel\":%d,\"repair_cost\":%d,\"refuel_cost\":%d}\n",
+            phase, player->Money, hull->HullPoints, hull->Weight, tank->Fuel, tank->Capacity,
+            aItem::TEquipment_CalculateRepairCost(hull), player->GetFullRefuelCost());
+        std::fflush(stderr);
+        if (event != "load") return;
+    }
+    if (event.starts_with("flight-")) {
         auto* target = player->Order == aShip::soJump ? pas::class_cast_if<aGalaxy::TStar*>(player->OrderTarget) : nullptr;
         auto* tank = player->GetFuelTanks();
         std::fprintf(stderr,

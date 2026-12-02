@@ -240,8 +240,9 @@ void Pump() {
           controller_actions::Action::NavigateLeft, controller_actions::Action::NavigateRight,
           controller_actions::Action::Inspect, controller_actions::Action::OpenContextAction,
           controller_actions::Action::PrevTab, controller_actions::Action::NextTab,
-          controller_actions::Action::OpenControllerSettings}) {
-        if ((sample.ui_focus || action == controller_actions::Action::OpenControllerSettings) &&
+          controller_actions::Action::OpenControllerSettings, controller_actions::Action::CenterCamera}) {
+        if ((sample.ui_focus || action == controller_actions::Action::OpenControllerSettings ||
+             action == controller_actions::Action::CenterCamera) &&
             (edge.first & controller_actions::Bit(action)))
           Enqueue(window, controller_messages::kMessage, static_cast<unsigned>(action), static_cast<int>(edge.second));
       }
