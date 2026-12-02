@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-manifest = json.loads((ROOT / "win32-import-manifest.json").read_text(encoding="utf-8"))
+manifest = json.loads((ROOT / "docs/archive/integration/fixtures/win32-import-manifest.json").read_text(encoding="utf-8"))
 symbols = sorted({entry["symbol"] for entry in manifest["imports"]
                   if entry["dll"].lower() == "okgf.dll"})
 header = (ROOT / "upstream/okgf/include/okgf.h").read_text(encoding="utf-8")

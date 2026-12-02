@@ -43,8 +43,8 @@ jobs:
       - name: E2E Win32 Compatibility Surface effective gate
         run: |
           python3 tools/audit_win32_surface.py --effective --build-root port/switch/build/e2e-game --check
-          python3 tools/audit_win32_surface.py --effective --build-root port/switch/build/e2e-game-combined-experiment --manifest win32-effective-combined-import-manifest.json --check
-          python3 tools/audit_win32_surface.py --effective --build-root port/switch/build/e2e-game-save-test --manifest win32-effective-save-test-import-manifest.json --check
+          python3 tools/audit_win32_surface.py --effective --build-root port/switch/build/e2e-game-combined-experiment --manifest docs/archive/integration/fixtures/win32-effective-combined-import-manifest.json --check
+          python3 tools/audit_win32_surface.py --effective --build-root port/switch/build/e2e-game-save-test --manifest docs/archive/integration/fixtures/win32-effective-save-test-import-manifest.json --check
           python3 tools/generate_win32_portable_cases.py --check
       - name: Verify pinned upstream remains clean
         if: always()

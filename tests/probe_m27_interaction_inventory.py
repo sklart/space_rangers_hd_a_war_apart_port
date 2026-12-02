@@ -25,10 +25,10 @@ def inventory(game_root: Path, project: Path):
               for node in all_nodes if node.path.startswith("ML/Style/")}
     nodes = [node for node in all_nodes if node.name in KNOWN_CONTROLS
              and not node.path.startswith("ML/Style/")]
-    previous = {row["path"]: row for row in read(project / "m25-eligibility.json")["after_gai"]["controls"]}
+    previous = {row["path"]: row for row in read(project / "docs/archive/milestones/fixtures/m25-eligibility.json")["after_gai"]["controls"]}
     current = {row["path"]: row for filename in (
-        "m26-graphbuf-inventory.json", "m26-scrollbar-inventory.json",
-        "m26-panel-scrollbar-inventory.json", "m26-edit-inventory.json")
+        "docs/archive/milestones/fixtures/m26-graphbuf-inventory.json", "docs/archive/milestones/fixtures/m26-scrollbar-inventory.json",
+        "docs/archive/milestones/fixtures/m26-panel-scrollbar-inventory.json", "docs/archive/milestones/fixtures/m26-edit-inventory.json")
         for row in read(project / filename)["controls"]}
     assert len(nodes) == 3375
     rows = []

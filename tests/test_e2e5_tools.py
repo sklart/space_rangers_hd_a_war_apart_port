@@ -73,7 +73,7 @@ class E2E5ToolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for relative in ("tools/generate_okgf_compat_exports.py",
-                             "win32-import-manifest.json", "upstream/okgf/include/okgf.h"):
+                             "docs/archive/integration/fixtures/win32-import-manifest.json", "upstream/okgf/include/okgf.h"):
                 source = ROOT / relative
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)

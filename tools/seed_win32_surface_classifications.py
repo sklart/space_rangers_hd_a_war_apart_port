@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-inventory = json.loads((ROOT / "win32-import-manifest.json").read_text(encoding="utf-8"))
+inventory = json.loads((ROOT / "docs/archive/integration/fixtures/win32-import-manifest.json").read_text(encoding="utf-8"))
 path = ROOT / "tools/win32_surface_classifications.json"
 data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {
     "imports": {}, "dynamic": {}, "direct": {}}

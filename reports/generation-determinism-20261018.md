@@ -56,7 +56,7 @@ Control использует точные package.hpp/package.cpp из лока�
 старым header, 329 остальных объектов переиспользованы. Это предотвращает смешивание
 layout std::vector<Package::OpenEntry>. Native generator, seed instrumentation, flags
 и OKGF совпадают. Control не откатывает весь порт к исходному commit и не меняет checkout.
-Builder: tools/e2e5_legacy_package_control.py; provenance в
+Builder: tools/archive/e2e5_legacy_package_control.py; provenance в
 port/switch/build/e2e5-host-game/legacy-package-control/report.json.
 
 | Host generation, от fixture input до final checkpoint | run 1 | run 2 | run 3 | median |
@@ -106,7 +106,7 @@ fGameSettings до/после совпали все 1348 секций: ordinary 
 3. Трижды последовательно запустить обычный tools/e2e5_host_game_probe.py с
    E2E511_HOST_GENERATION_SEED=314159 и E2E511_HOST_WORLD_SNAPSHOT=1,
    --auto-start-game --continue-after-frame, с теми же --cfg-file/--lang-file/ресурсами.
-4. Выполнить tools/e2e5_legacy_package_control.py в WSL после готового host build;
+4. Выполнить tools/archive/e2e5_legacy_package_control.py в WSL после готового host build;
    повторить три пробы с его binary и той же текущей library-dir/настройками.
 5. Передать report.json каждой пробы в --candidate (3 paths) и --baseline (3 paths)
    tools/e2e5_compare_generation.py. Exit 0 означает только заявленную host equivalence;

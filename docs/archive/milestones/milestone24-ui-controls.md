@@ -32,7 +32,7 @@ runtime.
 
 The occurrence-aware probe reads the installed release's `CFG/Main.dat`,
 `CacheData.dat`, language data, and package directories without changing them.
-Its machine-readable result is [m24-release-inventory.json](../../../m24-release-inventory.json).
+Its machine-readable result is [m24-release-inventory.json](fixtures/m24-release-inventory.json).
 M23 blocker occurrences counted the same physical control in overlapping
 candidate subtrees; they are not physical config counts.
 

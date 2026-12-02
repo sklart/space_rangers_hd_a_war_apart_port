@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SWITCH = ROOT / "port/switch"
 GAME = ROOT / "upstream/cpp"
 BUILD = SWITCH / "build/e2e-game"
-REPORT = ROOT / "e2e-build-report.json"
+REPORT = ROOT / "build/archive-switch/e2e-build-report.json"
 DEVKITPRO = Path(os.getenv("DEVKITPRO", "C:/devkitPro"))
 if os.name == "nt" and not DEVKITPRO.is_dir():
     DEVKITPRO = Path("C:/devkitPro")
@@ -168,16 +168,16 @@ def main() -> int:
         parser.error("--enable-experimental-saves requires --experimental-e2e4-combined")
     if args.experimental_e2e4_combined:
         BUILD = SWITCH / "build/e2e-game-combined-experiment"
-        REPORT = ROOT / "e2e4-combined-build-report.json"
+        REPORT = ROOT / "build/archive-switch/e2e4-combined-build-report.json"
         if args.enable_experimental_saves:
             BUILD = SWITCH / "build/e2e-game-save-test"
-            REPORT = ROOT / "e2e4-save-test-build-report.json"
+            REPORT = ROOT / "build/archive-switch/e2e4-save-test-build-report.json"
     elif args.experimental_quicksave:
         BUILD = SWITCH / "build/e2e-game-quicksave-experiment"
-        REPORT = ROOT / "e2e4-quicksave-build-report.json"
+        REPORT = ROOT / "build/archive-switch/e2e4-quicksave-build-report.json"
     elif args.experimental_audio_on:
         BUILD = SWITCH / "build/e2e-game-audio-experiment"
-        REPORT = ROOT / "e2e4-audio-build-report.json"
+        REPORT = ROOT / "build/archive-switch/e2e4-audio-build-report.json"
     if args.preflight_only:
         REPORT = BUILD / "preflight-report.json"
     if args.experimental_e2e4_combined:
@@ -314,18 +314,18 @@ def main() -> int:
         report["first_failure"] = {"phase": "Win32 source inventory", "exact_error": output}
         save(report)
         return 1
-    manifest_path = ROOT / ("win32-effective-save-test-import-manifest.json"
+    manifest_path = ROOT / ("docs/archive/integration/fixtures/win32-effective-save-test-import-manifest.json"
                             if args.enable_experimental_saves else
-                            "win32-effective-combined-import-manifest.json"
+                            "docs/archive/integration/fixtures/win32-effective-combined-import-manifest.json"
                             if args.experimental_e2e4_combined
-                            else "win32-effective-import-manifest.json")
+                            else "docs/archive/integration/fixtures/win32-effective-import-manifest.json")
     if args.performance_diagnostics:
         manifest_path = BUILD / "effective-import-manifest.json"
     generate_manifest = bool(args.performance_diagnostics and args.build_dir)
     if generate_manifest and not manifest_path.exists():
         # Seed the constants in the standalone entry point. Regenerate and
         # verify the actual import graph after writing the effective sources.
-        manifest_path = ROOT / "win32-effective-save-test-import-manifest.json"
+        manifest_path = ROOT / "docs/archive/integration/fixtures/win32-effective-save-test-import-manifest.json"
     if not manifest_path.is_file():
         report["first_failure"] = {"phase": "Win32 manifest stamp",
                                    "exact_error": "effective manifest is missing"}

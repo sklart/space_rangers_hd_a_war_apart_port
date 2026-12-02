@@ -35,7 +35,7 @@ def main():
         raise RuntimeError('Expected the real Save ON Switch compilation flags')
     subprocess.run([sys.executable, str(ROOT / 'tools/audit_win32_surface.py'), '--effective',
                     '--build-root', str(BUILD), '--manifest',
-                    str(ROOT / 'win32-effective-save-test-import-manifest.json'), '--check'],
+                    str(ROOT / 'docs/archive/integration/fixtures/win32-effective-save-test-import-manifest.json'), '--check'],
                    cwd=ROOT, check=True, timeout=120)
     mapping = json.loads((BUILD / 'effective-source-map.json').read_text())
     loop = ROOT / mapping['upstream/cpp/src/GI_MessageLoop.cpp']

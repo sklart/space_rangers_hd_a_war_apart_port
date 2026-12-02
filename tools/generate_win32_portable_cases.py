@@ -10,7 +10,7 @@ parser.add_argument("--check", action="store_true")
 args = parser.parse_args()
 items = set()
 optional_items = set()
-for name in ("win32-import-manifest.json", "win32-effective-import-manifest.json"):
+for name in ("docs/archive/integration/fixtures/win32-import-manifest.json", "docs/archive/integration/fixtures/win32-effective-import-manifest.json"):
     manifest = json.loads((ROOT / name).read_text(encoding="utf-8"))
     for entry in manifest["imports"]:
         if entry["classification"] == "PORTABLE":

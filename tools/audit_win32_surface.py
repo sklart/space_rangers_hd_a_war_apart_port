@@ -312,8 +312,8 @@ def main() -> int:
         return 0
     classification = json.loads(CLASSIFICATIONS.read_text(encoding="utf-8")) if CLASSIFICATIONS.exists() else {}
     result = scan(args.effective, classification, args.build_root, args.product)
-    output = args.manifest or ROOT / ("win32-effective-import-manifest.json" if args.effective
-                                     else "win32-import-manifest.json")
+    output = args.manifest or ROOT / ("docs/archive/integration/fixtures/win32-effective-import-manifest.json" if args.effective
+                                     else "docs/archive/integration/fixtures/win32-import-manifest.json")
     rendered = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
     stale = not output.exists() or output.read_text(encoding="utf-8") != rendered
     if stale and not args.check:

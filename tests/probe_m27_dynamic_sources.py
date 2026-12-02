@@ -43,12 +43,12 @@ def audit(game_root: Path, project: Path):
               for node in all_nodes if node.path.startswith("ML/Style/")}
     nodes = [node for node in all_nodes if node.name in KNOWN_CONTROLS
              and not node.path.startswith("ML/Style/")]
-    prior = {row["path"]: row for row in read(project / "m25-eligibility.json")["after_gai"]["controls"]}
+    prior = {row["path"]: row for row in read(project / "docs/archive/milestones/fixtures/m25-eligibility.json")["after_gai"]["controls"]}
     added = {row["path"]: row for kind, filename in (
-        ("GraphBuf", "m26-graphbuf-inventory.json"),
-        ("ScrollBar", "m26-scrollbar-inventory.json"),
-        ("PanelScrollBar", "m26-panel-scrollbar-inventory.json"),
-        ("Edit", "m26-edit-inventory.json"))
+        ("GraphBuf", "docs/archive/milestones/fixtures/m26-graphbuf-inventory.json"),
+        ("ScrollBar", "docs/archive/milestones/fixtures/m26-scrollbar-inventory.json"),
+        ("PanelScrollBar", "docs/archive/milestones/fixtures/m26-panel-scrollbar-inventory.json"),
+        ("Edit", "docs/archive/milestones/fixtures/m26-edit-inventory.json"))
         for row in read(project / filename)["controls"]}
     def eligible(node):
         row = added.get(node.unique_path) or prior.get(node.unique_path)
@@ -83,7 +83,7 @@ def audit(game_root: Path, project: Path):
 
     source_root = project / "upstream/cpp/src"
     graphbuf = []
-    for row in read(project / "m26-graphbuf-inventory.json")["controls"]:
+    for row in read(project / "docs/archive/milestones/fixtures/m26-graphbuf-inventory.json")["controls"]:
         path = row["path"]
         name = by_path[path].last("Name") or ""
         screen = path.split("/")[1].split("#")[0]
