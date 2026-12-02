@@ -562,7 +562,8 @@
                  }
 --- a/GI_MessageLoop.cpp
 +++ b/GI_MessageLoop.cpp
-@@ -1,3 +1,18 @@
+@@ -1,3 +1,19 @@
++#include "rangers_frame_work.hpp"
 +#include "rgb565_presentation.hpp"
 +#if defined(E2E5_HOST_SDL_WINDOW)
 +#include "e2e516_map_probe.hpp"
@@ -581,7 +582,7 @@
  #include "layout/GI_MessageLoop.hpp"
  #include "types/BreakMessageGIException.hpp"
  #include "types/Direct3D9.hpp"
-@@ -29,6 +44,16 @@
+@@ -29,6 +45,16 @@
  #include "units/WindowsSdk.hpp"
  #include "units/aMyFunction.hpp"
  
@@ -598,7 +599,7 @@
  namespace GI_MessageLoop {
      // Nested helper of TObjectGI.LoadFromBlock; creates recognized controls and descends through other blocks.
      void LoadConfiguredChildren(EC_BlockPar::TBlockParEC* Block, TObjectGI* Self);
-@@ -806,13 +831,40 @@
+@@ -806,13 +832,40 @@
          Child = FirstChild;
          while (Child != nullptr) {
              if (Child->Active && EC_Struct::IntersectRects(Intersection, ClipRect, Child->HitTestBounds)) {
@@ -639,7 +640,7 @@
          GR_Rect::TRectGR* RectNode{};
          std::int32_t Stage{};
          WindowsSdk::TRect DrawRect{};
-@@ -837,6 +889,9 @@
+@@ -837,6 +890,9 @@
                      while (RectNode != nullptr) {
                          Stage = 5;
                          if (EC_Struct::IntersectRects(DrawRect, RectNode->Bounds, Intersection)) {
@@ -649,10 +650,14 @@
                              Draw(DrawRect);
                          }
                          RectNode = RectNode->Next;
-@@ -1234,15 +1289,31 @@
+@@ -1234,15 +1290,35 @@
  
      // Leaves queued rectangles in place.
      void TMessageLoopGI::DrawQueuedUpdateRects() {
++        const auto screen = srhd_awa::platform::renderer_platform::CurrentRgb565Screen();
++        const srhd_awa::platform::rangers_frame_work::Scope work(
++            srhd_awa::platform::rangers_frame_work::Phase::Draw, screen,
++            screen == GlobalsV::screenArcadeBattle, screen == GlobalsV::screenStarMap);
 +        srhd_awa::platform::renderer_platform::SceneFrameBegin(this);
 +        static srhd_awa::platform::legacy_stage_profiler::Window e2e_dirty_profile{"dirty"};
 +        e2e_dirty_profile.Enter(30);
@@ -686,7 +691,7 @@
      }
  
      // Sets PendingRedraw and traverses queued drawing through the root tree.
-@@ -1256,6 +1327,7 @@
+@@ -1256,6 +1332,7 @@
      // Clears RegionDrawPending.
      void TMessageLoopGI::FinishQueuedDraw() {
          RegionDrawPending = false;
@@ -694,7 +699,7 @@
      }
  
      void TMessageLoopGI::CommitFrameDraw() {
-@@ -1271,6 +1343,41 @@
+@@ -1271,6 +1348,41 @@
      }
  
      std::int32_t TMessageLoopGI::Run() {
@@ -736,7 +741,7 @@
          std::int32_t Result{};
          std::uint32_t LastCaretTick{};
          std::uint32_t Tick{};
-@@ -1279,17 +1386,31 @@
+@@ -1279,17 +1391,31 @@
          std::uint32_t RecordingTime{};
          GI_GraphBuf::TGraphBufGI* Background{};
          std::int32_t Stage = 0;
@@ -768,7 +773,7 @@
              WindowsSdk::GetCursorPos(Point);
              if (GR_Main::Direct3DPresentParameters.Windowed) {
                  WindowsSdk::ScreenToClient(GR_Main::MainWindowHandle, Point);
-@@ -1299,41 +1420,104 @@
+@@ -1299,41 +1425,104 @@
                  SetCursorActive(true);
              }
              TimerTick = MMSystem::timeGetTime();
@@ -874,7 +879,7 @@
                      LastCaretTick = Tick;
                      if (CaretBlinkOn == true) {
                          CaretBlinkOn = false;
-@@ -1345,12 +1529,19 @@
+@@ -1345,12 +1534,19 @@
                      }
                  }
                  if (!GlobalsV::MemorySnapshotActive) {
@@ -894,7 +899,7 @@
                          if (PopUp::PopupController == nullptr) {
                              DrawQueuedUpdateRects();
                          } else {
-@@ -1364,12 +1555,50 @@
+@@ -1364,12 +1560,50 @@
                          GlobalsV::PostLoadScreenId = GlobalsV::FormToId(this);
                          break;
                      }
@@ -945,7 +950,7 @@
                          RecordingTime = MMSystem::timeGetTime();
                          GR_Main::CaptureRecordingFrame();
                          RecordingTime = MMSystem::timeGetTime() - RecordingTime;
-@@ -1380,18 +1609,26 @@
+@@ -1380,18 +1614,26 @@
                              NextTimerToProcess = NextTimerToProcess->Next;
                          }
                      }
@@ -972,7 +977,7 @@
                      for (auto cpp_range_2 = pas::for_to<std::int32_t>(0, pas::list_count(SoundGroupList) - 1); cpp_range_2.next(Index); ) {
                          if (pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->Section == 0 || pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->Section == SoundSection) {
                              pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->PlayIfDue();
-@@ -1399,7 +1636,9 @@
+@@ -1399,7 +1641,9 @@
                      }
                  }
              }
@@ -982,7 +987,7 @@
              try {
                  RootUiObject->OnMouseLeave();
                  RefreshMouseAfterCode = false;
-@@ -1418,22 +1657,46 @@
+@@ -1418,22 +1662,46 @@
              if (GR_Main::CustomCursorEnabled) {
                  SetCursorActive(false);
              }
@@ -1029,7 +1034,7 @@
              auto cpp_exception_2 = pas::caught_object();
              if (pas::Exception* E_2 = pas::class_cast_if<pas::Exception*>(cpp_exception_2)) {
                  GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({static_cast<pas::AnsiString>(pas::class_name(pas::class_type(E_2))), " ", E_2->message}));
-@@ -1446,6 +1709,41 @@
+@@ -1446,6 +1714,41 @@
      }
  
      std::int32_t TMessageLoopGI::RunContinuous() {
@@ -1071,7 +1076,7 @@
          std::int32_t Result{};
          WindowsSdk::TPoint Point{};
          std::uint32_t FrameTime{};
-@@ -1456,87 +1754,182 @@
+@@ -1456,87 +1759,182 @@
          std::uint32_t RecordingTime{};
          std::int32_t Index{};
          std::int32_t Stage = 0;
@@ -1259,30 +1264,40 @@
                          FramesPerSecond = FrameCount * 2;
                          LastFpsTick = MMSystem::timeGetTime();
                          FrameCount = 0;
-@@ -1546,14 +1939,38 @@
+@@ -1546,14 +1944,44 @@
                              cpp_arg_2->SetText(cpp_arg);
                          }
                      }
 -                    for (auto cpp_range_2 = pas::for_to<std::int32_t>(0, static_cast<std::int32_t>(FrameTime + CarryTicks - 1)); cpp_range_2.next(Index); ) {
+-                        Stage = 23;
+-                        AdvanceTimerTick();
+-                        if (PopUp::PopupController != nullptr) {
+-                            PopUp::PopupController->AdvancePopups(TimerTick);
 +                    const bool e2e_arcade = GlobalsV::RegisteredScreens[GlobalsV::screenArcadeBattle] == this;
 +                    const auto e2e_film_ms = srhd_awa::platform::ContinuousTimerMillis(FrameTime, CarryTicks, false);
 +                    if (e2e_arcade) e2e_timer_debt.Add(FrameTime, CarryTicks);
 +                    std::uint32_t e2e_delivered_ms = 0;
-+                    for (Index = 0; e2e_arcade ? e2e_timer_debt.TakeOne() :
-+                         static_cast<std::uint32_t>(Index) < e2e_film_ms; ++Index) {
-+                        ++e2e_delivered_ms;
-                         Stage = 23;
-+                        e2e_progress.Mark(23);
-                         AdvanceTimerTick();
-                         if (PopUp::PopupController != nullptr) {
-                             PopUp::PopupController->AdvancePopups(TimerTick);
++                    {
++                        const auto screen = srhd_awa::platform::renderer_platform::CurrentRgb565Screen();
++                        const srhd_awa::platform::rangers_frame_work::Scope work(
++                            srhd_awa::platform::rangers_frame_work::Phase::Simulation, screen,
++                            e2e_arcade, screen == GlobalsV::screenStarMap);
++                        for (Index = 0; e2e_arcade ? e2e_timer_debt.TakeOne() :
++                             static_cast<std::uint32_t>(Index) < e2e_film_ms; ++Index) {
++                            ++e2e_delivered_ms;
++                            Stage = 23;
++                            e2e_progress.Mark(23);
++                            AdvanceTimerTick();
++                            if (PopUp::PopupController != nullptr) {
++                                PopUp::PopupController->AdvancePopups(TimerTick);
++                            }
++                            // Yield only between callbacks. The next outer loop
++                            // polls input and presents before consuming more debt.
++                            if (e2e_arcade && (ExitCode != 0 ||
++                                MMSystem::timeGetTime() - ProcessingTime >=
++                                    srhd_awa::platform::ContinuousTimerDebt::BatchBudgetMs)) break;
                          }
-+                        // Yield only between callbacks. The next outer loop
-+                        // polls input and presents before consuming more debt.
-+                        if (e2e_arcade && (ExitCode != 0 ||
-+                            MMSystem::timeGetTime() - ProcessingTime >=
-+                                srhd_awa::platform::ContinuousTimerDebt::BatchBudgetMs)) break;
-+                    }
+                     }
 +                    if (e2e_arcade) srhd_awa::platform::performance_diagnostics::TickBatch(e2e_timer_debt.Pending(), e2e_delivered_ms);
 +                    if (e2e_arcade && MMSystem::timeGetTime() - e2e_debt_log_tick >= 5000u) {
 +                        e2e_debt_log_tick = MMSystem::timeGetTime();
@@ -1293,13 +1308,13 @@
 +                            MMSystem::timeGetTime() - ProcessingTime,
 +                            srhd_awa::platform::ContinuousTimerDebt::BatchBudgetMs);
 +                        srhd_awa::platform::stage_log::Log(detail);
-                     }
++                    }
                      Stage = 24;
 +                    e2e_progress.Mark(24);
                      for (auto cpp_range_3 = pas::for_to<std::int32_t>(0, pas::list_count(SoundGroupList) - 1); cpp_range_3.next(Index); ) {
                          if (pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->Section == 0 || pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->Section == SoundSection) {
                              pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->PlayIfDue();
-@@ -1561,18 +1978,21 @@
+@@ -1561,18 +1989,21 @@
                      }
                      if (GlobalsV::MusicEnabled && static_cast<std::uint8_t>(GR_Main::MusicManager->HasSelectedMusic() ^ 1)) {
                          Stage = 25;
@@ -1325,7 +1340,7 @@
              try {
                  RootUiObject->OnMouseLeave();
                  RefreshMouseAfterCode = false;
-@@ -1592,21 +2012,31 @@
+@@ -1592,21 +2023,31 @@
                  SetCursorActive(false);
              }
              Stage = 28;
@@ -1357,12 +1372,16 @@
              GI_MessageLoop::PopMessageLoop(this);
          } catch (...) {
              auto cpp_exception_2 = pas::caught_object();
-@@ -1680,6 +2110,46 @@
+@@ -1680,6 +2121,50 @@
  
      // Dispatches mouse/keyboard messages, deferred UI code and layout-inspector keys. Button coordinates are unsigned words; move and wheel coordinates are signed.
      void TMessageLoopGI::ProcessWindowMessage(std::uint32_t Message, std::uint32_t WParam, std::int32_t LParam) {
 +        srhd_awa::platform::stage_log::UiProgressScope e2e_progress(CampaignScreenIdOrNone(this), 3);
 +        srhd_awa::platform::renderer_platform::Rgb565ScreenScope presentation_screen(CampaignScreenIdOrNone(this));
++        const auto screen = srhd_awa::platform::renderer_platform::CurrentRgb565Screen();
++        const srhd_awa::platform::rangers_frame_work::Scope work(
++            srhd_awa::platform::rangers_frame_work::Phase::Input, screen,
++            screen == GlobalsV::screenArcadeBattle, screen == GlobalsV::screenStarMap);
 +        static std::int32_t input_screen = -1;
 +        static unsigned input_moves = 0, input_buttons = 0;
 +        static int input_generation = -1;
@@ -1404,7 +1423,7 @@
          WindowsSdk::TPoint Point{};
          std::int32_t MoveStep{};
          std::uint8_t BreakAfterDoubleClick{};
-@@ -1704,7 +2174,9 @@
+@@ -1704,7 +2189,9 @@
              return;
          }
          std::int32_t Stage = 0;
@@ -1414,7 +1433,7 @@
              if (Message == MessagesSdk::WM_MOUSEMOVE) {
                  Point.X = static_cast<std::int16_t>(LParam);
                  Point.Y = static_cast<std::int16_t>(pas::shr(LParam, 16));
-@@ -1716,6 +2188,7 @@
+@@ -1716,6 +2203,7 @@
                  }
                  if (!GlobalsV::ScaleViewportToWindow) {
                      Stage = 1;
@@ -1422,7 +1441,7 @@
                      NewOffset.X = GR_Main::ViewportOffset.X + (pas::shr(GR_Main::PresentationWidth, 1) - Point.X);
                      NewOffset.Y = GR_Main::ViewportOffset.Y + (pas::shr(GR_Main::PresentationHeight, 1) - Point.Y);
                      if (NewOffset.X > 0) {
-@@ -1737,6 +2210,7 @@
+@@ -1737,6 +2225,7 @@
                          Point.Y = pas::shr(GR_Main::PresentationHeight, 1);
                      }
                      Stage = 2;
@@ -1430,13 +1449,16 @@
                      if (GR_Main::ViewportOffset.X != NewOffset.X || GR_Main::ViewportOffset.Y != NewOffset.Y) {
                          IgnoreWarpMouseMove = true;
                          WindowsSdk::ClientToScreen(GR_Main::MainWindowHandle, Point);
-@@ -1746,75 +2220,93 @@
+@@ -1746,75 +2235,96 @@
                      GR_Main::ViewportOffset = NewOffset;
                  }
                  Stage = 3;
 +                e2e_progress.Mark(3);
                  ConvertMousePointToViewport();
                  if (CursorControl->Active == true) {
++                    if (screen == GlobalsV::screenArcadeBattle || screen == GlobalsV::screenStarMap)
++                        srhd_awa::platform::rangers_frame_work::PointerDispatched(screen,
++                            srhd_awa::platform::win32_compat::CurrentMessageIsTouch());
                      pas::checked_cast<GI_Cursor::TCursorGI*>(CursorControl)->SetPosition(Point);
                  }
                  Stage = 4;
@@ -1524,7 +1546,7 @@
                      {
                          const pas::WideString& cpp_arg = pas::concat_wide({DebugControl->ControlName, u" (", static_cast<pas::WideString>(pas::class_name(pas::class_type(DebugControl))), u") Pos=", pas::wide_int_to_str(DebugControl->LocalPosition.X), u",", pas::wide_int_to_str(DebugControl->LocalPosition.Y)});
                          GI_Label::TLabelGI* cpp_arg_2 = pas::checked_cast<GI_Label::TLabelGI*>(StatusLabel);
-@@ -1823,18 +2315,22 @@
+@@ -1823,18 +2333,22 @@
                  }
              } else if (Message == MessagesSdk::WM_RBUTTONUP) {
                  Stage = 21;
@@ -1547,7 +1569,7 @@
                      BreakAfterDoubleClick = true;
                      try {
                          RootUiObject->ProcessLeftButtonDown(WParam, Point);
-@@ -1847,6 +2343,7 @@
+@@ -1847,6 +2361,7 @@
                          }
                      }
                      Stage = 25;
@@ -1555,7 +1577,7 @@
                      RootUiObject->ProcessLeftButtonDoubleClick(WParam, Point);
                      if (BreakAfterDoubleClick) {
                          GI_Main::BreakUiMessage();
-@@ -1854,10 +2351,12 @@
+@@ -1854,10 +2369,12 @@
                  }
              } else if (Message == MessagesSdk::WM_RBUTTONDBLCLK) {
                  Stage = 26;
@@ -1568,7 +1590,7 @@
                      BreakAfterDoubleClick = true;
                      try {
                          RootUiObject->ProcessRightButtonDown(WParam, Point);
-@@ -1870,6 +2369,7 @@
+@@ -1870,6 +2387,7 @@
                          }
                      }
                      Stage = 28;
@@ -1576,7 +1598,7 @@
                      RootUiObject->ProcessRightButtonDoubleClick(WParam, Point);
                      if (BreakAfterDoubleClick) {
                          GI_Main::BreakUiMessage();
-@@ -1877,38 +2377,48 @@
+@@ -1877,38 +2395,48 @@
                  }
              } else if (Message == MessagesSdk::WM_CHAR) {
                  Stage = 29;
@@ -1625,7 +1647,7 @@
                      if (WParam == WindowsSdk::VK_UP) {
                          DebugControl->SetPosition(ClassesImports::Point(DebugControl->LocalPosition.X, DebugControl->LocalPosition.Y - MoveStep));
                      } else if (WParam == WindowsSdk::VK_DOWN) {
-@@ -1919,6 +2429,7 @@
+@@ -1919,6 +2447,7 @@
                          DebugControl->SetPosition(ClassesImports::Point(DebugControl->LocalPosition.X + MoveStep, DebugControl->LocalPosition.Y));
                      }
                      Stage = 39;
@@ -1633,7 +1655,7 @@
                      {
                          const pas::WideString& cpp_arg_3 = pas::concat_wide({DebugControl->ControlName, u" (", static_cast<pas::WideString>(pas::class_name(pas::class_type(DebugControl))), u") Pos=", pas::wide_int_to_str(DebugControl->LocalPosition.X), u",", pas::wide_int_to_str(DebugControl->LocalPosition.Y)});
                          GI_Label::TLabelGI* cpp_arg_4 = pas::checked_cast<GI_Label::TLabelGI*>(StatusLabel);
-@@ -1926,16 +2437,20 @@
+@@ -1926,16 +2455,20 @@
                      }
                  } else if (StatusLabel->Active && DebugControl == nullptr) {
                      Stage = 40;
@@ -1654,7 +1676,7 @@
              for (auto cpp_range = pas::for_to<std::int32_t>(0, pas::list_count(DeferredCodeBlocks) - 1); cpp_range.next(Index); ) {
                  ExecuteUiCode(pas::list_at<EC_BlockPar::TBlockParEC>(DeferredCodeBlocks, Index), 0u);
              }
-@@ -2109,6 +2624,8 @@
+@@ -2109,6 +2642,8 @@
  
      // May wait for a timer or Windows message; zero RepeatMs still repeats.
      void TMessageLoopGI::ProcessCallbackTimers() {
@@ -1663,7 +1685,7 @@
          PCallbackTimerGI Timer{};
          std::int32_t WaitMs{};
          WindowsImports::THandle Handle{};
-@@ -2130,6 +2647,7 @@
+@@ -2130,6 +2665,7 @@
              NextTimerToProcess = NextTimerToProcess->Next;
              Timer->DueTick = NowTick + static_cast<std::uint32_t>(Timer->RepeatMs);
              ReinsertCallbackTimer(Timer);
@@ -1671,7 +1693,7 @@
              Timer->Callback(Timer, Timer->UserData);
          }
          NextTimerToProcess = nullptr;
-@@ -2140,7 +2658,7 @@
+@@ -2140,7 +2676,7 @@
      }
  
      // Computes DueTick from the stored TimerTick, not a new clock sample.

@@ -89,12 +89,12 @@ def windows_battle_suite(output: Path, args) -> None:
     engine, rangers, okgf, link = (output / name for name in ("engine", "rangers", "okgf", "link"))
     tools = ROOT / "tools"
     run_checked(output, "matrixgame-build", sys.executable, tools / "matrixgame_reference_native_run_build.py",
-                "--product", "--output", engine)
+                "--product", "--output", engine, "--jobs", str(args.jobs))
     run_checked(output, "rangers-build", sys.executable, tools / "matrixgame_reference_rangers_objects.py",
                 "--host-report", args.host_report, "--matrixlib-source", engine / "core/prepared-source",
                 "--output", rangers, "--jobs", str(args.jobs))
     run_checked(output, "okgf-build", sys.executable, tools / "matrixgame_reference_okgf_build.py",
-                "--product", "--output", okgf)
+                "--product", "--output", okgf, "--jobs", str(args.jobs))
     host_report = json.loads(args.host_report.read_bytes())
     windows_okgf = json.loads((okgf / "result.json").read_bytes())["source_preparation"]
     if windows_okgf != host_report["source_preparation"]["okgf"]:

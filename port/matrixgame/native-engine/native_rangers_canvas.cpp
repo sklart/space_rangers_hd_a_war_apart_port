@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_rangers_canvas.hpp"
+#include "frame_intervals.hpp"
 #include "rangers_canvas_pixels.hpp"
 #include "rangers_canvas_state.hpp"
 #include "platform_switch.hpp"
@@ -8,15 +9,21 @@
 #include "native_diagnostic_journal.hpp"
 #include "transition_backend.hpp"
 #include "../../switch/platform/rgb565_presentation.hpp"
+#include "../../switch/platform/rangers_frame_work.hpp"
 #include <algorithm>
 #include <cstdio>
 namespace srhd_awa::matrixgame {
 namespace p=platform3g;
 namespace renderer=srhd_awa::platform::renderer_platform;
+namespace frame_work=srhd_awa::platform::rangers_frame_work;
 struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
  p::DekoDevice& device;
  profile_clock::Timestamp perf_start{},perf_previous_frame{};
- std::uint64_t perf_frames{},perf_copy_us{},perf_present_us{},perf_total_us{},perf_max_gap_us{};
+ std::uint64_t perf_frames{},perf_copy_us{},perf_present_us{},perf_total_us{};
+ FrameIntervals perf_intervals;
+ struct PointerWork {std::uint64_t calls{},sum{},maximum{};};
+ std::array<PointerWork,2> pointer_work{};
+ bool perf_has_previous_frame{};
  int perf_screen{};
  struct Texture {
   IDirect3DTexture9* value{};
@@ -35,13 +42,19 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
  renderer::PresentationDiagnostics Present(const void* pixels,int pitch,int width,int height)override{
   const auto frame_start=profile_clock::Now();
   const auto screen=renderer::CurrentRgb565Screen();
+  const auto pointer_dispatches=frame_work::TakePointerDispatches(screen);
   if(screen!=perf_screen){
    perf_screen=screen;
-   perf_frames=perf_copy_us=perf_present_us=perf_total_us=perf_max_gap_us=0;
+   perf_frames=perf_copy_us=perf_present_us=perf_total_us=0;
+   perf_intervals.Reset();
+   pointer_work={};
+   perf_has_previous_frame=false;
   }
   if(!perf_frames)perf_start=frame_start;
-  else perf_max_gap_us=std::max(perf_max_gap_us,profile_clock::ElapsedMicroseconds(perf_previous_frame,frame_start));
+  if(perf_has_previous_frame)
+   perf_intervals.Add(profile_clock::ElapsedMicroseconds(perf_previous_frame,frame_start));
   perf_previous_frame=frame_start;
+  perf_has_previous_frame=true;
   if(!pixels)throw std::invalid_argument("native Rangers canvas pixels missing");
   // Never let this presenter's rollback cancel a frame owned by MatrixGame.
   if(device.HasNativeFrame())throw std::logic_error("native frame already acquired");
@@ -58,19 +71,11 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   Texture pending;
   auto* frame_texture=texture.value;
   if(!frame_texture || texture.width!=width || texture.height!=height){
-   p::CheckDeviceResult(native_texture::CreateCanvas(device.TextureSession(),width,height,&pending.value),"Rangers RGB565 managed texture Create");
+   p::CheckDeviceResult(native_texture::CreateStreamedCanvas(device.TextureSession(),width,height,&pending.value),"Rangers RGB565 streamed texture Create");
    pending.width=width;pending.height=height;
    frame_texture=pending.value;
   }
-  legacy_texture::LockedRect lock{};p::CheckDeviceResult(native_texture::Lock(frame_texture,0,&lock,nullptr,0),"Rangers RGB565 Lock");
-  // Lock always supplies a tight native allocation. Check before touching it.
-  try{
-   if(!lock.pBits || lock.Pitch<width*2)throw std::runtime_error("Rangers RGB565 invalid native texture lock");
-   rangers_canvas::CopyRows(plan,{static_cast<const std::byte*>(pixels),plan.source_bytes},pitch,
-    {static_cast<std::byte*>(lock.pBits),std::size_t(lock.Pitch)*height},lock.Pitch);
-  }catch(...){native_texture::Unlock(frame_texture,0);throw;}
-  p::CheckDeviceResult(native_texture::Unlock(frame_texture,0),"Rangers RGB565 Unlock");
-  p::CheckDeviceResult(device.BindBorrowedTexture(0,frame_texture),"Rangers canvas bind RGB565");
+  device.BeginNativeCanvasFrame(frame_texture,{static_cast<const std::byte*>(pixels),plan.source_bytes},pitch,0xff000000);
   const auto copy_end=profile_clock::Now();
   for(const auto& word:rangers_canvas::CanvasRaster)
    p::CheckDeviceResult(device.SetRenderState(static_cast<RasterRegister>(word.id),word.value),"Rangers canvas raster state");
@@ -80,7 +85,7 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   for(const auto [reg,value]:std::array<std::pair<unsigned,unsigned>,7>{{{1,2},{2,2},{4,2},{5,2},{11,0},{24,0},{28,1}}})
    p::CheckDeviceResult(device.SetTextureStageState(0,static_cast<p::TextureStageRegister>(reg),value),"Rangers canvas texture select");
   p::CheckDeviceResult(device.SetTextureStageState(1,static_cast<p::TextureStageRegister>(1),1),"Rangers canvas disable stage1");
-  device.BeginNativeFrame(0xff000000);p::CheckDeviceResult(device.NativeBeginScene(),"Rangers canvas BeginScene");
+  p::CheckDeviceResult(device.NativeBeginScene(),"Rangers canvas BeginScene");
   p::CheckDeviceResult(device.SetVideoViewport({0,0,std::uint32_t(ow),std::uint32_t(oh),0,1}),"Rangers canvas full viewport");
   const float left=float(plan.x)-.5f,top=float(plan.y)-.5f,right=float(plan.x+plan.draw_width)-.5f,bottom=float(plan.y+plan.draw_height)-.5f;
   const std::array<rangers_canvas::Vertex,4> vertices{{{left,top,0,1,0xffffffff,0,0},{left,bottom,0,1,0xffffffff,0,1},{right,top,0,1,0xffffffff,1,0},{right,bottom,0,1,0xffffffff,1,1}}};
@@ -89,6 +94,15 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   const auto present_start=profile_clock::Now();
   device.PresentNativeFrame();
   const auto present_end=profile_clock::Now();
+  if(pointer_dispatches[0] || pointer_dispatches[1]){
+   const auto now=platform::clock::Microseconds();
+   for(unsigned source=0;source<pointer_dispatches.size();++source){
+    if(!pointer_dispatches[source])continue;
+    auto& work=pointer_work[source];
+    const auto elapsed=now-pointer_dispatches[source];
+    ++work.calls;work.sum+=elapsed;work.maximum=std::max(work.maximum,elapsed);
+   }
+  }
   p::CheckDeviceResult(state->Restore(),"Rangers canvas restore caller state");state.reset();restore.done=true;
   if(pending.value)texture.Swap(pending);
   const auto end=profile_clock::Now();
@@ -98,11 +112,22 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   perf_total_us+=profile_clock::ElapsedMicroseconds(frame_start,end);
   if(profile_clock::HasElapsedMilliseconds(perf_start,end,5000)){
    const auto elapsed=profile_clock::ElapsedMicroseconds(perf_start,end);
-   std::printf("[UI_PERF] screen=%d frames=%llu elapsed_us=%llu fps=%.2f avg_prepare_us=%llu avg_present_us=%llu avg_canvas_us=%llu max_frame_gap_us=%llu\n",
+   const auto gaps=perf_intervals.Read();
+   std::printf("[UI_PERF] screen=%d frames=%llu elapsed_us=%llu fps=%.2f avg_prepare_us=%llu avg_present_us=%llu avg_canvas_us=%llu max_frame_gap_us=%llu gap_samples=%llu gap_percentiles_valid=%u p50_gap_us=%llu p95_gap_us=%llu p99_gap_us=%llu over_33ms=%llu over_50ms=%llu over_100ms=%llu\n",
     perf_screen,(unsigned long long)perf_frames,(unsigned long long)elapsed,double(perf_frames)*1'000'000.0/double(elapsed),
     (unsigned long long)(perf_copy_us/perf_frames),(unsigned long long)(perf_present_us/perf_frames),(unsigned long long)(perf_total_us/perf_frames),
-    (unsigned long long)perf_max_gap_us);
-   perf_frames=perf_copy_us=perf_present_us=perf_total_us=perf_max_gap_us=0;
+    (unsigned long long)gaps.maximum_us,(unsigned long long)gaps.count,unsigned(gaps.percentiles_valid),
+    (unsigned long long)gaps.p50_us,(unsigned long long)gaps.p95_us,(unsigned long long)gaps.p99_us,
+    (unsigned long long)gaps.over_33ms,(unsigned long long)gaps.over_50ms,(unsigned long long)gaps.over_100ms);
+   for(unsigned source=0;source<pointer_work.size();++source){
+    const auto& work=pointer_work[source];
+    if(work.calls)std::printf("[UI_INPUT] screen=%d source=%s samples=%llu avg_dispatch_to_present_us=%llu max_dispatch_to_present_us=%llu\n",
+     perf_screen,source?"touch":"pointer",(unsigned long long)work.calls,
+     (unsigned long long)(work.sum/work.calls),(unsigned long long)work.maximum);
+   }
+   pointer_work={};
+   perf_frames=perf_copy_us=perf_present_us=perf_total_us=0;
+   perf_intervals.Reset();
   }
   return {true,true,true,ow,oh,plan.x,plan.y,plan.draw_width,plan.draw_height};
  }

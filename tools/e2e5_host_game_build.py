@@ -26,7 +26,7 @@ from e2e5_ui_width_overrides import apply as apply_ui_width_overrides
 from e2e_runtime_overrides import prepare_runtime_overlay
 from e2e_source_overrides import generated_source
 from prepare_rangers_sources import PORTABLE_REPLACEMENTS, original_units, prepare_game, prepare_runtime
-from source_patches import clean_revision, prepare
+from source_patches import clean_revision, prepare, relative_path, write_changed
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -252,6 +252,21 @@ def checked_switch_sources(metadata: Path) -> tuple[Path, dict, Path, dict]:
     return arm, arm_map, runtime, report
 
 
+def historical_patch_manifest(git: str, commit: str, name: str, output: Path) -> Path:
+    directory = Path("patches") / name
+
+    def read_at(path: Path) -> bytes:
+        return subprocess.check_output([git, "show", f"{commit}:{path.as_posix()}"], cwd=ROOT)
+
+    raw_manifest = read_at(directory / "manifest.json")
+    for group in json.loads(raw_manifest)["groups"]:
+        patch = relative_path(group["patch"])
+        write_changed(output / patch, read_at(directory / patch))
+    result = output / "manifest.json"
+    write_changed(result, raw_manifest)
+    return result
+
+
 def main() -> int:
     global BUILD
     parser = argparse.ArgumentParser(description=__doc__)
@@ -264,12 +279,15 @@ def main() -> int:
                                   help="compile effective sources from a current Switch source-build.json")
     source_selection.add_argument("--product", action="store_true",
                                   help="prepare the checked product sources locally")
+    parser.add_argument("--rangers-patches-at", help="use committed Rangers and runtime patches")
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--profile", choices=("functional", "debug", "optimized"),
                         default="functional")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    if args.rangers_patches_at and not args.product:
+        parser.error("--rangers-patches-at requires --product")
     if args.profile != "functional":
         BUILD = SWITCH / "build/e2e5-host-game" / args.profile
     if args.product:
@@ -289,13 +307,24 @@ def main() -> int:
     use_switch_sources = args.switch_effective or args.source_build is not None
     checked_product = args.product or args.source_build is not None
     product_inputs = {}
+    patch_commit = None
     okgf_source = ROOT / "upstream/okgf"
     if args.product:
         overlay_headers = BUILD / "rangers/source-overlay"
         runtime_headers = BUILD / "rangers/runtime-preparation/source"
         revision = clean_revision(GAME, "git")
-        product_inputs["rangers"] = prepare_game(ROOT, overlay_headers, revision, "git")
-        product_inputs["runtime"] = prepare_runtime(ROOT, runtime_headers, revision, "git")
+        if args.rangers_patches_at:
+            patch_commit = command([git, "rev-parse", "--verify", "--end-of-options",
+                                    f"{args.rangers_patches_at}^{{commit}}"]).strip()
+            reference = BUILD / "reference-patches" / patch_commit
+            manifest = historical_patch_manifest(git, patch_commit, "rangers", reference / "rangers")
+            runtime_manifest = historical_patch_manifest(git, patch_commit, "rangers-runtime", reference / "runtime")
+            product_inputs["rangers"] = prepare(GAME / "src", overlay_headers, manifest, revision, "git")
+            product_inputs["runtime"] = prepare(ROOT, runtime_headers, runtime_manifest, revision, "git",
+                                                normalize_mirror=True)
+        else:
+            product_inputs["rangers"] = prepare_game(ROOT, overlay_headers, revision, "git")
+            product_inputs["runtime"] = prepare_runtime(ROOT, runtime_headers, revision, "git")
         mapping = [(source, overlay_headers / source.name if source.parent == GAME / "src" else source)
                    for source in original_units(GAME) if source.name not in PORTABLE_REPLACEMENTS]
     elif use_switch_sources:
@@ -418,6 +447,7 @@ def main() -> int:
         "okgf_build_type": "Release" if args.profile == "optimized" else "Debug",
         "okgf_library_sha256": hashlib.sha256(library.read_bytes()).hexdigest(),
         "git_head": build_git, "git_dirty": dirty,
+        "rangers_patch_commit": patch_commit,
         "original_translation_units": len(list((GAME / "src").glob("*.cpp"))) + 1,
         "original_units_replaced": ["program.cpp", *PORTABLE_REPLACEMENTS],
         "compiled_effective_original_units": sum(1 for source, _ in mapping

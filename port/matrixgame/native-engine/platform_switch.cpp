@@ -6,6 +6,7 @@
 #include "native_display_owner.hpp"
 #include "native_staging_binding.hpp"
 #include "native_diagnostic_journal.hpp"
+#include "native_frame_profiler.hpp"
 #include "../deko/legacy_raster_viewport.hpp"
 #include "../deko/legacy_polygon_mode.hpp"
 #include "../deko/sampler_deko.hpp"
@@ -499,10 +500,20 @@ struct DekoDevice::Impl: presentation::Driver {
         if(!Healthy() || completion.wait(completion_timeout_ns)!=DkResult_Success)completion_failed=true;
         return Healthy();
     }
-    void StartRecording(){
+    enum class FrameEntry {Normal, CanvasUploadCompleted};
+    void StartRecording(FrameEntry entry=FrameEntry::Normal){
         if(!Healthy())throw Unsupported("native render queue lost");
         if(recording){command_pages.Check();return;}
-        if(!frame){window.WaitForDrawable();{ProfileScope wait(diagnostics.acquire_gpu_wait);queue.waitIdle();}if(!Healthy())throw Unsupported("native render queue completion failed");ReleaseCompleted();batch.Retired();screenshot_frame.Invalidate();frame.Acquire();state.Frame(true);first_draw_batch=true;visible_frame_draws=0;early_submission.BeginFrame();}
+        if(!frame){
+            if(entry==FrameEntry::Normal){
+                window.WaitForDrawable();
+                ProfileScope wait(diagnostics.acquire_gpu_wait);
+                queue.waitIdle();
+            }
+            if(!Healthy())throw Unsupported("native render queue completion failed");
+            ReleaseCompleted();batch.Retired();screenshot_frame.Invalidate();frame.Acquire();state.Frame(true);
+            first_draw_batch=true;visible_frame_draws=0;early_submission.BeginFrame();
+        }
         command_pages.Retire([&]()noexcept{commands.clear();commands.addMemory(current->command_memory,0,command_bytes);});draw_command_state.Invalidate();bound_color=bound_depth=nullptr;primary_target_binding.Invalidate();recording=true;
     }
     void AcquirePrimary(){
@@ -723,8 +734,8 @@ struct DekoDevice::Impl: presentation::Driver {
         CheckDeviceResult(presentation_state.Reset(initial),"native initial presentation");
         texture_store=std::make_unique<native_texture::DekoTextureStore>(device,queue,texture_bytes);
         texture_session=std::make_shared<native_texture::Session>();
-        texture_session->upload=[this](const native_texture::Texture& t){
-            try{auto image=texture_store->Upload(t);++diagnostics.session_uploads;return image;}
+        const auto transfer=[this](const native_texture::Texture& t,std::span<const std::byte> pixels,int pitch){
+            try{auto image=texture_store->Upload(t,pixels,pitch);++diagnostics.session_uploads;return image;}
             catch(const native_texture::ResidencyExhausted&){
                 if(SamplePressure(++diagnostics.texture_pressure_events)){
                 diagnostic::Record("pressure","texture.arena_exhausted","managed residency may reclaim unpinned images",native_texture::OutOfVideoMemory);
@@ -735,6 +746,8 @@ struct DekoDevice::Impl: presentation::Driver {
                 throw;
             }
         };
+        texture_session->upload=[transfer](const native_texture::Texture& t){return transfer(t,{},0);};
+        texture_session->upload_canvas=transfer;
         SurfaceCallbacks();
         rollback.committed=true;
     }
@@ -1223,9 +1236,9 @@ struct DekoDevice::Impl: presentation::Driver {
         }
         RecordUpload(upload,indices,format,elements,base,primitive,nullptr,allow_transient?key:nullptr,nullptr,false);
     }
-    void DrawCursor(){
+    std::optional<profile_clock::Timestamp> DrawCursor(){
         auto& cursors=window.CursorStore();const auto icon=cursors.Visible();
-        if(!icon || !window.Drawable()){cursor_icon.reset();cursor_texture.reset();return;}
+        if(!icon || !window.Drawable()){cursor_icon.reset();cursor_texture.reset();return {};}
         if(icon!=cursor_icon){
             auto texture=std::make_shared<native_texture::Texture>();texture->session=texture_session;texture->format=21;texture->pool=1;
             native_texture::Level level{icon->width,icon->height,icon->width*4,icon->height,native_cursor::Bgra(*icon)};
@@ -1238,11 +1251,13 @@ struct DekoDevice::Impl: presentation::Driver {
         overlay.samplers[0].u=overlay.samplers[0].v=TextureAddress::Clamp;
         overlay.samplers[0].min=overlay.samplers[0].mag=TextureFilter::Point;overlay.samplers[0].mip=TextureMipFilter::None;
         auto position=cursors.Read();
-        window.SampleRobotAimForDisplay(position.x,position.y);
+        std::optional<profile_clock::Timestamp> aim_sample;
+        if(window.SampleRobotAimForDisplay(position.x,position.y))aim_sample=profile_clock::Now();
         const auto quad=native_cursor::Quad(*icon,position);
         std::array<materials::Vertex,4> vertices;
         for(unsigned i=0;i<4;++i){vertices[i].position={quad[i].x,quad[i].y,0,1};vertices[i].uv[0]={quad[i].u,quad[i].v,0,1};}
         Record(vertices,{},DkIdxFormat_Uint16,4,0,DkPrimitive_TriangleStrip,&overlay);
+        return aim_sample;
     }
     std::shared_ptr<debug_font::native::Session> Fonts(){
         if(font_session)return font_session;
@@ -1597,7 +1612,27 @@ void DekoDevice::AcquireNativeFrame(){
     v.StartRecording();v.BindTargets(true);
 }
 void DekoDevice::BeginNativeFrame(std::uint32_t argb){
-    AcquireNativeFrame();auto& v=*impl_;
+    AcquireNativeFrame();
+    ClearNativeFrame(argb);
+}
+void DekoDevice::BeginNativeCanvasFrame(void* texture,std::span<const std::byte> pixels,int pitch,std::uint32_t argb){
+    auto& v=*impl_;
+    if(native_texture::Find(texture)->session!=v.texture_session)
+        throw std::invalid_argument("native canvas belongs to another device");
+    v.window.WaitForDrawable();
+    if(v.frame || v.recording)throw std::logic_error("native canvas requires an idle frame");
+    native_texture::RefreshCanvas(texture,pixels,pitch);
+    // The streamed upload synchronously completed this same queue. Binding
+    // the already-resident image only updates the CPU state.
+    CheckDeviceResult(BindBorrowedTexture(0,texture),"Rangers canvas bind RGB565");
+    v.surface_session->color=v.surface_session->primary_color;
+    v.surface_session->depth=v.surface_session->primary_depth;
+    v.StartRecording(Impl::FrameEntry::CanvasUploadCompleted);
+    v.BindTargets(true);
+    ClearNativeFrame(argb);
+}
+void DekoDevice::ClearNativeFrame(std::uint32_t argb){
+    auto& v=*impl_;
     v.draw_command_state.Invalidate();
     v.commands.clearColor(0,DkColorMask_RGBA,float((argb>>16)&255)/255,float((argb>>8)&255)/255,float(argb&255)/255,float(argb>>24)/255);
     v.commands.clearDepthStencil(true,1.f,v.Targets().value.AutoDepthStencilFormat==PixelFormat::Depth24Stencil8?0xff:0,0);
@@ -1606,7 +1641,8 @@ void DekoDevice::BeginNativeFrame(std::uint32_t argb){
 void DekoDevice::PresentNativeFrame(){
     diagnostic::Operation trace("GPU.Present.submit_wait");
     auto& v=*impl_;v.frame.RequirePresent();v.BindTargets(true);
-    struct PresentScope {bool& flag;explicit PresentScope(bool& f):flag(f){flag=true;}~PresentScope(){flag=false;}} scope{v.presenting};v.DrawCursor();
+    struct PresentScope {bool& flag;explicit PresentScope(bool& f):flag(f){flag=true;}~PresentScope(){flag=false;}} scope{v.presenting};
+    const auto aim_sample=v.DrawCursor();
     if(v.primary_readback){
         diagnostic::Operation readback("GPU.primary.before_Present");
         auto callback=std::move(v.primary_readback);v.primary_readback={};
@@ -1651,6 +1687,8 @@ void DekoDevice::PresentNativeFrame(){
     // WaitForIdle flushes its completion fence and all preceding submissions.
     if(!(v.optimization_mask&ReuseDrawArena))v.queue.flush();
     {ProfileScope wait(v.diagnostics.present_gpu_wait);if(!v.WaitForIdle())throw std::runtime_error("native presentation queue error");}++v.diagnostics.presents;
+    if(aim_sample)frame_profiler::Observe(frame_profiler::Component::LateAimToPresentComplete,
+        profile_clock::ElapsedMicroseconds(*aim_sample,profile_clock::Now()));
     v.screenshot_frame.Presented(completed_slot,v.Targets().value.BackBufferCount);
     v.ReleaseCompleted();v.batch.Retired();v.frame.Presented();v.state.Frame(false);
     v.early_submission.Presented(v.visible_frame_draws);

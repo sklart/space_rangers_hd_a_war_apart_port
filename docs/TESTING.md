@@ -60,14 +60,14 @@ python3 tools/e2e5_host_game_probe.py --binary build/checks/host-game/original-g
 Параметр `--host-report` принимает отчёт самостоятельной хостовой сборки или отчёт `campaign-build/report.json` из набора `full`. Второй вариант позволяет проверить тот же набор исходников Rangers, что использовался при сборке Switch.
 
 ```powershell
-python tools/test.py --suite battle --host-report build/host/release/report.json `
+python tools/test.py --suite battle --jobs 1 --host-report build/host/release/report.json `
   --game-root "path/to/original/game"
 ```
 
-Для карты стенд копирует `CFG/robots/data.txt` и `CFG/robots/iface.txt` из подмодуля MatrixGame, а `DATA/robots.pkg` из локальных ресурсов игры. Для повтора с готовой папкой добавьте `--battle-fixture "path/to/native-input"`. Стенд пишет результаты в новый каталог `build/checks/runs/` и проверяет хеши входов до и после двух боёв. Прогон использует Windows D3D9 и ускоренные такты оригинальной симуляции. [Результаты интеграции](../reports/switch-consolidation.ru.md)
+Для карты стенд копирует `CFG/robots/data.txt` и `CFG/robots/iface.txt` из подмодуля MatrixGame, а `DATA/robots.pkg` из локальных ресурсов игры. Для повтора с готовой папкой добавьте `--battle-fixture "path/to/native-input"`. Стенд передаёт `--jobs` в сборки MatrixGame, Rangers и OKGF, пишет результаты в новый каталог `build/checks/runs/` и проверяет хеши входов до и после двух боёв. Прогон использует Windows D3D9 и ускоренные такты оригинальной симуляции. [Результаты интеграции](../reports/switch-consolidation.ru.md)
 
 ## Аппаратная приёмка
 
-Для итогового пакета предусмотрен один прогон на Switch в режиме приложения. [Сценарий аппаратной проверки](../tests/hardware/README.md)
+Для кандидата производительности предусмотрен один прогон на Switch в режиме приложения. Он охватывает генерацию новой игры, системную карту, аркаду, два планетарных боя и сохранение кампании. [Сценарий проверки кандидата](../tests/hardware/README.md#один-проход-для-кандидата-011-beta) · [Расширенная проверка совместимости](../tests/hardware/README.md#расширенная-проверка-совместимости)
 
-Текущий статус аппаратной приёмки итогового пакета — HARDWARE PENDING. [Состояние консолидации](../reports/switch-consolidation.ru.md)
+Итоговый пакет `0.1.1-beta` имеет статус **PERFORMANCE CANDIDATE READY / HARDWARE PENDING**. [Результаты программной приёмки](../reports/performance-playability.ru.md)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "texture_store.hpp"
+#include "../native-engine/rangers_canvas_pixels.hpp"
 #include <cstring>
 #include <limits>
 namespace srhd_awa::matrixgame::native_texture {
@@ -35,12 +36,21 @@ DekoTextureStore::DekoTextureStore(DkDevice device,DkQueue queue,std::uint32_t b
 std::uint64_t DekoTextureStore::Available()const noexcept{return arena_->residency.Largest();}
 std::uint64_t DekoTextureStore::Free()const noexcept{return arena_->residency.Free();}
 std::uint64_t DekoTextureStore::Capacity()const noexcept{return arena_->residency.Capacity();}
-std::shared_ptr<Image> DekoTextureStore::Upload(const Texture& texture){
-    ValidateUpload(texture);
+std::shared_ptr<Image> DekoTextureStore::Upload(const Texture& texture,
+                                              std::span<const std::byte> canvas_pixels,int canvas_pitch){
+    const bool streamed=texture.external_canvas_pixels;
+    ValidateUpload(texture,streamed);
     if(dkQueueIsInErrorState(queue_))throw std::runtime_error("native texture upload queue lost");
     const auto& top=texture.levels.front();
+    rangers_canvas::Plan canvas_plan{};
+    if(streamed){
+        canvas_plan=rangers_canvas::Layout(canvas_pitch,int(top.width),int(top.height),
+                                          int(top.width),int(top.height));
+        if(canvas_pixels.size()<canvas_plan.source_bytes)
+            throw std::invalid_argument("native streamed canvas truncated rows");
+    }else if(!canvas_pixels.empty())throw std::invalid_argument("native canvas pixels for an ordinary texture");
     const bool cache_staging=texture.streaming_canvas && texture.levels.size()==1 &&
-        Align(top.bytes.size())<=MaxCachedCanvasStaging;
+        Align(std::size_t(top.pitch)*top.rows)<=MaxCachedCanvasStaging;
     if(!cache_staging)canvas_staging_=nullptr;
     std::shared_ptr<ResidentImage> image;
     // Recorded and submitted packets own the exact image they reference.
@@ -67,11 +77,16 @@ std::shared_ptr<Image> DekoTextureStore::Upload(const Texture& texture){
         image->descriptor.initialize(sampled);
     }
     for(unsigned i=0;i<texture.levels.size();++i){const auto& level=texture.levels[i];
-        const auto size=Align(level.bytes.size());
+        const auto byte_count=std::size_t(level.pitch)*level.rows;
+        const auto size=Align(byte_count);
         if(canvas_staging_ && canvas_staging_.getSize()<size)canvas_staging_=nullptr;
         auto staging=std::move(canvas_staging_);
         if(!staging)staging=dk::MemBlockMaker{device_,size}.setFlags(DkMemBlockFlags_CpuUncached|DkMemBlockFlags_GpuCached).create();
-        if(!staging)throw std::bad_alloc();std::memcpy(staging.getCpuAddr(),level.bytes.data(),level.bytes.size());
+        if(!staging)throw std::bad_alloc();
+        if(streamed)
+            rangers_canvas::CopyRows(canvas_plan,canvas_pixels,canvas_pitch,
+                {static_cast<std::byte*>(staging.getCpuAddr()),byte_count},int(level.pitch));
+        else std::memcpy(staging.getCpuAddr(),level.bytes.data(),byte_count);
         commands_.clear();commands_.addMemory(command_memory_,0,DK_MEMBLOCK_ALIGNMENT);
         dk::ImageView destination{image->image};destination.setMipLevels(i,1);
         DkCopyBuf source{staging.getGpuAddr(),0,0};DkImageRect rect{0,0,0,level.width,level.height,1};

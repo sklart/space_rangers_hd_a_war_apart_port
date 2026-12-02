@@ -4,6 +4,7 @@
 #include "texture_residency.hpp"
 #include <functional>
 #include <memory>
+#include <span>
 #include <vector>
 #include <array>
 namespace srhd_awa::matrixgame::native_texture {
@@ -23,6 +24,7 @@ struct Texture {
     std::shared_ptr<Image> image;
     bool dirty{true},render_initialized{};
     bool streaming_canvas{};
+    bool external_canvas_pixels{};
     std::uint64_t last_use{};
     void SetLevelLocked(std::size_t level,bool locked){
         auto& current=levels.at(level).locked;
@@ -61,6 +63,7 @@ public:
 };
 struct Session {
     std::function<std::shared_ptr<Image>(const Texture&)> upload;
+    std::function<std::shared_ptr<Image>(const Texture&,std::span<const std::byte>,int)> upload_canvas;
     std::vector<std::weak_ptr<Texture>> textures;
     std::uint64_t residency_clock{},managed_evictions{};
     // CPU mip data and handles survive eviction. Image references held by
@@ -91,7 +94,7 @@ void Release(void*)noexcept;
 void Preload(void*);
 std::shared_ptr<Image> Resident(const std::shared_ptr<Texture>&,bool use_lock_summary=false);
 // Tight mip rows are required by the deko copyBufferToImage transfer contract.
-void ValidateUpload(const Texture&);
+void ValidateUpload(const Texture&,bool external_canvas=false);
 std::uint32_t Priority(void*,std::uint32_t);
 std::uint32_t Levels(void*);
 platform3g::DeviceResult Describe(void*,std::uint32_t,legacy_texture::LevelDesc*);
@@ -99,6 +102,8 @@ platform3g::DeviceResult Lock(void*,std::uint32_t,legacy_texture::LockedRect*,co
 platform3g::DeviceResult Unlock(void*,std::uint32_t);
 platform3g::DeviceResult Create(std::shared_ptr<Session>,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,IDirect3DTexture9**);
 platform3g::DeviceResult CreateCanvas(std::shared_ptr<Session>,std::uint32_t width,std::uint32_t height,IDirect3DTexture9**);
+platform3g::DeviceResult CreateStreamedCanvas(std::shared_ptr<Session>,std::uint32_t width,std::uint32_t height,IDirect3DTexture9**);
+void RefreshCanvas(void*,std::span<const std::byte>,int pitch);
 platform3g::DeviceResult Create(std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,IDirect3DTexture9**);
 platform3g::DeviceResult Decode(const void*,std::size_t,std::uint32_t,std::uint32_t,std::uint32_t,IDirect3DTexture9**);
 platform3g::DeviceResult Decode(std::shared_ptr<Session>,const void*,std::size_t,std::uint32_t,std::uint32_t,std::uint32_t,IDirect3DTexture9**);

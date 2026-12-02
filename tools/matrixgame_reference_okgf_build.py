@@ -8,7 +8,9 @@ def main():
  parser=argparse.ArgumentParser(description=__doc__)
  parser.add_argument('--output',type=Path,default=BASE/'okgf-windows')
  parser.add_argument('--product',action='store_true')
+ parser.add_argument('--jobs',type=int,default=4)
  args=parser.parse_args();output=args.output.resolve()
+ if args.jobs<1:parser.error('--jobs must be positive')
  if (ROOT/'build').resolve() not in output.parents:parser.error('--output must be under build')
  source=output/'prepared-source' if args.product else BASE/'okgf-source'
  if output.exists() or source.exists():raise RuntimeError('OKGF build already exists')
@@ -36,7 +38,7 @@ def main():
       '-DPNG_LIBRARY='+str(img/'png/libpng16_static.lib'),'-DJPEG_INCLUDE_DIR='+str(jpeg),
       '-DJPEG_LIBRARY='+str(img/'jpeg/jpeg-static.lib'),'-DZLIB_INCLUDE_DIR='+str(src/'zlib-1.3.2'),
       '-DZLIB_LIBRARY='+str(img/'zlib/zs.lib'),'-DCMAKE_C_FLAGS='+flags])
-  run('build',[CMAKE,'--build',output,'-j','4'])
+  run('build',[CMAKE,'--build',output,'--parallel',args.jobs])
   library=output/'okgf.lib';assert library.is_file()
   with library.open('rb') as data:result['sha256']=hashlib.file_digest(data,'sha256').hexdigest()
   result['status']='PASS; original OKGF MSVC static library; runtime NOT RUN'

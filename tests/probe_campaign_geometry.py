@@ -6,15 +6,19 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / 'tools'))
-from e2e510_overrides import apply
+from prepare_rangers_sources import prepare_game
+from source_patches import clean_revision
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--output', type=Path, default=root / 'build/checks/campaign-geometry')
 out = parser.parse_args().output.resolve()
 if not out.is_relative_to(root / 'build') or out == root / 'build':
     parser.error('--output must be a dedicated subdirectory under build')
 out.mkdir(parents=True, exist_ok=True)
-text = (root / 'upstream/cpp/src/aMyFunction.cpp').read_text(encoding='utf-8')
-changed = apply('aMyFunction.cpp', text)
+upstream = root / 'upstream/cpp'
+overlay = out / 'source-overlay'
+prepare_game(root, overlay, clean_revision(upstream, 'git'), 'git')
+text = (upstream / 'src/aMyFunction.cpp').read_text(encoding='utf-8')
+changed = (overlay / 'aMyFunction.cpp').read_text(encoding='utf-8')
 
 def functions(source):
     start = source.index('    float PointDistanceSquared(')
@@ -43,6 +47,16 @@ int main() {
  for (unsigned precision : {0x003fu, 0x023fu, 0x033fu}) {
  for (unsigned mode = 0; mode < 4; ++mode) {
   pas::set_fpu_control(precision | (mode << 10));
+  // This squared length lies just above a float midpoint. A binary64 sum
+  // can land on the midpoint and round to the wrong float.
+  EC_Struct::TPointF midpoint_case{std::bit_cast<float>(std::uint32_t{0x3f985641}),
+                                  std::bit_cast<float>(std::uint32_t{0x3783731a})};
+  auto same_distance = [](auto a, auto b) {
+    return std::bit_cast<std::uint32_t>(reference::PointDistanceSquared(a,b)) ==
+           std::bit_cast<std::uint32_t>(candidate::PointDistanceSquared(a,b));
+  };
+  assert(same_distance(midpoint_case, EC_Struct::TPointF{}));
+  assert(same_distance(EC_Struct::TPointF{midpoint_case.Y, midpoint_case.X}, EC_Struct::TPointF{}));
   for (int x = 0; x <= 46340; ++x) {
    for (int y : {0, 1, 2, 3, 31, 100}) {
     if (std::int64_t(x)*x + y*y > 2147483647) continue;

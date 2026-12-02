@@ -7,18 +7,23 @@
 #include <cstdio>
 #include <exception>
 namespace srhd_awa::matrixgame::frame_profiler {
-enum class Component:unsigned {BeforeDraw,DrawObjects,DrawLandscape,DrawLandscapeSurfaces,DrawWater,DrawShadows,DrawEffects,Draw,Count};
+enum class Component:unsigned {BeforeDraw,DrawObjects,DrawLandscape,DrawLandscapeSurfaces,DrawWater,DrawShadows,DrawEffects,Draw,
+ InputPumpToDrawComplete,LateAimToPresentComplete,Count};
 inline constexpr std::array<const char*,unsigned(Component::Count)> names{
- "BeforeDraw","DrawObjects","DrawLandscape","DrawLandscapeSurfaces","DrawWater","DrawShadows","DrawEffects","Draw"};
+ "BeforeDraw","DrawObjects","DrawLandscape","DrawLandscapeSurfaces","DrawWater","DrawShadows","DrawEffects","Draw",
+ "InputPumpToDrawComplete","LateAimToPresentComplete"};
 struct Entry {std::uint64_t calls{},total_us{},max_us{};};
 inline thread_local std::array<Entry,unsigned(Component::Count)> entries{};
+inline void Observe(Component component,std::uint64_t elapsed) noexcept {
+ auto& value=entries[unsigned(component)];++value.calls;value.total_us+=elapsed;value.max_us=std::max(value.max_us,elapsed);
+}
 class Scope {
  Component component_;profile_clock::Timestamp start_;int exceptions_;
 public:
  explicit Scope(Component c)noexcept:component_(c),start_(profile_clock::Now()),exceptions_(std::uncaught_exceptions()){}
  ~Scope(){
   const auto elapsed=profile_clock::ElapsedMicroseconds(start_,profile_clock::Now());
-  auto& value=entries[unsigned(component_)];++value.calls;value.total_us+=elapsed;value.max_us=std::max(value.max_us,elapsed);
+  Observe(component_,elapsed);
   if(std::uncaught_exceptions()>exceptions_)std::fprintf(stderr,"[MATRIX_FRAME] exception component=%s elapsed_us=%llu\n",names[unsigned(component_)],(unsigned long long)elapsed);
  }
 };

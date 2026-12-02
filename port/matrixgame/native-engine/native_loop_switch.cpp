@@ -11,6 +11,7 @@ namespace diagnostics = srhd_awa::platform::diagnostics;
 
 void SwitchBackend::BeginRun() noexcept {
     report_window_.Reset();
+    last_input_pump_.reset();
     reported_mask_ = false;
     frame_profiler::Reset();
     diagnostics::Event(diagnostics::Category::MatrixGame, diagnostics::Level::Info, "battle_loop_started");
@@ -23,7 +24,11 @@ void SwitchBackend::EndRun(bool interrupted) noexcept {
         diagnostics::Event(diagnostics::Category::MatrixGame, diagnostics::Level::Info, "battle_loop_finished");
 }
 
-void SwitchBackend::Pump(){window_.Update();}
+void SwitchBackend::Pump(){
+    window_.Update();
+    if(window_.Drawable())last_input_pump_=profile_clock::Now();
+    else last_input_pump_.reset();
+}
 void SwitchBackend::Idle(){svcSleepThread(YieldType_WithoutCoreMigration);}
 void SwitchBackend::Draw(CForm& form){
     // The original form skips Draw while its recovery has not recreated video
@@ -50,7 +55,13 @@ void SwitchBackend::Draw(CForm& form){
     } rollback{device_};
     device_.AcquireNativeFrame();
     form.Draw(); // Original Clear/BeginScene/map.Draw/EndScene/Present.
-    const auto sample = report_window_.ObserveFrame(profile_clock::Now());
+    const auto completed=profile_clock::Now();
+    if(last_input_pump_){
+        frame_profiler::Observe(frame_profiler::Component::InputPumpToDrawComplete,
+            profile_clock::ElapsedMicroseconds(*last_input_pump_,completed));
+        last_input_pump_.reset();
+    }
+    const auto sample = report_window_.ObserveFrame(completed);
     if (sample.status == FrameReportWindow::Status::Started) {
         frame_profiler::Reset();
         report_base_ = device_.Diagnostics();

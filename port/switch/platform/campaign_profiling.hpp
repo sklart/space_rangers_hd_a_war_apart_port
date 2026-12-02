@@ -35,19 +35,29 @@ inline void Write([[maybe_unused]] const char* event, const char* detail) noexce
 #endif
 
 namespace srhd_awa::platform::e2e58_generation_profile {
+enum class StarDayPhase : unsigned { Setup, PlanMotion, MotionAndCombat, Cleanup, Count };
 #if defined(__SWITCH__) || !defined(SRHD_CAMPAIGN_PROFILING) || SRHD_CAMPAIGN_PROFILING
-struct Counters {
-  std::atomic<std::uint64_t> calls{}, samples{}, microseconds{};
+struct SampleTotals {
+  std::atomic<std::uint64_t> samples{}, microseconds{};
+  void Reset() noexcept {
+    samples.store(0, std::memory_order_relaxed);
+    microseconds.store(0, std::memory_order_relaxed);
+  }
+};
+struct Counters : SampleTotals {
+  std::atomic<std::uint64_t> calls{};
 };
 inline std::array<Counters, 6> counters;
 inline constexpr const char* names[] = {"star-day", "star-prepare", "ship-day",
                                        "ship-logic", "equipment", "bonus"};
+inline std::array<SampleTotals, unsigned(StarDayPhase::Count)> star_phases;
+inline constexpr std::array phase_names{"setup", "plan-motion", "motion-and-combat", "cleanup"};
 inline void Reset() noexcept {
   for (auto& counter : counters) {
     counter.calls.store(0, std::memory_order_relaxed);
-    counter.samples.store(0, std::memory_order_relaxed);
-    counter.microseconds.store(0, std::memory_order_relaxed);
+    counter.Reset();
   }
+  for (auto& phase : star_phases) phase.Reset();
 }
 class Scope {
   unsigned id_;
@@ -64,6 +74,29 @@ public:
     counters[id_].microseconds.fetch_add(clock::Microseconds() - began_, std::memory_order_relaxed);
     counters[id_].samples.fetch_add(1, std::memory_order_relaxed);
   }
+  bool Sampled() const noexcept { return sampled_; }
+};
+class StarDayPhases {
+  const bool sampled_;
+  StarDayPhase phase_ = StarDayPhase::Setup;
+  std::uint64_t since_;
+
+  void Finish(std::uint64_t now) const noexcept {
+    auto& counter = star_phases[unsigned(phase_)];
+    counter.microseconds.fetch_add(now - since_, std::memory_order_relaxed);
+    counter.samples.fetch_add(1, std::memory_order_relaxed);
+  }
+public:
+  explicit StarDayPhases(const Scope& day) noexcept
+      : sampled_(day.Sampled()), since_(sampled_ ? clock::Microseconds() : 0) {}
+  ~StarDayPhases() { if (sampled_) Finish(clock::Microseconds()); }
+  void Advance(StarDayPhase next) noexcept {
+    if (!sampled_) return;
+    const auto now = clock::Microseconds();
+    Finish(now);
+    phase_ = next;
+    since_ = now;
+  }
 };
 inline void Flush() noexcept {
   // Cumulative atomics avoid cross-thread window reset races. Inclusive times
@@ -78,11 +111,24 @@ inline void Flush() noexcept {
         static_cast<unsigned long long>(c.microseconds.load(std::memory_order_relaxed)));
     galaxy_generation_state::Log(diagnostics::Level::Info, line);
   }
+  for (unsigned i = 0; i < star_phases.size(); ++i) {
+    const auto& c = star_phases[i];
+    char line[160]{};
+    std::snprintf(line, sizeof(line), "generation star-phase=%s sampled=%llu sampled_us=%llu stride=64",
+        phase_names[i], static_cast<unsigned long long>(c.samples.load(std::memory_order_relaxed)),
+        static_cast<unsigned long long>(c.microseconds.load(std::memory_order_relaxed)));
+    galaxy_generation_state::Log(diagnostics::Level::Info, line);
+  }
 }
 #else
 class Scope {
 public:
   explicit constexpr Scope(unsigned) noexcept {}
+};
+class StarDayPhases {
+public:
+  explicit constexpr StarDayPhases(const Scope&) noexcept {}
+  constexpr void Advance(StarDayPhase) noexcept {}
 };
 inline constexpr void Flush() noexcept {}
 inline constexpr void Reset() noexcept {}

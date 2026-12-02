@@ -335,11 +335,24 @@ void DriveOriginalGameKeys(const std::filesystem::path& stage,
   bool takeoff_sent = false;
   bool first_map_orders_seen = false;
   bool swipe_sent = false;
+  std::chrono::steady_clock::time_point swipe_deadline{};
   bool flight_menu_sent = false, flight_menu_closed = false, flight_menu_resumed = false;
   unsigned cancel_stage = 0, cancel_turn = 0, cancel_taps = 0, cancel_releases = 0;
   unsigned menu_cycles = 0;
   bool help_requested = false, help_acknowledged = false;
   std::size_t menu_click_at = 0, menu_close_at = 0;
+  const auto inject_map_input = [&](srhd_awa::platform::input_platform::RawInput input) {
+    namespace bridge = srhd_awa::platform::win32_compat;
+    const auto revision = bridge::InjectHostInputTracked(input);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (running.load() && std::chrono::steady_clock::now() < deadline) {
+      if (bridge::HostInputConsumed(revision)) return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    bridge::InjectHostInput({});
+    if (running.load()) srhd_awa::platform::stage_log::Log("FAIL HOST map input was not sampled");
+    return false;
+  };
   while (running.load()) {
     std::string lines;
     try {
@@ -530,16 +543,19 @@ void DriveOriginalGameKeys(const std::filesystem::path& stage,
               if (!swipe_sent) {
                 srhd_awa::platform::input_platform::RawInput touch{};
                 touch.touch = true; touch.touch_x = 500; touch.touch_y = 350;
-                srhd_awa::platform::win32_compat::InjectHostInput(touch);
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                if (!inject_map_input(touch)) return;
                 touch.touch_x = 620; touch.touch_y = 420;
-                srhd_awa::platform::win32_compat::InjectHostInput(touch);
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                srhd_awa::platform::win32_compat::InjectHostInput({});
+                if (!inject_map_input(touch) || !inject_map_input({})) return;
+                srhd_awa::platform::stage_log::Log("HOST map swipe samples consumed");
                 swipe_sent = true;
+                swipe_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
                 continue;
               }
               if (lines.find("HOST native map swipe moved=1 ship_order_preserved=1") == std::string::npos) {
+                if (std::chrono::steady_clock::now() >= swipe_deadline) {
+                  srhd_awa::platform::stage_log::Log("FAIL HOST map swipe was not confirmed");
+                  return;
+                }
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 continue;
               }
@@ -554,15 +570,14 @@ void DriveOriginalGameKeys(const std::filesystem::path& stage,
                 cancel_taps = count("HOST native map tap committed");
                 srhd_awa::platform::input_platform::RawInput touch{};
                 touch.touch = true; touch.touch_x = 500; touch.touch_y = 350;
-                srhd_awa::platform::win32_compat::InjectHostInput(touch);
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                if (!inject_map_input(touch)) return;
                 const auto window = srhd_awa::platform::win32_compat::MainWindow();
                 if (window && srhd_awa::platform::win32_compat::PostHostKey(window, 0x20)) {
                   cancel_turn = completed + 1; turns_sent = cancel_turn; cancel_stage = 1;
                 }
               } else if (cancel_stage == 1 && completed >= cancel_turn) {
                 cancel_releases = count("HOST native map touch release without capture");
-                srhd_awa::platform::win32_compat::InjectHostInput({});
+                if (!inject_map_input({})) return;
                 cancel_stage = 2;
               } else if (cancel_stage == 2 && count("HOST native map touch release without capture") > cancel_releases) {
                 if (count("HOST native map tap committed") == cancel_taps &&

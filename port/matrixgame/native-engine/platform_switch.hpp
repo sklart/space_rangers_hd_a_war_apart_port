@@ -132,6 +132,7 @@ public:
     bool HasNativeFrame()const noexcept;
     bool PrepareLoadingProgress();
     void BeginNativeFrame(std::uint32_t clear_argb);
+    void BeginNativeCanvasFrame(void* texture,std::span<const std::byte> pixels,int pitch,std::uint32_t clear_argb);
     void PresentNativeFrame();
     // Diagnostic A/B for draw-count drains. Other completion paths keep their
     // explicit flush and every drain still waits for completion.
@@ -188,6 +189,7 @@ public:
     // Diagnostic view of the final swapchain image, after the display LUT.
     void RequestPresentationReadback(PrimaryReadback);
 private:
+    void ClearNativeFrame(std::uint32_t clear_argb);
     NativeStateStore& StoredStates()override;
     struct Impl;std::unique_ptr<Impl> impl_;
 };

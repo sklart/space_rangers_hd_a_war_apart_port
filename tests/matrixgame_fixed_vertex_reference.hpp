@@ -1,6 +1,43 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+static void CheckCommon32VertexDecode(){
+    for(unsigned layout:{0x112u,0x242u}){
+        mat::FixedVertexState state;
+        state.Layout(layout);
+        const bool has_normal=layout==0x112u;
+        std::array<float,8> fields{-0.f,.25f,-.5f,.75f,1.f,-1.f,2.f,-2.f};
+        std::array<std::byte,33> bytes{};
+        auto record=std::span{bytes}.subspan(1);
+        std::memcpy(record.data(),fields.data(),record.size());
+        if(!has_normal){
+            // These bits encode a NaN as float but belong to packed ARGB.
+            const std::uint32_t color=0xffc04020;
+            std::memcpy(record.data()+12,&color,sizeof(color));
+        }
+        const auto vertex=state.DecodeOne(record,32);
+        const mat::Color position{-0.f,.25f,-.5f,1.f};
+        assert(std::memcmp(vertex.position.data(),position.data(),sizeof(position))==0);
+        assert(vertex.normal==(has_normal?mat::Color{.75f,1.f,-1.f,0.f}:mat::Color{}));
+        assert(vertex.diffuse==(has_normal?mat::Color{1,1,1,1}:mat::Color{192.f/255,64.f/255,32.f/255,1}));
+        assert(vertex.specular==mat::Color{});
+        assert((vertex.uv[0]==(has_normal?mat::Color{2,-2,0,1}:mat::Color{1,-1,0,1})));
+        if(!has_normal)assert((vertex.uv[1]==mat::Color{2,-2,0,1}));
+        for(unsigned i=has_normal?1u:2u;i<8;++i)assert((vertex.uv[i]==mat::Color{0,0,0,1}));
+        for(unsigned lane=0;lane<8;++lane){
+            if(!has_normal && lane==3)continue;
+            auto bad=bytes;
+            const std::uint32_t infinity=0xff800000;
+            std::memcpy(bad.data()+1+lane*sizeof(float),&infinity,sizeof(infinity));
+            bool rejected=false;
+            try{state.DecodeOne(std::span{bad}.subspan(1),32);}
+            catch(const std::invalid_argument&){rejected=true;}
+            assert(rejected);
+        }
+    }
+}
+
 static void RunFixedVertexChecks(){
+    CheckCommon32VertexDecode();
     unsigned cases=0,gl_cases=0,d3d_cases=0,packed_cases=0;
     for(unsigned fvf:{0x112u,0x212u,0x352u,0x3d2u,0x10112u,0x144u})
     for(bool lighting:{false,true})for(bool normalize:{false,true})for(unsigned tci:{0u,0x10000u,0x20000u,0x30000u}){

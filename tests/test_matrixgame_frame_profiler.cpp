@@ -1,11 +1,25 @@
 #include "../port/matrixgame/native-engine/native_frame_profiler.hpp"
 #include "../port/matrixgame/native-engine/native_frame_report_window.hpp"
 #include "../port/matrixgame/native-engine/native_profile.hpp"
+#include "../port/matrixgame/native-engine/frame_intervals.hpp"
 #include <cassert>
 #include <stdexcept>
 namespace fp=srhd_awa::matrixgame::frame_profiler;
 using srhd_awa::matrixgame::FrameReportWindow;
 int main(){
+ srhd_awa::matrixgame::FrameIntervals intervals;
+ assert(!intervals.Read().percentiles_valid);
+ for (auto sample : {100001, 100000, 50001, 50000, 33334, 33333, 16667})
+  intervals.Add(sample);
+ const auto gaps = intervals.Read();
+ assert(gaps.count == 7 && gaps.maximum_us == 100001 && gaps.percentiles_valid);
+ assert(gaps.p50_us == 50000 && gaps.p95_us == 100001 && gaps.p99_us == 100001);
+ assert(gaps.over_33ms == 5 && gaps.over_50ms == 3 && gaps.over_100ms == 1);
+ for (int i = 0; i < 1024; ++i) intervals.Add(16667);
+ assert(!intervals.Read().percentiles_valid && intervals.Read().maximum_us == 100001);
+ intervals.Reset();
+ assert(intervals.Read().count == 0 && intervals.Read().maximum_us == 0);
+
  using namespace std::chrono_literals;
  const auto start=srhd_awa::matrixgame::profile_clock::Timestamp{};
  using Status=FrameReportWindow::Status;

@@ -18,7 +18,7 @@ public:
         ~ResidentImage();
     };
     DekoTextureStore(DkDevice,DkQueue,std::uint32_t reserved_bytes);
-    std::shared_ptr<Image> Upload(const Texture&);
+    std::shared_ptr<Image> Upload(const Texture&,std::span<const std::byte> canvas_pixels={},int canvas_pitch=0);
     std::shared_ptr<ResidentImage> AllocateTarget(std::uint32_t,std::uint32_t,std::uint32_t);
     std::vector<std::byte> ReadImage(const dk::Image&,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t level=0);
     void WriteImage(const dk::Image&,std::uint32_t,std::uint32_t,std::uint32_t,std::span<const std::byte>,std::uint32_t level=0);

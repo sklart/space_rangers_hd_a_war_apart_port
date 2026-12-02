@@ -21,6 +21,47 @@ __declspec(noinline)
 #endif
 void NonfiniteVertexValue(){throw std::invalid_argument("nonfinite fixed vertex value");}
 inline void Finite(float v){if(!std::isfinite(v))NonfiniteVertexValue();}
+Color Argb(std::uint32_t c){return {float((c>>16)&255)/255,float((c>>8)&255)/255,float(c&255)/255,float(c>>24)/255};}
+inline Color ReadArgb(const std::byte*& from){
+    std::uint32_t value;
+    std::memcpy(&value,from,4);from+=4;
+    return Argb(value);
+}
+#if defined(__aarch64__)
+template<unsigned Layout>
+void DecodeCommon32(Vertex& v,const std::byte* from){
+    static_assert(Layout==0x112 || Layout==0x242);
+    constexpr std::uint32_t exponent=0x7f800000u;
+    constexpr std::uint32_t one=0x3f800000u;
+    uint32x4_t first,second;
+    std::memcpy(&first,from,sizeof(first));
+    std::memcpy(&second,from+sizeof(first),sizeof(second));
+    // The fourth word in XYZ + diffuse is a packed color, not a float.
+    const auto first_float=Layout==0x242?vsetq_lane_u32(0,first,3):first;
+    const auto mask=vdupq_n_u32(exponent);
+    const auto exponents=vmaxq_u32(vandq_u32(first_float,mask),vandq_u32(second,mask));
+    if(vmaxvq_u32(exponents)==exponent)NonfiniteVertexValue();
+
+    const auto position=vsetq_lane_u32(one,first,3);
+    const auto uv_defaults=vsetq_lane_u32(one,vdupq_n_u32(0),1);
+    const auto last_uv=vextq_u32(second,uv_defaults,2);
+    std::memcpy(v.position.data(),&position,sizeof(position));
+    v.specular={};
+    v.uv.fill({0,0,0,1});
+    if constexpr(Layout==0x112){
+        const auto normal=vsetq_lane_u32(0,vextq_u32(first,second,3),3);
+        std::memcpy(v.normal.data(),&normal,sizeof(normal));
+        v.diffuse={1,1,1,1};
+        std::memcpy(v.uv[0].data(),&last_uv,sizeof(last_uv));
+    }else{
+        v.normal={};
+        const auto first_uv=vcombine_u32(vget_low_u32(second),vget_low_u32(uv_defaults));
+        std::memcpy(v.uv[0].data(),&first_uv,sizeof(first_uv));
+        std::memcpy(v.uv[1].data(),&last_uv,sizeof(last_uv));
+        v.diffuse=Argb(vgetq_lane_u32(first,3));
+    }
+}
+#endif
 template<unsigned Count>
 inline void ReadFloatGroup(Color& destination,const std::byte*& from){
     constexpr auto bytes=Count*sizeof(float);
@@ -67,12 +108,6 @@ inline void ReadFloats(Color& destination,const std::byte*& from,unsigned count)
 float Dot(Color a,Color b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
 Color Unit(Color v){const auto n=std::sqrt(Dot(v,v));if(n>0)for(unsigned i=0;i<3;++i)v[i]/=n;return v;}
 Color ColorValue(platform3g::LightColor c){return {c.r,c.g,c.b,c.a};}
-Color Argb(std::uint32_t c){return {float((c>>16)&255)/255,float((c>>8)&255)/255,float(c&255)/255,float(c>>24)/255};}
-inline Color ReadArgb(const std::byte*& from){
-    std::uint32_t value;
-    std::memcpy(&value,from,4);from+=4;
-    return Argb(value);
-}
 template<unsigned FixedLayout=0>
 inline void DecodeFields(Vertex& v,const std::byte* from,unsigned fvf,
                          const std::array<unsigned,8>& dimensions){
@@ -88,6 +123,12 @@ inline void DecodeFields(Vertex& v,const std::byte* from,unsigned fvf,
 }
 template<unsigned Layout>
 void DecodeCommon(Vertex& v,const std::byte* from){
+#if defined(__aarch64__)
+    if constexpr(Layout==0x112 || Layout==0x242){
+        DecodeCommon32<Layout>(v,from);
+        return;
+    }
+#endif
     DecodeFields<Layout>(v,from,0,{});
 }
 Matrix NormalMatrix(const Matrix& m){

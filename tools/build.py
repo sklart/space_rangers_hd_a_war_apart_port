@@ -129,6 +129,7 @@ if __name__ == "__main__":
     parser.add_argument("--debug-font", type=Path)
     parser.add_argument("--text-fonts", type=Path)
     parser.add_argument("--source-build", type=Path, help="host: replay the source map of a Switch build")
+    parser.add_argument("--rangers-patches-at", help="host: use the Rangers patches from a Git revision")
     parser.add_argument("--cmake", default=shutil.which("cmake"))
     parser.add_argument("--ninja", default=shutil.which("ninja"))
     parser.add_argument("--jobs", type=int, default=max(1, min(6, os.cpu_count() or 1)))
@@ -142,8 +143,8 @@ if __name__ == "__main__":
     if args.target == "switch":
         if args.debug_font is None or args.text_fonts is None:
             parser.error("Switch requires --debug-font and --text-fonts")
-        if args.source_build:
-            parser.error("--source-build is available for host only")
+        if args.source_build or args.rangers_patches_at:
+            parser.error("--source-build and --rangers-patches-at are available for host only")
         build(args)
     else:
         if sys.platform != "linux" or args.profile == "benchmark":
@@ -151,7 +152,11 @@ if __name__ == "__main__":
         if not args.cmake:
             parser.error("host requires CMake on PATH or an explicit --cmake")
         profile = "optimized" if args.profile == "release" else "debug"
+        if args.source_build and args.rangers_patches_at:
+            parser.error("--rangers-patches-at cannot be combined with --source-build")
         selection = ("--source-build", str(args.source_build.resolve())) if args.source_build else ("--product",)
+        if args.rangers_patches_at:
+            selection += ("--rangers-patches-at", args.rangers_patches_at)
         sys.exit(subprocess.call([
             sys.executable, str(ROOT / "tools/e2e5_host_game_build.py"),
             "--build-dir", str(args.build_dir.resolve()), "--profile", profile,

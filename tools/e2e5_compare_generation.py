@@ -28,6 +28,25 @@ def digest(path: Path) -> str:
     return h.hexdigest()
 
 
+def generation_profile(log: str) -> dict:
+    windows = [tuple(map(int, row)) for row in re.findall(
+        r"generation warmup completed=(\d+) player_us=(\d+) galaxy_us=(\d+)", log)]
+    profile = {}
+    if [turn for turn, _, _ in windows] == list(range(25, 301, 25)):
+        profile["warmup_us"] = {
+            "player": sum(player for _, player, _ in windows),
+            "other_systems": sum(other for _, _, other in windows),
+        }
+    functions = re.findall(
+        r"generation function=([\w-]+) calls=(\d+) sampled=(\d+) sampled_inclusive_us=(\d+) stride=(\d+)", log)
+    if functions and len({name for name, *_ in functions}) == len(functions):
+        profile["sampled_functions"] = {
+            name: {"calls": int(calls), "samples": int(samples), "inclusive_us": int(elapsed), "stride": int(stride)}
+            for name, calls, samples, elapsed, stride in functions
+        }
+    return profile
+
+
 def inspect(report: Path) -> dict:
     raw = json.loads(report.read_text(encoding="utf-8"))
     if (raw.get("returncode") != 0 or raw.get("crashed") is not False or
@@ -63,8 +82,12 @@ def inspect(report: Path) -> dict:
     seed = int(fixture[1])
     if any(r["seed"] != seed for r in rows) or before != rows[-1]["galaxy_rng"]:
         raise ValueError("seed/RNG does not match final pre-save checkpoint")
-    config = {name: digest(stage / "user/config" / name)
-              for name in ("CFG.TXT", "Lang.txt", "newgame.txt")}
+    config_dir = stage / "user/config"
+    config = {name: digest(config_dir / name) for name in ("CFG.TXT", "newgame.txt")}
+    # Lang.txt is an optional language override. Its presence still has to
+    # match across runs, as does its SHA-256 when provided.
+    language = config_dir / "Lang.txt"
+    config["Lang.txt"] = digest(language) if language.exists() else None
     return {
         "report": str(report), "stage": str(stage),
         "binary_sha256": raw["binary_sha256"],
@@ -77,6 +100,7 @@ def inspect(report: Path) -> dict:
                         "save_count_before": count_before, "save_count_after": count_after},
         "generation_seconds": rows[-1]["elapsed_us"] / 1e6,
         "checkpoint_seconds": [r["elapsed_us"] / 1e6 for r in rows],
+        "profile": generation_profile(text),
     }
 
 

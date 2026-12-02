@@ -17,6 +17,7 @@ private:
     platform3g::SwitchWindow& window_;platform3g::DekoDevice& device_;
     std::optional<std::uint64_t> battle_mask_;
     bool reported_mask_{};
+    std::optional<profile_clock::Timestamp> last_input_pump_;
     FrameReportWindow report_window_;
     platform3g::DekoDevice::DiagnosticCounters report_base_{};
 };

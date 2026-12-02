@@ -64,6 +64,43 @@ struct Canvas {
     }
 };
 
+void StreamPaddedRows() {
+    ResetFixture();
+    nt::DekoTextureStore store(nullptr, nullptr, DK_MEMBLOCK_ALIGNMENT);
+    auto session = std::make_shared<nt::Session>();
+    session->upload = [&store](const nt::Texture& t) { return store.Upload(t); };
+    session->upload_canvas = [&store](const nt::Texture& t,std::span<const std::byte> rows,int pitch) {
+        return store.Upload(t,rows,pitch);
+    };
+    IDirect3DTexture9* token{};
+    assert(nt::CreateStreamedCanvas(session,8,4,&token)==0);
+    const auto texture=nt::Find(token);
+    assert(texture->levels.front().bytes.empty());
+    std::array<std::byte,76> source;
+    for (unsigned row=0; row<4; ++row)
+        std::fill_n(source.begin()+row*20,16,std::byte{43});
+    for (unsigned row=0; row<3; ++row)
+        std::fill_n(source.begin()+row*20+16,4,std::byte{249});
+    expected_pixel=std::byte{43};
+    bool rejected=false;
+    try { nt::RefreshCanvas(token,std::span(source).first(75),20); }
+    catch(const std::invalid_argument&) { rejected=true; }
+    assert(rejected && submissions==0);
+    nt::RefreshCanvas(token,source,20);
+    auto pinned=nt::Resident(texture);
+    assert(submissions==1 && waits==1 && pinned==texture->image);
+    nt::RefreshCanvas(token,source,20);
+    assert(submissions==2 && waits==2 && pinned!=texture->image);
+    session->Invalidate();
+    rejected=false;
+    try { (void)nt::Resident(texture); }
+    catch(const std::exception&) { rejected=true; }
+    assert(rejected && submissions==2);
+    nt::RefreshCanvas(token,source,20);
+    assert(submissions==3 && waits==3 && nt::Resident(texture)==texture->image);
+    nt::Release(token);
+}
+
 void ReuseAndTrim() {
     ResetFixture();
     nt::DekoTextureStore store(nullptr, nullptr, DK_MEMBLOCK_ALIGNMENT);
@@ -219,6 +256,7 @@ void dkImageDescriptorInitialize(DkImageDescriptor*, const DkImageView*, bool, b
 
 int main() {
     ReuseAndTrim();
+    StreamPaddedRows();
     LostBeforeSubmit();
     PreserveFailedTransfer(Failure::Submit);
     PreserveFailedTransfer(Failure::Wait);

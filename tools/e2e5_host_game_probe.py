@@ -305,6 +305,12 @@ def run(binary: Path, game_root: Path, library_dir: Path, timeout: int,
             turns_complete = current.count("turn operation=end-turn-ui")
             if auto_takeoff:
                 turns_complete = max(0, current.count("HOST map orders ready") - 1)
+                if any(marker in current for marker in ("FAIL HOST map ",
+                                                         "HOST native map swipe FAILED",
+                                                         "HOST native canceled gesture FAILED")):
+                    stopped_by_probe = True
+                    process.terminate()
+                    break
             if ((turns_target and turns_complete >= turns_target) or (not turns_target and ((seen_frame and not continue_after_frame and
                  not auto_new_game and not auto_start_game and not auto_select_dialog and
                  not auto_advance_dialog and

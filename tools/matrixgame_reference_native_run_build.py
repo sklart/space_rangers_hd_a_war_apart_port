@@ -9,7 +9,9 @@ def main():
  parser=argparse.ArgumentParser(description=__doc__)
  parser.add_argument('--output',type=Path,default=BASE/'native-windows-run')
  parser.add_argument('--product',action='store_true',help='use the checked production MatrixGame and MatrixLib sources')
+ parser.add_argument('--jobs',type=int,default=4)
  args=parser.parse_args();output=args.output.resolve()
+ if args.jobs<1:parser.error('--jobs must be positive')
  if (ROOT/'build').resolve() not in output.parents:parser.error('--output must be under build')
  if output.exists():raise RuntimeError('native reference build already exists')
  output.mkdir(parents=True);env=environment(output);result={'status':'INCOMPLETE','commands':[],'product_sources':args.product}
@@ -31,7 +33,7 @@ def main():
       '-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2','-DMATRIXGAME_BUILD_RANGERS_RUN=ON','-DPNG_PNG_INCLUDE_DIR='+str(sources/'libpng-1.6.48'),'-DPNG_LIBRARY='+str(png),
       '-DJPEG_INCLUDE_DIR='+str(jpeg),'-DJPEG_LIBRARY='+str(jpg),'-DZLIB_INCLUDE_DIR='+str(sources/'zlib-1.3.2'),
       '-DZLIB_LIBRARY='+str(zlib),'-DMATRIXGAME_D3DX9_ROOT='+str(BASE/'deps/d3dx')])
-  run('build',[CMAKE,'--build',output,'--target','matrixgame-native-rangers-interface','-j','4'])
+  run('build',[CMAKE,'--build',output,'--target','matrixgame-native-rangers-interface','--parallel',args.jobs])
   archives=list(output.rglob('*.lib'));assert len(archives)>=4
   result['archives']={str(p.relative_to(ROOT)):sha(p) for p in archives}
   result['status']='PASS; MSVC x64 MatrixGame and Rangers interface archives; runtime NOT RUN'
