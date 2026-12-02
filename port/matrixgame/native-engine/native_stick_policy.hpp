@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "../../switch/platform/controller_profiles.hpp"
 #include "../../switch/platform/stick_axis.hpp"
 #include <algorithm>
 #include <cmath>
@@ -16,14 +17,16 @@ inline bool RobotAimDisplaced(StickPoint stick)noexcept {
  const float x=static_cast<float>(stick.x),y=static_cast<float>(stick.y);
  return x*x+y*y>RobotAimDeadzone*RobotAimDeadzone;
 }
-inline AimMotion RobotAimMotion(StickPoint stick,float elapsed_ms)noexcept {
+inline AimMotion RobotAimMotion(StickPoint stick,float elapsed_ms,
+                               int sensitivity=platform::controller_profiles::DefaultRobotAimSensitivity)noexcept {
  const float x=static_cast<float>(stick.x),y=static_cast<float>(stick.y);
  const float magnitude=std::sqrt(x*x+y*y);
  constexpr float deadzone=RobotAimDeadzone,maximum=platform::stick_axis::Maximum;
  if(magnitude<=deadzone)return {};
  const float deflection=std::min(1.f,(magnitude-deadzone)/(maximum-deadzone));
  // Soften corrections around the center without slowing a full-screen sweep.
- const float distance=1.6f*deflection*(.35f+.65f*deflection*deflection)*elapsed_ms/magnitude;
+ const float scale=float(platform::controller_profiles::ClampRobotAimSensitivity(sensitivity))*.01f;
+ const float distance=1.6f*deflection*(.35f+.65f*deflection*deflection)*elapsed_ms/magnitude*scale;
  return {x*distance,-y*distance};
 }
 struct ScrollDirections {bool left{},right{},up{},down{};};

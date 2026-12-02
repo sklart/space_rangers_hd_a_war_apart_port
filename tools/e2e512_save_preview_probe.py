@@ -38,8 +38,7 @@ def inspect_preview(payload: bytes, name: str) -> dict:
             "width": width, "height": height, "unique_sampled_colors": len(samples)}
 
 
-def inspect(path: Path) -> dict:
-    data = path.read_bytes()
+def read_header(data: bytes) -> tuple[list[str], int]:
     offset = 0
     fields = []
     for _ in range(8):
@@ -52,6 +51,12 @@ def inspect(path: Path) -> dict:
         offset += 2
     if fields[:2] != ["RSG64", "v168"] or fields[7] != "EZ":
         raise ValueError("unexpected save signature or version")
+    return fields, offset
+
+
+def inspect(path: Path) -> dict:
+    data = path.read_bytes()
+    fields, offset = read_header(data)
     previews = []
     for name in ("game", "galaxy"):
         if offset + 4 > len(data):

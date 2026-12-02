@@ -71,6 +71,19 @@ int main(){
  assert(middle>40.f && middle<42.f);
  assert(RobotAimMotion({8000,0},125).x<12.f);
  assert(RobotAimMotion({24000,0},100).x>middle);
+ assert(RobotAimMotion({32767,0},100,50).x==fast.x/2);
+ assert(RobotAimMotion({32767,0},100,200).x==fast.x*2);
+ assert(RobotAimMotion({32767,0},100,0).x==fast.x/4);
+ assert(RobotAimMotion({2000,2000},16,200).x==0.f);
+ for (const int fps : {10,15,20,30,60}) {
+     float x=0.f,y=0.f;
+     for (int frame=0;frame<fps;++frame) {
+         const auto motion=RobotAimMotion({14000,-19000},1000.f/float(fps),75);
+         x+=motion.x;y+=motion.y;
+     }
+     const auto elapsed=RobotAimMotion({14000,-19000},1000.f,75);
+     assert(std::abs(x-elapsed.x)<.001f && std::abs(y-elapsed.y)<.001f);
+ }
  using srhd_awa::platform::MenuCaptionWithoutShortcut;
  assert(MenuCaptionWithoutShortcut(u"Exit to menu (E)")==u"Exit to menu");
  assert(MenuCaptionWithoutShortcut(u"Выход в меню (В)")==u"Выход в меню");
@@ -94,6 +107,13 @@ int main(){
  assert(profiles::RobotTurnSensitivity()==100 && profiles::revision.load()==revision);
  profiles::SetRobotTurnSensitivity(ParseRobotTurnSensitivity(u"broken"));
  assert(profiles::RobotTurnSensitivity()==35);
+ assert(profiles::RobotAimSensitivity()==100);
+ assert(profiles::ParseRobotAimSensitivity(u"")==100 && profiles::ParseRobotAimSensitivity(u"75")==75);
+ assert(profiles::ParseRobotAimSensitivity(u"0")==25 && profiles::ParseRobotAimSensitivity(u"999")==200);
+ assert(profiles::ParseRobotAimSensitivity(u"bad")==100);
+ profiles::SetRobotAimSensitivity(175);
+ assert(profiles::RobotAimSensitivity()==175 && profiles::RobotTurnSensitivity()==35);
+ assert(profiles::revision.load()==revision);
  assert(TurnFraction(12000,35)==0 && TurnFraction(-12000,35)==0);
  assert(std::abs(TurnFraction(32767,35)-.35f)<.0001f);
  assert(std::abs(TurnFraction(-32768,35)+.35f)<.0001f);

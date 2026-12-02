@@ -89,7 +89,8 @@ bool SwitchInput::SampleRobotAimForDisplay(unsigned width,unsigned height,bool a
     const auto stick=sample.right;
     const auto now=Milliseconds64();
     const auto since=aim_late_ms_?aim_late_ms_:last_ms_;
-    const auto motion=RobotAimMotion({stick.x,stick.y},float(std::min<std::uint64_t>(now-since,100)));
+    const auto motion=RobotAimMotion({stick.x,stick.y},float(std::min<std::uint64_t>(now-since,100)),
+        platform::controller_profiles::RobotAimSensitivity());
     // Retain the integrated position for the next input poll without sending
     // mouse or game callbacks from inside the renderer.
     aim_origin_x_=router_.X();aim_origin_y_=router_.Y();aim_late_ms_=now;
@@ -206,7 +207,7 @@ void SwitchInput::Poll(unsigned width,unsigned height,bool active){
     aim_late_ms_=0;
     if(!commit_aim && (int(pointer_x_)!=router_.X() || int(pointer_y_)!=router_.Y())){
         pointer_x_=float(router_.X());pointer_y_=float(router_.Y());}
-    const auto motion=direct_robot?RobotAimMotion(stick,float(aim_elapsed)):
+    const auto motion=direct_robot?RobotAimMotion(stick,float(aim_elapsed),platform::controller_profiles::RobotAimSensitivity()):
         AimMotion{PointerAxis(stick.x)*float(elapsed)*0.8f,-PointerAxis(stick.y)*float(elapsed)*0.8f};
     if(active && (commit_aim || motion.x!=0 || motion.y!=0)){
         pointer_x_=std::clamp(pointer_x_+motion.x,0.f,float(width-1));

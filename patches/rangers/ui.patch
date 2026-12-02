@@ -174,7 +174,7 @@
          AddOptionLabel(u"RobotVSync"_w, aConst::LocalizedText(u"FormCfgSettings.VSync"_wref.get()), false);
          {
              std::uint8_t robotVSync = Robot::RobotVSync;
-@@ -995,14 +1052,29 @@
+@@ -995,14 +1052,33 @@
              pas::WideString localizedText_122 = aConst::LocalizedText(u"FormCfgSettings.No"_wref.get());
              AddOptionChoice(0, std::move(localizedText_122), cpp_arg_100, false);
          }
@@ -199,12 +199,16 @@
 +                pas::WideString(russian ? u"Скорость поворота робота"sv : u"Robot turn sensitivity"sv), false);
 +            AddOptionSlider(ValueLabel, controls::MinimumRobotTurnSensitivity, controls::MaximumRobotTurnSensitivity, turn, 5,
 +                pas::bind_static_method<&TfCfgSettings::FormatInteger>(this));
++            ValueLabel=AddOptionLabel(u"RobotAimSensitivity"_w,
++                pas::WideString(russian ? u"Чувствительность прицела"sv : u"Aim sensitivity"sv), false);
++            AddOptionSlider(ValueLabel, controls::MinimumRobotAimSensitivity, controls::MaximumRobotAimSensitivity,
++                controls::RobotAimSensitivity(), 5, pas::bind_static_method<&TfCfgSettings::FormatInteger>(this));
 +        }
 +#endif
          ValueLabel = AddOptionLabel(u"RobotMaxDistance"_w, aConst::LocalizedText(u"FormCfgSettings.RobotMaxDistance"_wref.get()), false);
          AddOptionSlider(ValueLabel, 0, 100, Robot::RobotMaxDistance, 1, pas::bind_static_method<&TfCfgSettings::FormatInteger>(this));
          ValueLabel = AddOptionLabel(u"RobotBrightness"_w, aConst::LocalizedText(u"FormCfgSettings.Brightness"_wref.get()), false);
-@@ -1144,6 +1216,63 @@
+@@ -1144,6 +1220,63 @@
          ActiveGroupIndex = 0;
          RefreshVisibleGroup();
          RefreshModeUi();
@@ -268,7 +272,7 @@
          if (aGalaxy::Galaxy != nullptr) {
              aGalaxy::Galaxy->PrimeIntegrityChecksum(131);
          }
-@@ -1219,6 +1348,10 @@
+@@ -1219,6 +1352,10 @@
              ActiveGroupIndex = Group;
              RefreshVisibleGroup();
              RefreshModeUi();
@@ -279,7 +283,7 @@
          }
      }
  
-@@ -1334,12 +1467,21 @@
+@@ -1334,12 +1471,21 @@
          ValueLabel->SetSize(ClassesImports::Point(ValueLabel->ClientSize.X - Image->ClientSize.X - 10, std::max<std::int32_t>(ValueLabel->ClientSize.Y, Image->ClientSize.Y)));
          Image->SetPosition(ClassesImports::Point(Image->LocalPosition.X, Image->LocalPosition.Y + (std::max<std::int32_t>(ValueLabel->ClientSize.Y, Image->ClientSize.Y) - ValueLabel->ClientSize.Y) / 2));
          GroupNextY[BuildGroupIndex] = GroupNextY[BuildGroupIndex] + ValueLabel->ClientSize.Y + GR_Main::GiScalePixels(5);
@@ -303,7 +307,7 @@
          }
          GI_MessageLoop::TObjectGI* Control = GroupPanels[ActiveGroupIndex]->FirstChild;
          while (Control != nullptr) {
-@@ -1363,7 +1505,9 @@
+@@ -1363,7 +1509,9 @@
  
      void TfCfgSettings::OptionChoiceMouseEnter(GI_MessageLoop::TObjectGI* Sender) {
          if (!(pas::class_cast_if<GI_Image::TImageGI*>(Sender) != nullptr)) {
@@ -314,7 +318,7 @@
          }
          if (([&] {
              pas::WideString cpp_string = pas::checked_cast<GI_Image::TImageGI*>(Sender)->GetImagePath();
-@@ -1378,7 +1522,9 @@
+@@ -1378,7 +1526,9 @@
  
      void TfCfgSettings::OptionChoiceMouseLeave(GI_MessageLoop::TObjectGI* Sender) {
          if (!(pas::class_cast_if<GI_Image::TImageGI*>(Sender) != nullptr)) {
@@ -325,7 +329,7 @@
          }
          if (([&] {
              pas::WideString cpp_string = pas::checked_cast<GI_Image::TImageGI*>(Sender)->GetImagePath();
-@@ -1435,7 +1581,7 @@
+@@ -1435,7 +1585,7 @@
          Slider->SetRange(Minimum, Maximum);
          Slider->SetPositionInternal(Position);
          Slider->SetName(CurrentOptionName);
@@ -334,7 +338,7 @@
          GroupNextY[BuildGroupIndex] = GroupNextY[BuildGroupIndex] + Slider->ClientSize.Y + GR_Main::GiScalePixels(6);
          Callback(Slider);
      }
-@@ -1482,6 +1628,12 @@
+@@ -1482,6 +1632,12 @@
              }
              Control = Control->NextSibling;
          }
@@ -347,7 +351,7 @@
          GR_Main::RaiseWideMessage(pas::concat_wide({u"UnitGet Type=", OptionName}));
          return Result;
      }
-@@ -1506,8 +1658,9 @@
+@@ -1506,8 +1662,9 @@
      void TfCfgSettings::FormatResolution(GI_MessageLoop::TObjectGI* Sender) {
          std::int32_t Index{};
          GI_Label::TLabelGI* ValueLabel{};
@@ -359,7 +363,7 @@
              Index = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              if (GR_Main::GameDisplayModes[Index].Width == 0) {
                  const pas::WideString& cpp_arg = pas::concat_wide({ValueLabel->HelpText, aMyFunction::TextHighlightColorTag, u" ", aConst::LocalizedText(u"FormCfgSettings.HelpAuto"_wref.get()), aMyFunction::EndColorTag});
-@@ -1522,8 +1675,9 @@
+@@ -1522,8 +1679,9 @@
      void TfCfgSettings::FormatRobotResolution(GI_MessageLoop::TObjectGI* Sender) {
          std::int32_t Index{};
          GI_Label::TLabelGI* ValueLabel{};
@@ -371,7 +375,7 @@
              Index = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              if (GR_Main::RobotDisplayModes[Index].Width == 0) {
                  const pas::WideString& cpp_arg = pas::concat_wide({ValueLabel->HelpText, aMyFunction::TextHighlightColorTag, u" ", aConst::LocalizedText(u"FormCfgSettings.HelpAuto"_wref.get()), aMyFunction::EndColorTag});
-@@ -1538,8 +1692,9 @@
+@@ -1538,8 +1696,9 @@
      void TfCfgSettings::FormatRobotFsaaSamples(GI_MessageLoop::TObjectGI* Sender) {
          std::int32_t Index{};
          GI_Label::TLabelGI* ValueLabel{};
@@ -383,7 +387,7 @@
              Index = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              {
                  const pas::WideString& replaceColoredToken = aMyFunction::ReplaceColoredToken(ValueLabel->HelpText, u"<Value>"_w, pas::wide_int_to_str(Robot::SupportedMultiSamples[Index]), aMyFunction::TextHighlightColorTag);
-@@ -1557,8 +1712,9 @@
+@@ -1557,8 +1716,9 @@
              float cpp_arg_2 = pas::real_divide(GetOptionValue(u"Contrast"sv) - 50, 5.0E+1L);
              GR_Main::ApplyGammaRamp(cpp_arg, cpp_arg_2);
          }
@@ -395,7 +399,7 @@
              {
                  const pas::WideString& replaceColoredToken = aMyFunction::ReplaceColoredToken(ValueLabel->HelpText, u"<Value>"_w, pas::wide_int_to_str(reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position), aMyFunction::TextHighlightColorTag);
                  GI_Label::TLabelGI* valueLabel = ValueLabel;
-@@ -1575,8 +1731,9 @@
+@@ -1575,8 +1735,9 @@
              float cpp_arg_2 = pas::real_divide(GetOptionValue(u"Contrast"sv) - 50, 5.0E+1L);
              GR_Main::ApplyGammaRamp(cpp_arg, cpp_arg_2);
          }
@@ -407,7 +411,7 @@
              {
                  const pas::WideString& replaceColoredToken = aMyFunction::ReplaceColoredToken(ValueLabel->HelpText, u"<Value>"_w, pas::wide_int_to_str(reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position), aMyFunction::TextHighlightColorTag);
                  GI_Label::TLabelGI* valueLabel = ValueLabel;
-@@ -1587,8 +1744,9 @@
+@@ -1587,8 +1748,9 @@
  
      void TfCfgSettings::FormatInteger(GI_MessageLoop::TObjectGI* Sender) {
          GI_Label::TLabelGI* ValueLabel{};
@@ -419,7 +423,7 @@
              {
                  const pas::WideString& replaceColoredToken = aMyFunction::ReplaceColoredToken(ValueLabel->HelpText, u"<Value>"_w, pas::wide_int_to_str(reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position), aMyFunction::TextHighlightColorTag);
                  GI_Label::TLabelGI* valueLabel = ValueLabel;
-@@ -1601,8 +1759,9 @@
+@@ -1601,8 +1763,9 @@
          std::int32_t Value{};
          pas::WideString Text{};
          GI_Label::TLabelGI* ValueLabel{};
@@ -431,7 +435,7 @@
              Value = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              if (Value == 0) {
                  Text = aConst::LocalizedText(u"FormCfgSettings.TurnSaveStepNever"_wref.get());
-@@ -1635,8 +1794,9 @@
+@@ -1635,8 +1798,9 @@
          std::int32_t Value{};
          pas::WideString Text{};
          GI_Label::TLabelGI* ValueLabel{};
@@ -443,7 +447,7 @@
              Value = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              if (Value <= 0) {
                  Text = aConst::LocalizedText(u"FormCfgSettings.ForsageTurnOffNever"_wref.get());
-@@ -2107,7 +2267,7 @@
+@@ -2107,7 +2271,7 @@
          ModeLeaveTimer = ScheduleCallbackTimer(20, 20, pas::bind_method<&TfCfgSettings::ModeLeaveTimerTick>(this), Sender->UserValue);
      }
  
@@ -452,7 +456,7 @@
          if (ModeLeaveTimer != nullptr) {
              CancelCallbackTimer(ModeLeaveTimer);
              ModeLeaveTimer = nullptr;
-@@ -2140,6 +2300,10 @@
+@@ -2140,6 +2304,10 @@
              }
              ModeButtonState = 0;
          }
@@ -463,7 +467,7 @@
          RefreshModeUi();
          if (SettingsMode == 0) {
              ActiveGroupIndex = 0;
-@@ -2179,6 +2343,9 @@
+@@ -2179,6 +2347,9 @@
          ActiveGroupIndex = 0;
          if (static_cast<std::uint8_t>(SimpleSteamApi::SteamInitialized ^ 1) && GR_Main::RequestedLanguage == u"") {
              Language = EC_Str::ExtractDelimitedPartW(pas::view(GR_Main::AvailableLanguageCodes), GetOptionValue(u"Lang"sv), u","sv);
@@ -473,7 +477,7 @@
              if (GR_Main::SelectedLanguage != Language) {
                  GR_Main::SelectedLanguage = std::move(Language);
                  Text = pas::concat_wide({GR_Main::GetGameUserDirectory(), u"Lang.txt"});
-@@ -2205,8 +2372,10 @@
+@@ -2205,8 +2376,10 @@
                  Globals::ReloadModsRequested = true;
              }
          }
@@ -484,7 +488,7 @@
          GlobalsV::DefaultOrder = GetOptionValue(u"DefaultOrder"sv);
          GR_Main::UserSettingsConfig->SetOrAddParam(u"DefaultOrder"_wref.get(), pas::wide_int_to_str(GlobalsV::DefaultOrder));
          GlobalsV::RightClickOnShip = GetOptionValue(u"RightClickOnShip"sv);
-@@ -2265,6 +2434,7 @@
+@@ -2265,6 +2438,7 @@
          GR_Main::UserSettingsConfig->SetOrAddParam(u"Brightness"_wref.get(), static_cast<pas::WideString>(pas::format("%.2f"_a, GR_Main::DisplayBrightness)));
          GR_Main::UserSettingsConfig->SetOrAddParam(u"Contrast"_wref.get(), static_cast<pas::WideString>(pas::format("%.2f"_a, GR_Main::DisplayContrast)));
          GR_Main::ApplyGammaRamp(GR_Main::DisplayBrightness, GR_Main::DisplayContrast);
@@ -492,7 +496,7 @@
          if (static_cast<std::uint8_t>(GetOptionValue(u"VSync"sv)) != GR_Main::VSyncEnabled) {
              ResetNeeded = true;
              GR_Main::VSyncEnabled = static_cast<std::uint8_t>(GR_Main::VSyncEnabled ^ 1);
-@@ -2280,11 +2450,18 @@
+@@ -2280,11 +2454,18 @@
              GlobalsV::ScaleViewportToWindow = GetOptionValue(u"RenderMode"sv);
              GR_Main::UserSettingsConfig->SetOrAddParam(u"RenderModeScale"_wref.get(), EC_Str::BoolToWideString(GlobalsV::ScaleViewportToWindow));
          }
@@ -506,14 +510,13 @@
              GlobalsV::HardwareRenderingRequested = static_cast<std::uint8_t>(GlobalsV::HardwareRenderingRequested ^ 1);
              GR_Main::UserSettingsConfig->SetOrAddParam(u"HardwareRender"_wref.get(), EC_Str::BoolToWideString(GlobalsV::HardwareRenderingRequested));
 -            GlobalsV::HardwareRenderingEnabled = GlobalsV::HardwareRenderingRequested && (static_cast<std::uint8_t>(GlobalsV::RunningUnderWine ^ 1) || GR_Main::UserSettingsConfig->CountParams(u"AllowHardwareRenderUnderWine"_wref.get()) != 0 && GI_Main::ParseEnabledNameGI(pas::view(EC_Str::TrimWideString(GR_Main::UserSettingsConfig->GetParamByPathOrMarker(u"AllowHardwareRenderUnderWine"_wref.get())))));
--        }
 +            GlobalsV::HardwareRenderingEnabled = false;
-+        }
+         }
 +#endif
          GR_Main::ShowSystemMouse = GetOptionValue(u"SoftwareCursor"sv);
          GR_Main::UserSettingsConfig->SetOrAddParam(u"ShowSystemMouse"_wref.get(), EC_Str::BoolToWideString(GR_Main::ShowSystemMouse));
          Globals::SkipIntro = static_cast<std::uint8_t>(static_cast<std::uint8_t>(GetOptionValue(u"Intro"sv)) ^ 1);
-@@ -2353,10 +2530,12 @@
+@@ -2353,10 +2534,12 @@
          GR_Main::UserSettingsConfig->SetOrAddParam(u"FontDialog"_wref.get(), pas::wide_int_to_str(GlobalsV::FontDialog));
          GlobalsV::FontQuest = GetOptionValue(u"FontQuest"sv);
          GR_Main::UserSettingsConfig->SetOrAddParam(u"FontQuest"_wref.get(), pas::wide_int_to_str(GlobalsV::FontQuest));
@@ -526,7 +529,7 @@
          ActiveGroupIndex = 2;
          if (static_cast<std::uint8_t>(GetOptionValue(u"Sound"sv)) != GlobalsV::SoundEnabled) {
              GR_Main::UserSettingsConfig->SetOrAddParam(u"Sound"_wref.get(), EC_Str::BoolToWideString(static_cast<std::uint8_t>(GlobalsV::SoundEnabled ^ 1)));
-@@ -2381,16 +2560,24 @@
+@@ -2381,16 +2564,26 @@
          ActiveGroupIndex = 4;
          GR_Main::SelectedRobotDisplayMode = GetOptionValue(u"RobotResolution"sv);
          GR_Main::UserSettingsConfig->SetOrAddParam(u"RobotResolution"_wref.get(), static_cast<pas::WideString>(pas::concat_ansi({SysUtils::Int64ToStr(GR_Main::RobotDisplayModes[GR_Main::SelectedRobotDisplayMode].Width), ",", SysUtils::Int64ToStr(GR_Main::RobotDisplayModes[GR_Main::SelectedRobotDisplayMode].Height)})));
@@ -547,11 +550,13 @@
 +#if defined(__SWITCH__)
 +        srhd_awa::platform::rangers_robot_input_settings::Save(
 +            *GR_Main::UserSettingsConfig, GetOptionValue(u"RobotTurnSensitivity"sv));
++        srhd_awa::platform::rangers_robot_input_settings::SaveAim(
++            *GR_Main::UserSettingsConfig, GetOptionValue(u"RobotAimSensitivity"sv));
 +#endif
          Robot::RobotMaxDistance = GetOptionValue(u"RobotMaxDistance"sv);
          GR_Main::UserSettingsConfig->SetOrAddParam(u"RobotMaxDistance"_wref.get(), pas::wide_int_to_str(Robot::RobotMaxDistance));
          GR_Main::RobotBrightness = pas::real_divide(GetOptionValue(u"RobotBrightness"sv) - 50, 5.0E+1L);
-@@ -2445,7 +2632,12 @@
+@@ -2445,7 +2638,12 @@
              }
          }
          if (ResetNeeded && static_cast<std::uint8_t>(RestartNeeded ^ 1)) {
@@ -564,7 +569,7 @@
          }
          if (!RestartNeeded) {
              GlobalsV::RequestedScreenId = GlobalsV::SettingsReturnScreenId;
-@@ -2456,6 +2648,12 @@
+@@ -2456,6 +2654,12 @@
          if (!GlobalsV::HardwareRenderingEnabled) {
              GR_DX::ReleaseAllTextureSurfaces();
          }

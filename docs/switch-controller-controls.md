@@ -1,7 +1,7 @@
-# Управление Switch — рабочая матрица E2E-5.15
+# Управление Switch
 
-Статус: **PARTIAL**, 20.10.2026. Это текущая реализация и список незакрытых
-привязок, а не утверждение о готовом консольном интерфейсе. Аппаратной проверки нет.
+Актуальные экранные привязки и результаты проверок приведены в общей матрице.
+Подробности ниже описывают адаптер кампании. [Матрица игровых экранов](../reports/console-experience.ru.md#карта-экранов-и-действий)
 
 ## Реализованная граница
 
@@ -19,12 +19,9 @@
 Очередь старых keyboard/mouse событий очищается; прежний владелец получает отмену
 удержаний. Нормальные кнопки сбрасывают Down без mouse-up/click, fixed toggle
 сохраняет выбор. В аркаде сбрасываются реальные movement/fire fields. Отмена
-выполняется перед OnClose, до освобождения ресурсов. Старые overrides OnOpen/OnClose
-SetArcadeControls удалены из generated source. MessageLoopStackGuard в обоих loops
-удаляет только свой незакрытый stack entry при исключении; нормальный Pop не
-повторяется. На настоящем стеке проверено десять nested exception cycles; отдельный
-fault-injection из ресурсного OnOpen ещё OPEN. Инвентарный drag и HOME/suspend
-требуют дальнейшей интеграции. Matrix contexts в настоящий бой не подключены.
+выполняется перед OnClose, до освобождения ресурсов. Оба цикла снимают свой
+элемент со стека при исключении. На хосте проверены десять циклов с вложенными
+исключениями. MatrixGame обрабатывает свой ввод отдельно. [Управление в планетарном бою](CONTROLS.md)
 
 ## Кнопки в текущем адаптере
 
@@ -46,7 +43,7 @@ fault-injection из ресурсного OnOpen ещё OPEN. Инвентарн
 | Левый / правый стик в аркаде | Курс корабля / курсор | Существующий Steer и виртуальный курсор; независимый twin-stick огонь не заявлен |
 | Стик / D-pad вне аркады | Курсор / Navigate | Hybrid: левый стик/D-pad — spatial focus; правый стик/touch — cursor. Cursor: левый стик — указатель, D-pad возвращает focus |
 | ZR вне аркады | StartDrag / EndDrag | Удержание левой кнопки в cursor; сценарии инвентаря ещё OPEN |
-| L / R вне аркады | PrevTab / NextTab | В focus — переход влево/вправо; специальные вкладки экранов ещё OPEN |
+| L / R вне аркады | PrevTab / NextTab | В текстовом квесте прокручивают текст. На остальных экранах в Hybrid переходят к соседнему элементу |
 | L3 | ToggleNavigationMode | Focus ↔ cursor, отмена старого указательного удержания без завершающего клика |
 | R3 | OpenControllerSettings | Штатное модальное окно GI_MessageBox с настройками контроллера |
 
@@ -92,12 +89,13 @@ Host backend внедряемый; без него обычный host keyboard 
 | Галактика / перелёт | Click star, Jump, end turns | MovePointer/touch, Confirm | fGalaxy2.cpp: MapLeftButtonDown, JumpClicked; fStarMap.cpp: EndTurnClicked | Raw touch по исходной проекции + native ButJump/PM_EndTurn: реальный перелёт 41→5 PASS на host; cursor-only route/прочие команды OPEN |
 | Оборудование/магазин | Keys, wheel | Inspect, Scroll, drag, tabs | fEquipmentShop.cpp: MainPanelKeyDown, ProcessMouseWheel | Pointer fallback; drag/tab/focus audit OPEN |
 | Торговля | Right click, keys | OpenContextAction, trade | fGoodsShop2.cpp: GoodsMouseUp, GoodsRightMouseDown, MainPanelKeyDown | Native товарная строка, количество D-pad, покупка/продажа одной единицы PASS на host; Y/right-click fallback, drag OPEN |
-| Диалог | Click choice, wheel, keys | Confirm, Scroll, Cancel | fTalk.cpp / fRuinsTalk.cpp: ChoiceMouseDown, ChoiceMouseUp; ProcessMouseWheel | Native paired handlers для строк TalkPA; четыре настоящих выбора персонажа PASS; длинные списки/scroll OPEN |
+| Диалог | Выбор ответа, прокрутка, отмена | Confirm, Scroll, Cancel | fTalk.cpp / fRuinsTalk.cpp: ChoiceMouseDown, ChoiceMouseUp | Четыре стартовых выбора проверены на хосте |
+| Текстовый квест | Выбор ответа, прокрутка текста и списка | D-pad, A, L/R | fPlanetQuest.cpp: ChoiceMouseDown, ChoiceMouseUp, оригинальные полосы прокрутки | Ресурсное прохождение в составе текущих работ |
 | Save/load | Click, double click, key, wheel | Confirm, Inspect, Scroll, TextEntry | fSaveManager.cpp: SlotMouseDown, SlotDoubleClick, SlotKeyDown, ProcessMouseWheel | Native slot/edit/ButSave/ButLoad: Unicode save после настоящего перелёта и новый процесс load→map PASS; отдельный failure/retry route PASS; длинные списки/SD OPEN |
 | Редактируемые поля | Click edit, key | OpenTextKeyboard, Confirm, Cancel | GI_Edit.cpp: TEditGI::ProcessLeftButtonDown; исходные Changed/AcceptChar callbacks | Общий hook с MaxLength; в том числе fSelectFace, fGameSettings2, SaveManager; native OSK hardware PENDING |
 | Настройки новой игры | Click name, key, wheel | TextEntry, Navigate, Scroll | fGameSettings2.cpp: PlayerNameMouseDown, MainPanelKeyDown, ProcessMouseWheel | Native focus, Unicode имя/reopen/Cancel и Ok→генерация→диалог PASS; остальные поля требуют route |
 | Аркада | Control/Space/arrows/[ / ]/A/Pause/Escape | Fire, Move, Weapon, Autopilot, Pause, Cancel | ab_MainForm.cpp: BattleKeyDown, BattleKeyUp, RequestExit | Прежние команды + новая безопасная PLUS-пауза; unit/adapter PASS, hardware PENDING |
-| MatrixGame | Ввод настоящего движка | MatrixRTS / MatrixDirectControl | Robot.cpp, port/matrixgame/native | Исполнение не подключено; mapping contract не является боем |
+| MatrixGame | Приказы, камера, ручной режим | Курсор, камера и отдельное управление роботом | Адаптер ввода MatrixGame | На Windows пройдены два боя с возвратом в кампанию. Проверка полного набора команд на Switch остаётся открытой |
 
 Остаётся проаудировать остальные экраны, hover/double-click/drag lifetimes,
 модальные окна и все редактируемые поля. Длинные списки с прокруткой, letterbox,
@@ -163,10 +161,10 @@ hidden, framebuffer-рамку, отсутствие held/replay click, cursor f
 только системную клавиатуру; обработчики, поля, генерация и кампания настоящие.
 Системная OSK и удобство управления на Switch остаются HARDWARE PENDING.
 
---campaign --save дополнительно проходит PM_Logo → Save → slot/edit → OSK
-«Проба Ёж» → reopen/Cancel → ButSave после взлёта. Успех требует физический
-Unicode-файл и marker завершённой worker-записи/readback, а не наличие .sav
-во время копирования. --load-save принимает только собственную build fixture,
+Ранее хостовый сценарий сохранения прошёл PM_Logo → Save → slot/edit → OSK
+«Проба Ёж» → reopen/Cancel → ButSave после взлёта. В текущем порте отображаемое
+имя хранится отдельно от физического ASCII-имени файла. Сценарий нужно повторить
+с проверкой этой пары и завершённой записи. --load-save принимает собственную build fixture,
 копирует её в новый user root и новым процессом проходит Load → Slot0 → ButLoad
 → загрузка → orders mode карты. Сравнение всех полей world/RNG checkpoints и
 реальный 346-й ход не закрываются этим маршрутом.

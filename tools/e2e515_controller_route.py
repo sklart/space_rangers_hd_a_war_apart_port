@@ -8,13 +8,24 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import time
 import uuid
+import zlib
+
+from e2e512_save_preview_probe import read_header
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'port/switch/build/e2e5-host-game/optimized'
 OUTPUT = ROOT / 'build/e2e515/controller-route'
+
+
+def quest_answer(value):
+    value = value.strip()
+    if not value:
+        raise argparse.ArgumentTypeError('quest answer must be a row number or a visible text prefix')
+    return int(value) if re.fullmatch(r'-?[0-9]+', value) else value
 
 
 def main():
@@ -33,6 +44,16 @@ def main():
                         help='After a copied map-save route, leave campaign and quit through native menus; verify process exit')
     parser.add_argument('--quit-main-menu', action='store_true',
                         help='Quit the initial main menu without loading or generating a world')
+    parser.add_argument('--quest-answers', type=quest_answer, nargs='+', metavar='ANSWER',
+                        help='Complete an original quest via zero-based rows or visible answer text prefixes')
+    parser.add_argument('--quest-group', type=int, choices=range(3),
+                        help='Select a category in the original quest list')
+    parser.add_argument('--quest-tabs', action='store_true',
+                        help='Select the quest category with L/R rather than a focused tab button')
+    parser.add_argument('--quest-list-entry', type=int,
+                        help='Select a currently visible quest list row, zero-based from the top')
+    parser.add_argument('--quest-outcome', choices=('success', 'failure'), default='success',
+                        help='Expected result after the final quest answer')
     parser.add_argument('--exit-backtrace', action='store_true',
                         help='On normal-exit timeout, attach local gdb once before cleanup (requires ptrace permission)')
     parser.add_argument('--map-move',type=int,nargs=2,metavar=('X','Y'),
@@ -68,8 +89,18 @@ def main():
         parser.error('--load-save is a separate fresh-process route')
     if args.normal_exit and (not args.load_save or args.resave_name or args.planet_cycles or args.trade_dialog or args.interstellar):
         parser.error('--normal-exit requires a copied map-save route without other panel/save scenarios')
-    if args.quit_main_menu and (args.load_save or args.campaign or args.save or args.normal_exit):
+    if args.quit_main_menu and (args.load_save or args.campaign or args.save or args.normal_exit or args.quest_answers):
         parser.error('--quit-main-menu is a separate initial-menu route')
+    if args.quest_answers and (args.load_save or args.campaign or
+                               any(isinstance(row, int) and not 0 <= row < 1000 for row in args.quest_answers)):
+        parser.error('--quest-answers requires a standalone route and nonnegative original row indices below 1000')
+    if (args.quest_group is not None or args.quest_list_entry is not None or
+            args.quest_outcome == 'failure') and not args.quest_answers:
+        parser.error('quest list selection requires --quest-answers')
+    if args.quest_list_entry is not None and args.quest_list_entry < 0:
+        parser.error('--quest-list-entry must be nonnegative')
+    if args.quest_tabs and args.quest_group not in (1, 2):
+        parser.error('--quest-tabs requires --quest-group 1 or 2')
     if args.exit_backtrace and (not (args.normal_exit or args.quit_main_menu) or not shutil.which('gdb')):
         parser.error('--exit-backtrace requires a native quit route and gdb in PATH')
     if (args.advance_turns or args.resave_name or args.expect_checkpoint) and not args.load_save:
@@ -93,6 +124,8 @@ def main():
         OUTPUT = ROOT / 'build/e2e515/controller-save'
     if args.load_save:
         OUTPUT = ROOT / 'build/e2e515/controller-reload'
+    if args.quest_answers:
+        OUTPUT = ROOT / 'build/console-experience/quest-route'
     if args.label:
         OUTPUT = ROOT / 'build/e2e515' / args.label
     stage = OUTPUT / 'runs' / uuid.uuid4().hex
@@ -101,6 +134,8 @@ def main():
     original = {}
     for name in ('CFG.TXT', 'Lang.txt', 'newgame.txt'):
         source = args.config_root / name
+        if not source.exists() and (name == 'Lang.txt' or (name == 'newgame.txt' and not args.campaign)):
+            continue
         original[name] = hashlib.sha256(source.read_bytes()).hexdigest()
         shutil.copyfile(source, config / name)
     source_save = None
@@ -140,7 +175,9 @@ def main():
                E2E511_HOST_FRAMES=str(frames.resolve()))
     if args.campaign:
         env['E2E515_HOST_ROUTE_OSK'] = '1'
-    if args.scene_cycles or args.planet_cycles or args.trade_dialog or args.expect_checkpoint or args.interstellar or args.advance_turns:
+    if args.quest_answers and any(isinstance(answer, str) for answer in args.quest_answers):
+        env['E2E515_QUEST_TRACE'] = '1'
+    if args.scene_cycles or args.planet_cycles or args.trade_dialog or args.expect_checkpoint or args.interstellar or args.advance_turns or args.quest_answers:
         env['E2E515_HOST_FRAME_CAPTURE'] = '1'
     if args.interstellar or args.advance_turns:
         env.update(E2E515_FLIGHT_ROUTE='1', E2E515_GALAXY_SNAPSHOT=str((stage / 'galaxy.json').resolve()))
@@ -190,8 +227,8 @@ def main():
                     raise
                 return ''
 
-        def manual_committed():
-            return 'E2E5 manual save committed path=' in game_messages()
+        def manual_commits():
+            return game_messages().count('E2E5 manual save committed path=')
 
         def checkpoints():
             try:
@@ -225,13 +262,16 @@ def main():
                 time.sleep(.05)
             raise RuntimeError('Timeout: ' + description)
 
-        def graph():
+        def read_focus():
             try:
-                text = (stage / 'focus.txt').read_text()
+                return (stage / 'focus.txt').read_text()
             except OSError as error:
                 if error.errno not in (errno.ENODATA, errno.ENOENT):
                     raise
-                return 0, 0, []
+                return ''
+
+        def graph():
+            text = read_focus()
             records = list(re.finditer(r'controller graph scope=(\d+) selected=(\d+) count=(\d+)', text))
             for match in reversed(records):
                 tail = text[match.end():]
@@ -273,7 +313,8 @@ def main():
             wait(lambda text: f'HOST raw pad sequence={sequence} mask={mask}' in text, 'raw HID delivery')
             action = {1: 'Confirm', 2: 'Cancel', 4: 'NavigateUp', 8: 'NavigateDown',
                       16: 'NavigateLeft', 32: 'NavigateRight',
-                      64: 'OpenControllerSettings', 128: 'ToggleNavigationMode', 256: 'Inspect'}.get(mask)
+                      64: 'OpenControllerSettings', 128: 'ToggleNavigationMode', 256: 'Inspect',
+                      2048: 'PrevTab', 4096: 'NextTab'}.get(mask)
             if action:
                 wait(lambda text: f'action={action} edge=pressed' in text[at:],
                      'game polls raw button ' + action)
@@ -365,12 +406,16 @@ def main():
             samples.append(dict(label=label, **data))
             shutil.copyfile(stage / 'focus.txt', frames / f'frame-{sequence}.focus.txt')
 
-        def select(name, remaining=128):
+        def select(name, remaining=128, *, node_id=None):
             if remaining <= 0:
                 raise RuntimeError('Focus route did not converge: ' + name)
-            wait(lambda text: any(node[2] == name for node in graph()[2]), 'focus target ' + name)
+
+            def matches(node):
+                return node[0] == node_id if node_id is not None else node[2] == name
+
+            wait(lambda _text: any(matches(node) for node in graph()[2]), 'focus target ' + name)
             scope, selected, nodes = graph()
-            target = next(node[0] for node in nodes if node[2] == name)
+            target = next(node[0] for node in nodes if matches(node))
             boxes = {node[0]: node[1] for node in nodes}
 
             def neighbor(origin, key):
@@ -405,16 +450,19 @@ def main():
                 raise RuntimeError('Native focus target unreachable: ' + name)
             # This is a navigation plan, not a mocked game result: observe every
             # actual focus change and fail if the game takes a different edge.
-            for key, reached in path[:1]:
+            if path:
+                key, _ = path[0]
                 # One graph edge per press. Do not intentionally hold navigation
                 # while waiting on diagnostic log I/O: that permits real repeats.
                 pulse(key, 0)
-                wait(lambda text: state()[:2] == (scope, reached) or
-                     (graph()[0] == scope and graph()[1] != selected and graph()[2] != nodes),
-                     'actual focus step to ' + name)
+                def focus_moved(_text):
+                    current_scope, current_selection, _ = graph()
+                    return current_scope == scope and current_selection != selected
+
+                wait(focus_moved, 'actual focus step to ' + name)
                 # Opening panels and hover sequences can move/resize real hit
                 # boxes. Replan from the newly published graph after every edge.
-                return select(name, remaining - 1)
+                return select(name, remaining - 1, node_id=node_id)
 
         def save_world(name, accept, cancel):
             select('PM_Logo')
@@ -432,6 +480,7 @@ def main():
             pulse(1); wait(lambda text: cancel in text, 'save name retained on OSK cancel')
             select('ButSave')
             before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (config / 'save').glob('*.sav')}
+            previous_commits = manual_commits()
             if args.fail_save_once:
                 parent_scope = state()[0]
                 occupied_temp = config / 'save/save.tmp'
@@ -441,7 +490,7 @@ def main():
                 wait(lambda text: state()[0] != parent_scope and state()[2] > 0 and
                      'occupied temp is not a readable regular file' in
                      game_messages(), 'original save error dialog', 90)
-                if manual_committed():
+                if manual_commits() != previous_commits:
                     raise RuntimeError('Failed save was reported as committed')
                 failed_slots = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                 for p in (config / 'save').glob('*.sav')}
@@ -455,21 +504,136 @@ def main():
                 select('ButSave')
                 report['save_failure_ui_retry'] = True
             pulse(1)
-            expected_save = config / 'save' / (name + '.sav')
-            wait(lambda text: manual_committed() and expected_save.exists() and expected_save.stat().st_size > 64,
-                 'physical manual save committed', 90)
-            if expected_save.name in before:
-                raise RuntimeError('Fixture destination existed before unique-slot write')
-            after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (config / 'save').glob('*.sav')}
+            wait(lambda _text: manual_commits() > previous_commits, 'physical manual save committed', 90)
+            slots = {p.name: p for p in (config / 'save').glob('*.sav')}
+            created = slots.keys() - before.keys()
+            if len(created) != 1 or manual_commits() != previous_commits + 1:
+                raise RuntimeError('Expected exactly one newly committed save generation')
+            expected_save = slots[created.pop()]
+            payload = expected_save.read_bytes()
+            fields, _ = read_header(payload)
+            if fields[2] != name:
+                raise RuntimeError('Saved description differs from the name entered via OSK')
+            after = {key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in slots.items()}
             preserved = all(after.get(name) == digest for name, digest in before.items())
             if not preserved:
                 raise RuntimeError('Manual save changed another existing slot')
             saved = [row for row in checkpoints() if row['phase'] == 'save']
             if not saved:
                 raise RuntimeError('Missing real serialized-world checkpoint')
-            return dict(manual_save_path=str(expected_save), manual_save_bytes=expected_save.stat().st_size,
-                        manual_save_sha256=hashlib.sha256(expected_save.read_bytes()).hexdigest(),
+            return dict(manual_save_path=str(expected_save), manual_save_bytes=len(payload),
+                        manual_save_sha256=after[expected_save.name], manual_save_description=fields[2],
+                        manual_save_filename_ascii=expected_save.name.isascii(),
                         original_slots_preserved=preserved, saved_checkpoint=saved[-1], new_process_reload_verified=False)
+
+        def finish_standalone_quest():
+            def answers_visible():
+                return any(node[2].isascii() and node[2].isdigit() for node in graph()[2])
+
+            def matching_answers(prefix):
+                matches = []
+                for identity, encoded in re.findall(r'^quest answer id=(\d+) utf16=([0-9a-f]+)$',
+                                                     read_focus(), re.MULTILINE):
+                    label = bytes.fromhex(encoded).decode('utf-16be', errors='replace')
+                    label = re.sub(r'<[^>]*>', '', label).lstrip(' -\r\n\t')
+                    if label.casefold().startswith(prefix.casefold()):
+                        matches.append(int(identity))
+                return matches
+
+            select('LoadQuest')
+            at = len(lines())
+            pulse(1)
+            wait(lambda text: 'screen dispatch id=39 ' in text[at:] and
+                 any(node[2] == 'ButStart' for node in graph()[2]), 'original standalone quest list')
+            if args.quest_group is not None:
+                tab_name = f'ButGroup{args.quest_group}'
+                if args.quest_tabs:
+                    pulse(4096 if args.quest_group == 1 else 2048, 0)
+
+                    def target_tab_selected(_text):
+                        _, selected, nodes = graph()
+                        return any(node[0] == selected and node[2] == tab_name for node in nodes)
+
+                    wait(target_tab_selected, 'quest category selected with L/R')
+                else:
+                    select(tab_name)
+                    pulse(1)
+                capture(39, 'quest-category')
+            if args.quest_list_entry is not None:
+                rows = sorted((node for node in graph()[2] if not node[2]), key=lambda node: node[1][1])
+                if args.quest_list_entry >= len(rows):
+                    raise RuntimeError('Requested quest list entry is outside the visible rows')
+                select(f'quest list entry {args.quest_list_entry}', node_id=rows[args.quest_list_entry][0])
+                pulse(1)
+            select('ButStart')
+            at = len(lines())
+            pulse(1)
+            wait(lambda text: 'screen dispatch id=7 ' in text[at:] and answers_visible(),
+                 'original quest answers')
+            capture(7, 'quest-start')
+            for index, answer in enumerate(args.quest_answers):
+                if isinstance(answer, str):
+                    wait(lambda _text: bool(matching_answers(answer)), f'visible quest answer {answer!r}')
+                    matches = matching_answers(answer)
+                    rows = [node[2] for node in graph()[2] if node[0] in matches]
+                    if len(rows) != 1:
+                        raise RuntimeError(f'Quest answer prefix is ambiguous at step {index + 1}')
+                    row = int(rows[0])
+                else:
+                    row = answer
+                scope, selected, nodes = graph()
+                for _ in range(1000):
+                    name = next((node[2] for node in nodes if node[0] == selected), '')
+                    if name == str(row):
+                        break
+                    key = 4 if name.isascii() and name.isdigit() and int(name) > row else 8
+                    pulse(key, 0)
+                    wait(lambda _text: state()[:2] != (scope, selected),
+                         f'focus movement toward quest answer {row}', 5)
+                    new_scope, new_selected, nodes = graph()
+                    if new_scope != scope or new_selected == selected:
+                        raise RuntimeError(f'Quest answer row {row} is unavailable at step {index + 1}')
+                    selected = new_selected
+                else:
+                    raise RuntimeError(f'Quest answer navigation did not converge at step {index + 1}')
+                if isinstance(answer, str) and matching_answers(answer) != [selected]:
+                    raise RuntimeError(f'Quest answer changed before confirmation at step {index + 1}')
+                at = len(lines())
+                pulse(1)
+                wait(lambda text: 'controller native action=Confirm target=' + format(selected, 'x') in text[at:],
+                     'confirm original quest answer')
+                if index + 1 < len(args.quest_answers):
+                    observed = wait(lambda text: 'screen dispatch id=39 ' in text[at:] or answers_visible(),
+                                    'next page of original quest answers')
+                    if 'screen dispatch id=39 ' in observed[at:]:
+                        raise RuntimeError(f'Quest returned to the list after {index + 1} of {len(args.quest_answers)} answers')
+                    capture(7, f'quest-after-answer-{index + 1}')
+            try:
+                wait(lambda text: 'screen dispatch id=39 ' in text[at:] and
+                     any(node[2] == 'ButStart' for node in graph()[2]), 'return from completed quest')
+            except RuntimeError:
+                screens = re.findall(r'screen dispatch id=(\d+) ', lines())
+                if process.poll() is None and screens and screens[-1] == '7':
+                    capture(7, 'quest-unfinished')
+                raise
+            completion = config / 'QuestComplate.dat'
+            if args.quest_outcome == 'failure':
+                if completion.exists():
+                    raise RuntimeError('Unsuccessful quest unexpectedly wrote a completion record')
+                report.update(status='PASS', quest_answers=args.quest_answers, quest_outcome='failure',
+                              scope='original standalone quest through RawInput and return without success')
+                return
+            data = completion.read_bytes()
+            checksum, count = struct.unpack_from('<Ii', data)
+            if count <= 0 or count % 2 or len(data) != 8 + count * 4 or zlib.crc32(data[4:]) != checksum:
+                raise RuntimeError('Invalid original quest completion record')
+            entries = struct.unpack_from(f'<{count}i', data, 8)
+            completed = [i for i, status in enumerate(entries[1::2]) if status == 1]
+            if len(completed) != 1:
+                raise RuntimeError('Original quest did not record exactly one success')
+            report.update(status='PASS', quest_id=completed[0], quest_answers=args.quest_answers, quest_outcome='success',
+                          quest_completion_sha256=hashlib.sha256(data).hexdigest(),
+                          scope='original standalone quest through RawInput and persisted success')
 
         try:
             wait(lambda text: 'screen first presented id=1 ' in text and state()[2] > 0,
@@ -489,6 +653,8 @@ def main():
                               normal_shutdown_seconds=round(time.monotonic() - started, 3),
                               normal_shutdown_route='initial main menu -> quit -> accept',
                               status='PASS')
+            elif args.quest_answers:
+                finish_standalone_quest()
             elif args.load_save is None:
                 cycles = []
                 if not args.campaign:

@@ -13,26 +13,45 @@ namespace srhd_awa::platform::controller_profiles {
 inline constexpr int DefaultRobotTurnSensitivity = 35;
 inline constexpr int MinimumRobotTurnSensitivity = 10;
 inline constexpr int MaximumRobotTurnSensitivity = 100;
+inline constexpr int DefaultRobotAimSensitivity = 100;
+inline constexpr int MinimumRobotAimSensitivity = 25;
+inline constexpr int MaximumRobotAimSensitivity = 200;
 inline int ClampRobotTurnSensitivity(int percent) noexcept {
   return std::clamp(percent, MinimumRobotTurnSensitivity, MaximumRobotTurnSensitivity);
 }
-inline int ParseRobotTurnSensitivity(std::u16string_view value) noexcept {
-  if (value.empty() || value.size() > 3) return DefaultRobotTurnSensitivity;
+namespace detail {
+inline int ParseSensitivity(std::u16string_view value, int fallback, int minimum, int maximum) noexcept {
+  if (value.empty() || value.size() > 3) return fallback;
   int parsed = 0;
   for (const auto digit : value) {
-    if (digit < u'0' || digit > u'9') return DefaultRobotTurnSensitivity;
+    if (digit < u'0' || digit > u'9') return fallback;
     parsed = parsed * 10 + (digit - u'0');
   }
-  return ClampRobotTurnSensitivity(parsed);
+  return std::clamp(parsed, minimum, maximum);
 }
-namespace detail {
 inline std::atomic<int> robot_turn_sensitivity{DefaultRobotTurnSensitivity};
+inline std::atomic<int> robot_aim_sensitivity{DefaultRobotAimSensitivity};
+}
+inline int ParseRobotTurnSensitivity(std::u16string_view value) noexcept {
+  return detail::ParseSensitivity(value, DefaultRobotTurnSensitivity, MinimumRobotTurnSensitivity, MaximumRobotTurnSensitivity);
+}
+inline int ClampRobotAimSensitivity(int percent) noexcept {
+  return std::clamp(percent, MinimumRobotAimSensitivity, MaximumRobotAimSensitivity);
+}
+inline int ParseRobotAimSensitivity(std::u16string_view value) noexcept {
+  return detail::ParseSensitivity(value, DefaultRobotAimSensitivity, MinimumRobotAimSensitivity, MaximumRobotAimSensitivity);
 }
 inline void SetRobotTurnSensitivity(int percent) noexcept {
   detail::robot_turn_sensitivity.store(ClampRobotTurnSensitivity(percent), std::memory_order_relaxed);
 }
 inline int RobotTurnSensitivity() noexcept {
   return detail::robot_turn_sensitivity.load(std::memory_order_relaxed);
+}
+inline void SetRobotAimSensitivity(int percent) noexcept {
+  detail::robot_aim_sensitivity.store(ClampRobotAimSensitivity(percent), std::memory_order_relaxed);
+}
+inline int RobotAimSensitivity() noexcept {
+  return detail::robot_aim_sensitivity.load(std::memory_order_relaxed);
 }
 
 enum class Profile : std::uint8_t { Hybrid, Cursor };

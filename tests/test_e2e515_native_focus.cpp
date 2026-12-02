@@ -4,6 +4,8 @@
 #include "units/GI_GraphButton.hpp"
 #include "units/fTalk.hpp"
 #include "units/GI_Edit.hpp"
+#include "units/GI_PanelScrollBar.hpp"
+#include "units/GI_CountBar.hpp"
 #include <cassert>
 #include <filesystem>
 #include <fstream>
@@ -15,11 +17,13 @@ unsigned clicked[4]{};
 unsigned context_clicked{};
 unsigned choice_edge{};
 unsigned slots_selected{};
+unsigned settings_slider_changes{};
 void Click(GI_MessageLoop::TObjectGI* sender) { ++clicked[sender->UserIndex]; }
 void ContextClick(GI_MessageLoop::TObjectGI*, std::uint32_t, WindowsSdk::TPoint) { ++context_clicked; }
 void ChoicePress(GI_MessageLoop::TObjectGI*, std::uint32_t, WindowsSdk::TPoint) { assert(choice_edge == 0); choice_edge = 1; }
 void ChoiceRelease(GI_MessageLoop::TObjectGI*, std::uint32_t, WindowsSdk::TPoint) { assert(choice_edge == 1); choice_edge = 2; }
 void ChoiceResult(std::int32_t) {}
+void SettingsSliderChanged(GI_MessageLoop::TObjectGI*) { ++settings_slider_changes; }
 void SlotSelect(GI_MessageLoop::TObjectGI* sender, std::uint32_t, WindowsSdk::TPoint) {
   ++slots_selected;
   auto* owner = pas::class_cast_if<fSaveManager::TfSaveManager*>(sender->MessageLoop);
@@ -159,23 +163,195 @@ int main() {
   assert(!ui::Callable(row)); // Dual-edge controls outside audited dialog rows retain cursor fallback.
   pointer_payload::ReleaseOwner(talk);
   pas::free(choice); pas::free(talk);
+  auto* quest = pas::construct_call<fPlanetQuest::TfPlanetQuest>(GI_MessageLoop::TMessageLoopGI_Create);
+  quest->RootUiObject = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, nullptr);
+  quest->RootUiObject->MessageLoop = quest; quest->ContentPanel = quest->RootUiObject;
+  quest->ViewportRect = {0,0,256,160}; quest->ContentPanel->SetSize({256,160});
+  const auto* leave_quest = Button(quest->ContentPanel, 0, 170, 95);
+  const auto scroll_panel = [&](const char16_t* name, int left) {
+    auto* panel = pas::construct_call<GI_PanelScrollBar::TPanelScrollBarGI>(
+        GI_PanelScrollBar::TPanelScrollBarGI_Create, quest->ContentPanel);
+    panel->SetName(pas::WideString(name)); panel->SetPosition({left,0}); panel->SetSize({120,50});
+    panel->SetVerticalScrollbarEnabled(true);
+    return panel;
+  };
+  auto* answers = scroll_panel(u"ActionListWindow", 0);
+  auto* text = scroll_panel(u"MessageWindow", 125);
+  text->VerticalScrollBar->SetSmallChange(8);
+  auto* paragraph = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, text);
+  paragraph->SetSize({75,120}); paragraph->SetPositionModeW(true);
+  const auto answer = [&](int top, bool enabled) {
+    auto* row = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, answers);
+    row->SetPosition({0,top}); row->SetSize({75,20}); row->SetPositionModeW(true);
+    row->UserValue = enabled ? 1 : 0;
+    row->LeftButtonDownCallback = pas::bind_static_method<&ChoicePress>(quest);
+    row->LeftButtonUpCallback = pas::bind_static_method<&ChoiceRelease>(quest);
+    return row;
+  };
+  auto* first_answer = answer(0, true);
+  const auto* locked_answer = answer(24, false);
+  const auto* last_answer = answer(65, true);
+  answers->UpdateScrollRanges(); text->UpdateScrollRanges();
+  quest->RootUiObject->UpdateAbsolutePosition(); quest->RootUiObject->UpdateSubtreeHitBounds();
+  assert(ui::PlanetQuestChoice(first_answer));
+  assert(answers->ContainsPoint({37,10}));
+  assert(!first_answer->IsOccludedAtPoint({37,10}));
+  {
+    win32_compat::InputContextScope owner(Context::QuestDialog, quest, nullptr);
+    ui::Scope scope(quest);
+    first_answer->SetActive(false);
+    ui::Refresh(quest);
+    assert(scope.selected == reinterpret_cast<std::uintptr_t>(leave_quest));
+    first_answer->SetActive(true);
+    ui::Refresh(quest);
+    using controller_actions::Action;
+    const auto press = [&](Action action) {
+      assert(ui::Process(quest, controller_messages::kMessage, static_cast<unsigned>(action),
+                         static_cast<int>(controller_messages::Edge::Pressed)));
+    };
+    if (!controller_focus::Find(scope.graph, reinterpret_cast<std::uintptr_t>(first_answer))) {
+      const auto& box = first_answer->HitTestBounds;
+      std::fprintf(stderr, "quest focus: entries=%zu context=%d row=(%d,%d)-(%d,%d) active=%d disabled=%d offset=(%d,%d)\n",
+          scope.entries.size(), static_cast<int>(input_platform::GetInputContext()),
+          box.Left, box.Top, box.Right, box.Bottom, first_answer->Active, first_answer->HitTestDisabled,
+          answers->ScrollOffset.X, answers->ScrollOffset.Y);
+      assert(false);
+    }
+    assert(scope.selected == reinterpret_cast<std::uintptr_t>(first_answer));
+    assert(!controller_focus::Find(scope.graph, reinterpret_cast<std::uintptr_t>(locked_answer)));
+    assert(!controller_focus::Find(scope.graph, reinterpret_cast<std::uintptr_t>(last_answer)));
+    press(Action::NavigateRight);
+    ui::Refresh(quest);
+    assert(scope.selected == reinterpret_cast<std::uintptr_t>(leave_quest));
+    press(Action::NavigateLeft);
+    assert(scope.selected == reinterpret_cast<std::uintptr_t>(first_answer));
+    press(Action::NavigateDown);
+    assert(scope.selected == reinterpret_cast<std::uintptr_t>(last_answer) && answers->ScrollOffset.Y > 0);
+    press(Action::NavigateUp);
+    assert(scope.selected == reinterpret_cast<std::uintptr_t>(first_answer) && answers->ScrollOffset.Y == 0);
+    press(Action::NextTab);
+    assert(text->ScrollOffset.Y == 8 && answers->ScrollOffset.Y == 0);
+    press(Action::PrevTab);
+    assert(text->ScrollOffset.Y == 0);
+    press(Action::PrevTab);
+    assert(text->ScrollOffset.Y == 0);
+    choice_edge = 0;
+    press(Action::Confirm);
+    assert(choice_edge == 2 && scope.selected == 0 && !scope.quest_answer_initialized);
+  }
+  pas::free(quest);
+  auto* settings = pas::construct_call<fCfgSettings::TfCfgSettings>(GI_MessageLoop::TMessageLoopGI_Create);
+  settings->RootUiObject = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, nullptr);
+  settings->RootUiObject->MessageLoop = settings; settings->ContentPanel = settings->RootUiObject;
+  settings->ViewportRect = {0,0,256,160}; settings->ContentPanel->SetSize({256,160});
+  auto* slider_control = pas::construct_call<GI_CountBar::TCountBarGI>(
+      GI_CountBar::TCountBarGI_Create, settings->ContentPanel);
+  slider_control->SetPosition({15,15}); slider_control->SetSize({90,20});
+  slider_control->SetRange(25,200); slider_control->SetPositionInternal(199); slider_control->Step = 5;
+  slider_control->PositionChangedCallback = pas::bind_static_method<&SettingsSliderChanged>(settings);
+  {
+    win32_compat::InputContextScope owner(Context::Options, settings, nullptr);
+    ui::Scope scope(settings); ui::Refresh(settings);
+    using controller_actions::Action;
+    const auto adjust = [&](Action action, controller_messages::Edge edge) {
+      assert(ui::Process(settings, controller_messages::kMessage, static_cast<unsigned>(action),
+                         static_cast<int>(edge)));
+    };
+    assert(scope.selected == reinterpret_cast<std::uintptr_t>(slider_control));
+    adjust(Action::NavigateRight, controller_messages::Edge::Pressed);
+    assert(slider_control->Position == 200 && settings_slider_changes == 1);
+    adjust(Action::NavigateRight, controller_messages::Edge::Repeat);
+    assert(slider_control->Position == 200 && settings_slider_changes == 1);
+    adjust(Action::NavigateLeft, controller_messages::Edge::Pressed);
+    assert(slider_control->Position == 195 && settings_slider_changes == 2);
+  }
+  pas::free(settings);
   auto* save = pas::construct_call<fSaveManager::TfSaveManager>(GI_MessageLoop::TMessageLoopGI_Create);
   save->SelectedSlot = -1;
   save->RootUiObject = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, nullptr);
-  save->RootUiObject->MessageLoop = save;
-  auto* panel = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, save->RootUiObject);
+  save->RootUiObject->MessageLoop = save; save->ContentPanel = save->RootUiObject;
+  save->ViewportRect = {0,0,256,160}; save->RootUiObject->SetSize({256,160});
+  auto* panel = pas::construct_call<GI_PanelScrollBar::TPanelScrollBarGI>(
+      GI_PanelScrollBar::TPanelScrollBarGI_Create, save->ContentPanel);
   panel->ControlName = pas::WideString(u"PanelSlot");
+  panel->SetSize({130,48}); panel->SetVerticalScrollbarEnabled(true);
   auto* slot = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, panel);
   slot->MessageLoop = save; slot->UserValue = 5;
+  slot->SetSize({104,20}); slot->SetPositionModeW(true);
   slot->LeftButtonDownCallback = pas::bind_static_method<&SlotSelect>(save);
   auto* edit = pas::construct_call<GI_Edit::TEditGI>(GI_Edit::TEditGI_Create, slot);
-  edit->MessageLoop = save; edit->MaxLength = 55;
+  edit->MessageLoop = save; edit->MaxLength = 55; edit->SetSize({80,18});
   ui::Activate(edit);
   assert(slots_selected == 1 && save->SelectedSlot == 5 && save->FocusedControl == edit);
   edit->SetText(pas::WideString(u"Draft Ёж"));
   ui::Activate(edit);
   assert(slots_selected == 1 && edit->Text == u"Draft Ёж"); // Reopening OSK must not refresh away an unsaved name.
+  auto make_slot = [&](int top) {
+    auto* row = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, panel);
+    row->SetPosition({0,top}); row->SetSize({104,20}); row->SetPositionModeW(true);
+    row->LeftButtonDownCallback = pas::bind_static_method<&SlotSelect>(save);
+    return row;
+  };
+  make_slot(28)->SetActive(false);
+  const auto* last_slot = make_slot(70);
+  panel->UpdateScrollRanges();
+  save->RootUiObject->UpdateAbsolutePosition(); save->RootUiObject->UpdateSubtreeHitBounds();
+  {
+    win32_compat::InputContextScope owner(Context::SaveLoad, save, nullptr);
+    ui::Scope scope(save); ui::Refresh(save);
+    const auto edit_id = reinterpret_cast<std::uintptr_t>(edit);
+    const auto last_id = reinterpret_cast<std::uintptr_t>(last_slot);
+    assert(controller_focus::Find(scope.graph, edit_id));
+    assert(!controller_focus::Find(scope.graph, last_id));
+    scope.selected = edit_id;
+    const auto move = [&](controller_actions::Action action) {
+      assert(ui::Process(save, controller_messages::kMessage, static_cast<unsigned>(action),
+                         static_cast<int>(controller_messages::Edge::Pressed)));
+    };
+    move(controller_actions::Action::NavigateDown);
+    assert(scope.selected == last_id && panel->ScrollOffset.Y > 0);
+    assert(!controller_focus::Find(scope.graph, edit_id));
+    move(controller_actions::Action::NavigateUp);
+    assert(scope.selected == reinterpret_cast<std::uintptr_t>(slot) && panel->ScrollOffset.Y == 0);
+    assert(slots_selected == 1 && edit->Text == u"Draft Ёж");
+  }
   pas::free(save);
+  auto* selector = pas::construct_call<fLoadQuest::TfLoadQuest>(GI_MessageLoop::TMessageLoopGI_Create);
+  selector->RootUiObject = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, nullptr);
+  selector->RootUiObject->MessageLoop = selector; selector->ContentPanel = selector->RootUiObject;
+  selector->ViewportRect = {0,0,256,160}; selector->ContentPanel->SetSize({256,160});
+  selector->Entries.set_length(3);
+  selector->AccessLevel = 1;
+  selector->Entries[0].RequiredAccess = 1;
+  selector->Entries[1].RequiredAccess = 2;
+  selector->Entries[2].RequiredAccess = 1;
+  auto* quest_list = pas::construct_call<GI_PanelScrollBar::TPanelScrollBarGI>(
+      GI_PanelScrollBar::TPanelScrollBarGI_Create, selector->ContentPanel);
+  quest_list->SetName(pas::WideString(u"PanelSlot")); quest_list->SetSize({128,50});
+  quest_list->SetVerticalScrollbarEnabled(true);
+  const auto quest_row = [&](int index, int top) {
+    auto* row = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, quest_list);
+    row->SetPosition({0,top}); row->SetSize({95,20}); row->SetPositionModeW(true);
+    row->UserValue = index;
+    row->LeftButtonDownCallback = pas::bind_static_method<&ContextClick>(selector);
+    return reinterpret_cast<std::uintptr_t>(row);
+  };
+  const auto unlocked = quest_row(0,0);
+  const auto locked = quest_row(1,24);
+  const auto below = quest_row(2,70);
+  quest_list->UpdateScrollRanges();
+  selector->RootUiObject->UpdateAbsolutePosition(); selector->RootUiObject->UpdateSubtreeHitBounds();
+  {
+    win32_compat::InputContextScope owner(Context::MainMenu, selector, nullptr);
+    ui::Scope scope(selector); ui::Refresh(selector);
+    assert(scope.selected == unlocked);
+    assert(!controller_focus::Find(scope.graph, locked));
+    assert(!controller_focus::Find(scope.graph, below));
+    assert(ui::Process(selector, controller_messages::kMessage, static_cast<unsigned>(controller_actions::Action::NavigateDown),
+                        static_cast<int>(controller_messages::Edge::Pressed)));
+    assert(scope.selected == below && quest_list->ScrollOffset.Y > 0);
+  }
+  pas::free(selector);
   auto* goods = pas::construct_call<fGoodsShop2::TfGoodsShop2>(GI_MessageLoop::TMessageLoopGI_Create);
   goods->RootUiObject = pas::construct_call<GI_MessageLoop::TObjectGI>(GI_MessageLoop::TObjectGI_Create, nullptr);
   goods->RootUiObject->MessageLoop = goods;
