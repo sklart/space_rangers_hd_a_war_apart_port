@@ -1,6 +1,7 @@
 // Real captured RSG64 saves and production transaction; libc fault injection
 // distinguishes the two ENOENT sites without guessing the console's failure.
 #include "quicksave_transaction.hpp"
+#include "manual_save_name.hpp"
 #include "user_root.hpp"
 #include <cassert>
 #include <cerrno>
@@ -46,6 +47,24 @@ int main(int argc,char** argv){
     const auto old_bytes=Bytes(old_source),new_bytes=Bytes(new_source);
     std::string detail;
     assert(ValidateSave(old_source,detail) && ValidateSave(new_source,detail));
+    assert(!manual_save_name::NeedsPortableName(u"qw"));
+    assert(manual_save_name::NeedsPortableName(u"\u0421\u0438\u0441\u0442\u0435\u043c\u0430 \u0421\u043e\u043b\u043d\u0446\u0435"));
+    const auto portable_name = manual_save_name::MakePortableName(u"Sistema Solnce");
+    assert(portable_name == u"named-Sistema-Solnce");
+    assert(!manual_save_name::NeedsPortableName(portable_name));
+    assert(manual_save_name::MakePortableName(u"\u661f\u7cfb") == u"named-save");
+    {
+        const auto root = output / "portable-name";
+        const auto directory = root / "config" / "Save";
+        fs::create_directories(directory);
+        const auto temp = directory / "save.tmp";
+        const auto target = directory / fs::path(portable_name + u".sav");
+        fs::copy_file(new_source, temp);
+        user_root::SetRoot(root.string());
+        const auto result = ReplaceGameSavePath(temp.u16string().c_str(), target.u16string().c_str());
+        assert(result.ok && Bytes(target) == new_bytes && ValidateSave(target, detail));
+        std::puts("Portable manual filename: serialized save retained byte for byte");
+    }
     for(bool occupied:{false,true})for(auto failure:{Inject::source_open,Inject::destination_create}){
         const auto root=output/(std::string(occupied?"occupied-":"new-")+(failure==Inject::source_open?"source":"destination"));
         const auto directory=root/"config"/"Save";

@@ -630,7 +630,7 @@
         },
         "fSaveManager.cpp": {
           "before": "dec9e6dff89099bb8eac9548666231779472c30a235a2ba8f804fb4ffed94527",
-          "after": "7ef3a5ac46dc8601763a6acc2893e919e59b436d7d8dff9f76b0b566c1a692ed"
+          "after": "2dc9726366a0d7f30de383a34af44b522d8466b2eae5975f12be659a457f10e9"
         },
         "types/fGameLoad.hpp": {
           "before": "595dee2a886b45da0b8bf91158dd8a55f7f4408486a01b2e8ef72f40ac0a0bdf",
@@ -680,7 +680,7 @@
         },
         "fCfgSettings.cpp": {
           "before": "6435f191a1e7115c2cf323ff281b318b3c7112b8ca8df63061cfb561c0ba0031",
-          "after": "a1ed88c679262aaab0b35defa96ad45863e78f3db786e6efc086937f7ac1b3d8"
+          "after": "36aea06686bb9ed16169dac7b242dd281260d5cfe38bab68f014507bfa06512b"
         },
         "fChameleon.cpp": {
           "before": "6c631fac8caeb5c7f867b9287ec975df289e9db67f53493977f7d3ba0bba5afb",

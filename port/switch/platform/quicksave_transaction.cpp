@@ -96,7 +96,28 @@ bool HashFile(const fs::path& path, Fingerprint& result) {
     return true;
 }
 
+#ifdef __SWITCH__
+const char* SdPath(const fs::path& path) {
+    const auto& value = path.native();
+    return value.starts_with("sdmc:/") ? value.c_str() + 5 : nullptr;
+}
+
+struct NativeSdFile {
+    FsFile file{};
+    ~NativeSdFile() { if (serviceIsActive(&file.s)) fsFileClose(&file); }
+};
+#endif
+
 bool SyncFile(const fs::path& path) {
+#ifdef __SWITCH__
+    if (const auto* target = SdPath(path)) {
+        auto* filesystem = fsdevGetDeviceFileSystem("sdmc");
+        if (!filesystem) return false;
+        NativeSdFile file;
+        return R_SUCCEEDED(fsFsOpenFile(filesystem, target, FsOpenMode_Write, &file.file)) &&
+               R_SUCCEEDED(fsFileFlush(&file.file));
+    }
+#endif
 #ifdef _WIN32
     FILE* file = _wfopen(path.c_str(), L"rb+");
     if (!file) return false;
@@ -134,6 +155,68 @@ std::string PathBytes(const fs::path& path) {
     return result;
 }
 
+#ifndef _WIN32
+template<class Write>
+void CopySaveStream(FILE* input, Write write, std::error_code& ec, CopyFailure& failure) {
+    std::array<unsigned char, 32768> buffer{};
+    while (!ec) {
+        errno = 0;
+        const auto count = std::fread(buffer.data(), 1, buffer.size(), input);
+        const auto read_errno = errno;
+        const auto read_failed = std::ferror(input);
+        if (count) {
+            if (count > kMaxSaveBytes - failure.copied) {
+                failure.phase = "size-limit";
+                ec = {EFBIG, std::generic_category()};
+                return;
+            }
+            if (!write(buffer.data(), count)) return;
+        }
+        if (read_failed || (!count && !std::feof(input))) {
+            failure.phase = read_failed ? "read" : "read-no-progress";
+            ec = {read_errno ? read_errno : EIO, std::generic_category()};
+            return;
+        }
+        if (std::feof(input)) return;
+    }
+}
+#endif
+
+#ifdef __SWITCH__
+bool CopyToNativeSd(FILE* input, const char* target, std::error_code& ec, CopyFailure& failure) {
+    const auto failed = [&](const char* phase, ::Result result) {
+        failure.phase = phase;
+        failure.filesystem_result = result;
+        ec = {EIO, std::generic_category()};
+        return false;
+    };
+    auto* filesystem = fsdevGetDeviceFileSystem("sdmc");
+    if (!filesystem) {
+        failure.phase = "destination-mount";
+        ec = {ENODEV, std::generic_category()};
+        return false;
+    }
+    if (std::strlen(target) >= FS_MAX_PATH) {
+        failure.phase = "destination-path-length";
+        ec = {ENAMETOOLONG, std::generic_category()};
+        return false;
+    }
+    auto result = fsFsCreateFile(filesystem, target, 0, 0);
+    if (R_FAILED(result)) return failed("destination-native-create", result);
+    NativeSdFile file;
+    result = fsFsOpenFile(filesystem, target, FsOpenMode_Write | FsOpenMode_Append, &file.file);
+    if (R_FAILED(result)) return failed("destination-native-open", result);
+    CopySaveStream(input, [&](const unsigned char* bytes, std::size_t count) {
+        const auto result = fsFileWrite(&file.file, static_cast<s64>(failure.copied),
+                                        bytes, count, FsWriteOption_None);
+        if (R_FAILED(result)) return failed("destination-native-write", result);
+        failure.copied += count;
+        return true;
+    }, ec, failure);
+    return !ec;
+}
+#endif
+
 bool CopyBytesExclusive(const fs::path& from, const fs::path& to,
                         std::error_code& ec, CopyFailure& failure) {
 #ifdef _WIN32
@@ -143,37 +226,19 @@ bool CopyBytesExclusive(const fs::path& from, const fs::path& to,
 #else
     FILE* input = std::fopen(from.c_str(), "rb");
     if (!input) { failure.phase = "source-open"; ec = {errno, std::generic_category()}; return false; }
-    int flags = O_WRONLY | O_CREAT | O_EXCL;
 #ifdef __SWITCH__
-    const auto& target = to.native();
-    if (target.starts_with("sdmc:/")) {
-        auto* filesystem = fsdevGetDeviceFileSystem("sdmc");
-        if (!filesystem) {
-            failure.phase = "destination-mount";
-            ec = {ENODEV, std::generic_category()};
-            std::fclose(input);
-            return false;
-        }
-        // Separate exclusive creation from opening an existing file. Pass
-        // the canonical absolute path directly to the mounted SD service.
-        const auto result = fsFsCreateFile(filesystem, target.c_str() + 5, 0, 0);
-        if (R_FAILED(result)) {
-            failure.phase = "destination-create";
-            failure.filesystem_result = result;
-            ec = {EIO, std::generic_category()};
-            std::fclose(input);
-            return false;
-        }
-        flags = O_WRONLY;
+    if (const auto* target = SdPath(to)) {
+        const bool ok = CopyToNativeSd(input, target, ec, failure);
+        if (std::fclose(input) == 0 || !ok) return ok;
+        failure.phase = "source-close";
+        ec = {errno ? errno : EIO, std::generic_category()};
+        return false;
     }
 #endif
-    const int fd = ::open(to.c_str(), flags, 0600);
+    const int fd = ::open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
     if (fd < 0) {
-        failure.phase = (flags & O_CREAT) ? "destination-create" : "destination-open";
+        failure.phase = "destination-create";
         ec = {errno, std::generic_category()};
-#ifdef __SWITCH__
-        failure.filesystem_result = fsdevGetLastResult();
-#endif
         std::fclose(input);
         return false;
     }
@@ -191,25 +256,14 @@ bool CopyBytesExclusive(const fs::path& from, const fs::path& to,
             ec = {saved_errno ? saved_errno : EIO, std::generic_category()};
         }
     };
-    std::array<unsigned char, 32768> buffer{};
-    std::uint64_t total{};
-    while (!ec) {
+    CopySaveStream(input, [&](const unsigned char* bytes, std::size_t count) {
         errno = 0;
-        const auto count = std::fread(buffer.data(), 1, buffer.size(), input);
-        const auto read_errno = errno;
-        const bool read_failed = std::ferror(input) != 0;
-        if (count) {
-            total += count;
-            if (total > kMaxSaveBytes) { failure.phase = "size-limit"; ec = {EFBIG, std::generic_category()}; break; }
-            errno = 0;
-            const auto written = std::fwrite(buffer.data(), 1, count, output);
-            failure.copied += written;
-            if (written != count) { failed("write", errno); break; }
-        }
-        if (read_failed) { failed("read", read_errno); break; }
-        if (std::feof(input)) break;
-        if (!count) { failed("read-no-progress", EIO); break; }
-    }
+        const auto written = std::fwrite(bytes, 1, count, output);
+        failure.copied += written;
+        if (written == count) return true;
+        failed("write", errno);
+        return false;
+    }, ec, failure);
     if (std::fflush(output) != 0) failed("flush", errno);
     if (std::fclose(output) != 0) failed("destination-close", errno);
     if (std::fclose(input) != 0) failed("source-close", errno);
