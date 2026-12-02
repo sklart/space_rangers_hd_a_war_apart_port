@@ -39,7 +39,8 @@ python3 tools/matrixgame_core_prepare.py --output "$out/source" > "$out/source-p
 sources=(
   "$out/source/CBuf.cpp" "$out/source/CBuf_file.cpp"
   port/matrixgame/native-core/cbuf_utf16.cpp port/matrixgame/native-core/exception_native.cpp
-  port/matrixgame/native-core/file_native.cpp port/switch/platform/package.cpp
+  port/matrixgame/native-core/file_native.cpp port/matrixgame/native-core/resource_paths.cpp
+  port/switch/platform/package.cpp
 )
 extra_includes=()
 extra_libraries=()

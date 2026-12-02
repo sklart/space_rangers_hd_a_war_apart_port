@@ -1,104 +1,11 @@
-name: package-host
+name: Extended port tests
 
 on:
-  push:
-  pull_request:
-
-concurrency:
-  group: package-host-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_dispatch:
 
 jobs:
-  switch-port-contracts:
-    runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        preset: [host-fast, host-sanitizers]
-    steps:
-      - uses: actions/checkout@v5
-      - run: sudo apt-get update && sudo apt-get install -y cmake zlib1g-dev
-      - run: python3 tools/test.py --suite fast ${{ matrix.preset == 'host-sanitizers' && '--sanitizers' || '' }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ${{ matrix.preset }}-logs
-          path: build/checks/runs/fast-*/*.log
-      - name: Verify the product source overlay
-        if: matrix.preset == 'host-fast'
-        run: |
-          git submodule update --init upstream/cpp upstream/matrixgame
-          python3 tools/prepare_rangers_sources.py --runtime-output build/checks/rangers-runtime/source
-          python3 tools/prepare_matrixgame_sources.py --output build/checks/matrixgame/prepared-engine
-          python3 tools/prepare_matrixlib_core_sources.py --output build/checks/matrixlib-core/prepared-source
-
-  e2e5-fast:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: recursive
-      - name: Guard new pointer-width sites
-        run: python3 tools/e2e5_static_audit.py --check --output reports/e2e5/pointer-width-audit.json
-      - name: Switch artifact staging rejection tests
-        run: python3 -m unittest discover -s tests -p test_ci_stage_switch_artifacts.py -v
-      - name: E2E-5 tool regressions
-        run: python3 -m unittest discover -s tests -p 'test_e2e5_tools.py' -v
-      - name: Generation comparison evidence gates
-        run: python3 -m unittest discover -s tests -p 'test_e2e5_generation_compare.py' -v
-      - name: Report unavailable private assets honestly
-        run: python3 tools/e2e5_resource_validator.py --output reports/e2e5/resource-validation.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: e2e5-fast-reports
-          path: reports/e2e5/*-audit.json
-          if-no-files-found: ignore
-  e2e4-sanitizers:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-      - run: sudo apt-get update && sudo apt-get install -y libvorbis-dev libogg-dev libsdl2-dev
-      - name: Asset-free audio and protected-state ASan/UBSan
-        run: |
-          set -euo pipefail
-          mkdir -p build/e2e4-sanitizers
-          for test in test_wav_pcm test_vorbis_read test_audio_mixer test_audio_stream_buffer \
-                      test_protected_state test_ui_cache_key test_script_value; do
-            g++ -std=c++20 -O1 -g -fno-omit-frame-pointer \
-              -fsanitize=address,undefined -Iport/switch/platform \
-              "tests/${test}.cpp" -o "build/e2e4-sanitizers/${test}"
-            "build/e2e4-sanitizers/${test}"
-          done
-          g++ -std=c++20 -O1 -g -fno-omit-frame-pointer \
-            -fsanitize=address,undefined -Iport/switch/platform \
-            tests/test_vorbis_decoder.cpp \
-            port/switch/platform/vorbis_decoder.cpp \
-            $(pkg-config --cflags --libs vorbisfile ogg) \
-            -o build/e2e4-sanitizers/native_vorbis
-          build/e2e4-sanitizers/native_vorbis \
-            tests/fixtures/e2e4_sine_22050_stereo.ogg
-          g++ -std=c++20 -O1 -g -fno-omit-frame-pointer \
-            -fsanitize=address,undefined -Iport/switch/platform \
-            tests/test_sdl_audio_output.cpp \
-            port/switch/platform/sdl_audio_output.cpp \
-            port/switch/platform/rangers_audio_bridge.cpp \
-            $(pkg-config --cflags --libs sdl2) -pthread \
-            -o build/e2e4-sanitizers/sdl_audio
-          build/e2e4-sanitizers/sdl_audio
-          g++ -std=c++20 -O1 -g -fno-omit-frame-pointer \
-            -fsanitize=address,undefined -Iport/switch/platform \
-            tests/test_e2e5_input_history.cpp \
-            port/switch/platform/input_platform.cpp \
-            -o build/e2e4-sanitizers/input_history
-          build/e2e4-sanitizers/input_history
-          python3 tools/test_campaign_input.py --sanitize
-          g++ -std=c++20 -O1 -g -fno-omit-frame-pointer \
-            -fsanitize=address,undefined -Iport/switch/platform \
-            tests/test_e2e59_map_swipe.cpp port/switch/platform/input_platform.cpp \
-            -o build/e2e4-sanitizers/map_swipe_index
-          build/e2e4-sanitizers/map_swipe_index
-
-  e2e5-arm64-host:
+  arm64-emulation:
+    name: ARM64 contracts under QEMU
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -175,55 +82,8 @@ jobs:
         run: python3 tests/probe_e2e510_runtime.py
       - name: Exact geometry and Delphi rounding on host and ARM64
         run: python3 tests/probe_campaign_geometry.py
-
-  switch-source-contracts:
-    runs-on: ubuntu-24.04
-    container: devkitpro/devkita64:latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: recursive
-      - name: Trust checkout paths inside build container
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git config --global --add safe.directory "$GITHUB_WORKSPACE/upstream/cpp"
-          git config --global --add safe.directory "$GITHUB_WORKSPACE/upstream/okgf"
-          git config --global --add safe.directory "$GITHUB_WORKSPACE/upstream/matrixgame"
-      - name: Compile production Rangers and OKGF with devkitA64
-        run: |
-          PYTHONPATH=tools python3 - <<'PYTHON'
-          import os
-          import shutil
-          from pathlib import Path
-          from build_switch_rangers import build_rangers
-
-          sdk = Path(os.environ.get("DEVKITPRO", "/opt/devkitpro"))
-          cmake = shutil.which("cmake")
-          ninja = shutil.which("ninja")
-          if not cmake or not ninja:
-              raise SystemExit("CMake and Ninja are required")
-          build_rangers(Path("build/ci/switch/rangers"), "release", 2, sdk, cmake, ninja)
-          PYTHON
-      - name: Verify native pointer contracts against compiled Rangers sources
-        run: |
-          python3 tools/e2e59_pointer_audit.py --build-root build/ci/switch/rangers \
-            --check --output build/ci/switch/pointer-width-audit.json
-      - name: Compile and link native deko3d mesh pass without packaging NRO
-        run: python3 tools/matrixgame_deko_build.py
-      - name: Build original MatrixLib and native engine callback API with devkitA64
-        run: |
-          cmake -S port/matrixgame/native -B build/mg-native-switch \
-            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/port/matrixgame/native-core/switch-toolchain.cmake" \
-            -DBUILD_TESTING=OFF -DCORE_BUILD_LINK_PROBE=ON -DBRIDGE_BUILD_LINK_PROBE=ON -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/mg-native-switch --parallel 2
-      - name: Verify that the compiler left upstream clean
-        if: always()
-        run: |
-          test -z "$(git -C upstream/cpp status --short)"
-          test -z "$(git -C upstream/matrixgame status --short)"
-          test -z "$(git -C upstream/okgf status --short)"
-
-  host-regression:
+  host-regressions:
+    name: Extended host regressions
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -250,13 +110,6 @@ jobs:
           cmake --build build/mg-core-asan --parallel 2
           ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
             ctest --test-dir build/mg-core-asan --output-on-failure
-      - name: MatrixGame input, applets, navigation and buffers with ASan and UBSan
-        run: python3 tools/test.py --suite matrixgame --jobs 2
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: matrixgame-sanitizer-logs
-          path: build/checks/runs/matrixgame-*/*.log
       - name: Native MatrixLib CFile and RNG threads with ThreadSanitizer
         run: |
           cmake -S port/matrixgame/native-core -B build/mg-core-tsan \

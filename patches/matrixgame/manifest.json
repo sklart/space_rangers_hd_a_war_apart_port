@@ -580,7 +580,7 @@
         },
         "MatrixLib/Bitmap/FilePNG.cpp": {
           "before": "8af367f028492df51f3089aafa5eab5ea732cfea0b45f5de9318dfb5cb543397",
-          "after": "32096ab48a8816f122a27086e63d3d963f467fe011b7af5992ff3bac03d1e7ad"
+          "after": "c808af9b6cbac48fd5d7742ad310f567ad89e808077f8fe8c27a66f11c3b5b35"
         },
         "MatrixLib/Bitmap/FilePNG.hpp": {
           "before": "390d96acc19fbc1522751bbf3b4e909ecbb96a81fdb829ad031b25811b330cd3",

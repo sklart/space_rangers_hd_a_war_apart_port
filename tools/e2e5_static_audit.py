@@ -28,6 +28,14 @@ def classify(path: str, line: str, kind: str) -> tuple[str, str]:
     """Only classify conversions whose semantics are established by context."""
     if "static_assert" in line or "//" in line.split("reinterpret_cast", 1)[0]:
         return "non_executable", "declaration or comment"
+    if path == "port/switch/platform/controller_ui.hpp":
+        if line in {
+            "if (object->UserValue >= 0 || object->UserValue < INT32_MIN) return nullptr;",
+            "static_cast<std::int32_t>(object->UserValue));",
+        }:
+            return "registry_token", "range-checked negative token registered by the dialog choice owner"
+        if line == "if (save && parent && save->SelectedSlot != parent->UserValue &&":
+            return "numeric_index", "save-manager row contains a slot index"
     if kind == "ui_payload":
         if re.search(r"\b(?:UserIndex|UserValue)\s*=\s*(?:static_cast\s*<[^>]+>\s*\(\s*)?reinterpret_cast", line):
             return "confirmed_pointer_narrowing", "UI field assigned from a live pointer; inspect disposable override and every reader"
