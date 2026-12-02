@@ -1,11 +1,49 @@
 #include "../port/matrixgame/native-engine/native_stick_policy.hpp"
+#include "../port/matrixgame/native-engine/native_camera_motion.hpp"
 #include "../port/switch/platform/menu_shortcut_suffix.hpp"
 #include "../port/switch/platform/robot_turn_sensitivity.hpp"
 #include <cassert>
+#include <bit>
 #include <cmath>
 using srhd_awa::matrixgame::native_input::CameraScroll;
 using srhd_awa::matrixgame::native_input::MapBattleSticks;
+namespace stick_axis=srhd_awa::platform::stick_axis;
+namespace camera=srhd_awa::matrixgame::native_input::camera_motion;
+
+void CompareAxisCurves() {
+ using srhd_awa::matrixgame::native_input::PointerAxis;
+ using srhd_awa::platform::robot_turn::TurnFraction;
+ for (int value = -32768; value <= 32767; ++value) {
+    const auto bounded = std::clamp(value, -32767, 32767);
+    const auto bounded_magnitude = std::abs(bounded);
+    for (int deadzone : {0, 5500, 32766}) {
+        const auto expected = bounded_magnitude <= deadzone ? 0.0 :
+            double(bounded_magnitude - deadzone) / double(32767 - deadzone);
+        assert(stick_axis::Deflection<double>(value, deadzone) == expected);
+    }
+
+    const auto magnitude = std::abs(value);
+    const auto pointer = magnitude <= 5000 ? 0.f :
+        std::copysign(float(magnitude - 5000) / 27767.f, float(value));
+    assert(std::bit_cast<std::uint32_t>(PointerAxis(value)) == std::bit_cast<std::uint32_t>(pointer));
+
+    const auto t = float(std::max(0, bounded_magnitude - 12000)) / 20767.f;
+    for (int sensitivity : {10, 35, 100}) {
+        const auto turn = (bounded < 0 ? -1.f : 1.f) * t * t * float(sensitivity) * .01f;
+        assert(std::bit_cast<std::uint32_t>(TurnFraction(value, sensitivity)) ==
+               std::bit_cast<std::uint32_t>(turn));
+    }
+    camera::Input input{};
+    input.stick_x = value;
+    const auto state = camera::Compute(input);
+    const auto direction = value < 0 ? camera::Left : camera::Right;
+    assert(state.controlled[direction] == (t > 0.f));
+    assert(state.strength[direction] == (t > 0.f ? 0.08f + 0.42f * t * t : 1.f));
+ }
+}
+
 int main(){
+ CompareAxisCurves();
  auto d=CameraScroll({12000,-12000});assert(!d.left&&!d.right&&!d.up&&!d.down);
  d=CameraScroll({-12001,12001});assert(d.left&&d.up&&!d.right&&!d.down);
  d=CameraScroll({32767,-32767});assert(d.right&&d.down&&!d.left&&!d.up);
@@ -42,8 +80,16 @@ int main(){
  assert(MenuCaptionWithoutShortcut(L"CONTINUE (ESC)")==L"CONTINUE");
  assert(MenuCaptionWithoutShortcut(L"продолжить (esc)")==L"продолжить");
  using namespace srhd_awa::platform::robot_turn;
- assert(ParseSensitivity(u"")==35 && ParseSensitivity(u"45")==45);
- assert(ParseSensitivity(u"0")==10 && ParseSensitivity(u"999")==100 && ParseSensitivity(u"40x")==35);
+ using srhd_awa::platform::controller_profiles::ParseRobotTurnSensitivity;
+ assert(ParseRobotTurnSensitivity(u"")==35 && ParseRobotTurnSensitivity(u"45")==45);
+ assert(ParseRobotTurnSensitivity(u"0")==10 && ParseRobotTurnSensitivity(u"999")==100 && ParseRobotTurnSensitivity(u"40x")==35);
+ namespace profiles=srhd_awa::platform::controller_profiles;
+ const auto revision=profiles::revision.load();
+ assert(profiles::RobotTurnSensitivity()==35);
+ profiles::SetRobotTurnSensitivity(120);
+ assert(profiles::RobotTurnSensitivity()==100 && profiles::revision.load()==revision);
+ profiles::SetRobotTurnSensitivity(ParseRobotTurnSensitivity(u"broken"));
+ assert(profiles::RobotTurnSensitivity()==35);
  assert(TurnFraction(12000,35)==0 && TurnFraction(-12000,35)==0);
  assert(std::abs(TurnFraction(32767,35)-.35f)<.0001f);
  assert(std::abs(TurnFraction(-32768,35)+.35f)<.0001f);

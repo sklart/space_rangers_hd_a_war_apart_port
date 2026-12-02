@@ -1,12 +1,12 @@
 #include "runtime_support.hpp"
-#include "e2e_stage.hpp"
+#include "stage_log.hpp"
 #include "units/GR_Main.hpp"
 #include "units/Rangers.hpp"
 #include "game_path.hpp"
 #include "user_root.hpp"
 #include "win32_compat_messages.hpp"
 #include "win32_compat_window.hpp"
-#include "e2e5_text_input.hpp"
+#include "campaign_text_entry.hpp"
 #if defined(SRHD_PERFORMANCE_DIAGNOSTICS)
 #include "e2e515_perf.hpp"
 #endif
@@ -32,32 +32,32 @@ bool RouteKeyboard(const srhd_awa::platform::controller_text_input::Request& req
     const auto fixture = std::filesystem::u8path(requested).u16string();
     if (calls == 1) {
       value = fixture;
-      srhd_awa::platform::e2e_stage::Log("HOST OSK save fixture call=1 result=Accept");
+      srhd_awa::platform::stage_log::Log("HOST OSK save fixture call=1 result=Accept");
       return true;
     }
-    srhd_awa::platform::e2e_stage::Log(request.initial == fixture
+    srhd_awa::platform::stage_log::Log(request.initial == fixture
         ? "HOST OSK save fixture call=2 initial_matches=1 result=Cancel"
         : "FAIL HOST OSK save fixture call=2 initial_matches=0 result=Cancel");
     return false;
   }
   if (calls == 1) {
     value = u"Пилот Ёж";
-    srhd_awa::platform::e2e_stage::Log("HOST OSK fixture call=1 result=Accept");
+    srhd_awa::platform::stage_log::Log("HOST OSK fixture call=1 result=Accept");
     return true;
   }
   if (calls == 2) {
-    srhd_awa::platform::e2e_stage::Log(request.initial == u"Пилот Ёж"
+    srhd_awa::platform::stage_log::Log(request.initial == u"Пилот Ёж"
         ? "HOST OSK fixture call=2 initial_matches=1 result=Cancel"
         : "FAIL HOST OSK fixture call=2 initial_matches=0 result=Cancel");
     return false;
   }
   if (calls == 3) {
     value = u"Проба Ёж";
-    srhd_awa::platform::e2e_stage::Log("HOST OSK fixture call=3 result=Accept");
+    srhd_awa::platform::stage_log::Log("HOST OSK fixture call=3 result=Accept");
     return true;
   }
   if (calls == 4) {
-    srhd_awa::platform::e2e_stage::Log(request.initial == u"Проба Ёж"
+    srhd_awa::platform::stage_log::Log(request.initial == u"Проба Ёж"
         ? "HOST OSK fixture call=4 initial_matches=1 result=Cancel"
         : "FAIL HOST OSK fixture call=4 initial_matches=0 result=Cancel");
     return false;
@@ -98,12 +98,12 @@ void DriveRawPadMailbox(const std::filesystem::path& stage, const std::atomic<bo
         std::error_code error;
         if (ack) std::filesystem::rename(temporary, stage / "pad-ack.txt", error);
         if (!ack || error)
-          srhd_awa::platform::e2e_stage::Log("FAIL HOST raw pad acknowledgement");
+          srhd_awa::platform::stage_log::Log("FAIL HOST raw pad acknowledgement");
       }
       char marker[96]{};
       std::snprintf(marker, sizeof(marker), "HOST raw pad sequence=%llu mask=%llu",
           static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(mask));
-      srhd_awa::platform::e2e_stage::Log(marker);
+      srhd_awa::platform::stage_log::Log(marker);
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
@@ -125,7 +125,7 @@ void DriveMenuProbe(const std::filesystem::path& stage,
     }
     const auto window = srhd_awa::platform::win32_compat::MainWindow();
     if (window && step == 0 && lines.find("screen first presented id=1 ") != std::string::npos) {
-      srhd_awa::platform::e2e_stage::Log("HOST menu probe begin");
+      srhd_awa::platform::stage_log::Log("HOST menu probe begin");
       srhd_awa::platform::win32_compat::PostHostKey(window, key);
       step = 1;
     }
@@ -144,7 +144,7 @@ void DriveMenuProbe(const std::filesystem::path& stage,
         : step == 2 && arena != std::string::npos &&
           lines.find("screen RunContinuous frames=60", arena) != std::string::npos;
     if (done) {
-      srhd_awa::platform::e2e_stage::Log("HOST menu probe completed");
+      srhd_awa::platform::stage_log::Log("HOST menu probe completed");
       return;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -164,11 +164,11 @@ void DriveMenuExit(const std::filesystem::path& stage, const std::atomic<bool>& 
             lines.find("screen first presented id=1 ") != std::string::npos &&
             srhd_awa::platform::win32_compat::PostHostKey(window, 0x1b)) {
           confirmation_start = lines.size();
-          srhd_awa::platform::e2e_stage::Log("HOST main menu exit requested");
+          srhd_awa::platform::stage_log::Log("HOST main menu exit requested");
         } else if (window && confirmation_start != std::string::npos &&
                    lines.find("loop name= phase=geometry ready", confirmation_start) != std::string::npos &&
                    srhd_awa::platform::win32_compat::PostHostReturnKey(window)) {
-          srhd_awa::platform::e2e_stage::Log("HOST main menu exit confirmed");
+          srhd_awa::platform::stage_log::Log("HOST main menu exit confirmed");
           return;
         }
       }
@@ -306,10 +306,10 @@ void DriveManualSlot(const std::filesystem::path& log, const std::atomic<bool>& 
       const auto* requested = std::getenv("E2E513_HOST_SAVE_NAME");
       const auto name = std::filesystem::u8path(requested ? requested : "E2E512MANUAL").u16string();
       if (!srhd_awa::platform::win32_compat::PostHostText(window, name)) return;
-      srhd_awa::platform::e2e_stage::Log("HOST manual slot name sent");
+      srhd_awa::platform::stage_log::Log("HOST manual slot name sent");
       std::this_thread::sleep_for(std::chrono::seconds(1));
       if (click("save_save_bounds left="))
-        srhd_awa::platform::e2e_stage::Log("HOST manual save button clicked");
+        srhd_awa::platform::stage_log::Log("HOST manual save button clicked");
       return;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -398,7 +398,7 @@ void DriveOriginalGameKeys(const std::filesystem::path& stage,
             touch.touch = true;
             touch.touch_x = (left + right) / 2;
             touch.touch_y = (top + bottom) / 2;
-            srhd_awa::platform::e2e_stage::Log("HOST introduction raw touch begin");
+            srhd_awa::platform::stage_log::Log("HOST introduction raw touch begin");
             srhd_awa::platform::win32_compat::InjectHostInput(touch);
             // A latest-state host source has no physical HID history. Do not
             // release a pulse before a busy UI has sampled its down edge.
@@ -417,9 +417,9 @@ void DriveOriginalGameKeys(const std::filesystem::path& stage,
               std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
             srhd_awa::platform::win32_compat::InjectHostInput({});
-            srhd_awa::platform::e2e_stage::Log("HOST introduction raw touch release");
+            srhd_awa::platform::stage_log::Log("HOST introduction raw touch release");
             if (!down_observed) {
-              srhd_awa::platform::e2e_stage::Log("FAIL HOST introduction raw touch down not observed");
+              srhd_awa::platform::stage_log::Log("FAIL HOST introduction raw touch down not observed");
               return;
             }
           } else if (start_game_sent && std::getenv("E2E511_HOST_MOUSE_CONTINUE")) {
@@ -470,7 +470,7 @@ void DriveOriginalGameKeys(const std::filesystem::path& stage,
                        menu_click_at < dispatch) {
               if (menu_click_at) ++menu_cycles;
               if (menu_cycles == 5) {
-                srhd_awa::platform::e2e_stage::Log("HOST map menu cycles PASS count=5");
+                srhd_awa::platform::stage_log::Log("HOST map menu cycles PASS count=5");
                 return;
               }
               if (srhd_awa::platform::win32_compat::PostHostKey(window, 0x1b))
@@ -495,7 +495,7 @@ void DriveOriginalGameKeys(const std::filesystem::path& stage,
             continue;
           }
           flight_menu_resumed = true;
-          srhd_awa::platform::e2e_stage::Log("HOST flight menu opened 60 frames and resumed 60 frames PASS");
+          srhd_awa::platform::stage_log::Log("HOST flight menu opened 60 frames and resumed 60 frames PASS");
         }
         if (turns_requested) {
           const auto dispatch = lines.rfind("screen dispatch id=");
@@ -522,7 +522,7 @@ void DriveOriginalGameKeys(const std::filesystem::path& stage,
               srhd_awa::platform::win32_compat::InjectHostInput(button);
               std::this_thread::sleep_for(std::chrono::milliseconds(150));
               srhd_awa::platform::win32_compat::InjectHostInput({});
-              srhd_awa::platform::e2e_stage::Log("HOST flight menu button injected x=47 y=680");
+              srhd_awa::platform::stage_log::Log("HOST flight menu button injected x=47 y=680");
               flight_menu_sent = true;
               continue;
             }
@@ -567,10 +567,10 @@ void DriveOriginalGameKeys(const std::filesystem::path& stage,
               } else if (cancel_stage == 2 && count("HOST native map touch release without capture") > cancel_releases) {
                 if (count("HOST native map tap committed") == cancel_taps &&
                     lines.find("HOST native map touch canceled by mode change") != std::string::npos) {
-                  srhd_awa::platform::e2e_stage::LogE2E3("HOST native canceled gesture released without tap PASS");
+                  srhd_awa::platform::stage_log::LogCampaignTrace("HOST native canceled gesture released without tap PASS");
                   cancel_stage = 3;
                 } else {
-                  srhd_awa::platform::e2e_stage::LogE2E3("HOST native canceled gesture FAILED");
+                  srhd_awa::platform::stage_log::LogCampaignTrace("HOST native canceled gesture FAILED");
                   return;
                 }
               }
@@ -614,7 +614,7 @@ void DriveOriginalGameKeys(const std::filesystem::path& stage,
               lines.find("screen Run frames=60", hangar) != std::string::npos) {
             const auto window = srhd_awa::platform::win32_compat::MainWindow();
             if (window && srhd_awa::platform::win32_compat::PostHostKey(window, 0x71)) {
-              srhd_awa::platform::e2e_stage::Log("HOST manual save F2 requested");
+              srhd_awa::platform::stage_log::Log("HOST manual save F2 requested");
               DriveManualSlot(log, running);
               return;
             }
@@ -698,13 +698,13 @@ void DriveOriginalGameLoad(const std::filesystem::path& stage,
           const auto window = srhd_awa::platform::win32_compat::MainWindow();
           if (window && srhd_awa::platform::win32_compat::PostHostReturnKey(window)) {
             rejection_acknowledged = true;
-            srhd_awa::platform::e2e_stage::Log("HOST load rejection dialog acknowledged");
+            srhd_awa::platform::stage_log::Log("HOST load rejection dialog acknowledged");
           }
         }
         const auto load = lines.find("screen dispatch id=24 postload=");
         if (rejection_acknowledged && load != std::string::npos &&
             lines.find("screen dispatch id=1 postload=", load) != std::string::npos) {
-          srhd_awa::platform::e2e_stage::Log("HOST load rejection returned to menu");
+          srhd_awa::platform::stage_log::Log("HOST load rejection returned to menu");
           return;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -734,7 +734,7 @@ void DriveOriginalGameLoad(const std::filesystem::path& stage,
               if (std::getenv("E2E513_HOST_MANUAL_AFTER_LOAD")) {
                 const auto window = srhd_awa::platform::win32_compat::MainWindow();
                 if (window && srhd_awa::platform::win32_compat::PostHostKey(window, 0x71)) {
-                  srhd_awa::platform::e2e_stage::Log("HOST loaded AutoSave post-turn manual requested");
+                  srhd_awa::platform::stage_log::Log("HOST loaded AutoSave post-turn manual requested");
                   DriveManualSlot(log, running);
                 }
                 return;
@@ -742,7 +742,7 @@ void DriveOriginalGameLoad(const std::filesystem::path& stage,
               if (!resave_after_load) return;
               const auto window = srhd_awa::platform::win32_compat::MainWindow();
               if (window && srhd_awa::platform::win32_compat::PostHostKey(window, 0x74)) {
-                srhd_awa::platform::e2e_stage::Log("HOST load post-turn quicksave requested");
+                srhd_awa::platform::stage_log::Log("HOST load post-turn quicksave requested");
                 return;  // VK_F5; probe verifies the committed file.
               }
             } else if (load_turns_sent < load_turns_target &&
@@ -812,7 +812,7 @@ void DriveOriginalGameLoad(const std::filesystem::path& stage,
 // runs the game; only its game and user roots are supplied by the host rig.
 int main() {
 #if defined(SRHD_PERFORMANCE_DIAGNOSTICS)
-  srhd_awa::platform::perf515::Session perf_session(srhd_awa::platform::e2e_stage::kRoot);
+  srhd_awa::platform::perf515::Session perf_session(srhd_awa::platform::stage_log::kRoot);
 #endif
   const auto stage = std::filesystem::current_path();
   const char* installed = std::getenv("E2E5_GAME_ROOT");
@@ -832,7 +832,7 @@ int main() {
   GR_Main::OverrideGameUserDirectory =
       pas::WideString((user / "config").u16string().c_str());
   if (std::getenv("E2E515_HOST_ROUTE_OSK"))
-    srhd_awa::platform::e2e5_text_input::SetHostBackend(&RouteKeyboard);
+    srhd_awa::platform::campaign_text_entry::SetHostBackend(&RouteKeyboard);
   std::atomic<bool> running{true};
   std::thread new_game_driver;
   const char* drive = std::getenv("E2E5_HOST_AUTO_NEW_GAME");
@@ -880,12 +880,12 @@ int main() {
   Rangers::ProgramMain();
   running = false;
   if (new_game_driver.joinable()) new_game_driver.join();
-  if (!srhd_awa::platform::e2e_stage::FirstFailure().empty()) {
-    srhd_awa::platform::e2e_stage::LogBootFailed();
+  if (!srhd_awa::platform::stage_log::FirstFailure().empty()) {
+    srhd_awa::platform::stage_log::LogBootFailed();
     std::_Exit(1);
   }
-  if (!srhd_awa::platform::e2e_stage::BootReady()) {
-    srhd_awa::platform::e2e_stage::Log("BOOT RETURNED EARLY");
+  if (!srhd_awa::platform::stage_log::BootReady()) {
+    srhd_awa::platform::stage_log::Log("BOOT RETURNED EARLY");
     return 1;
   }
   if (exit_from_menu) std::fputs("HOST ProgramMain returned after menu exit\n", stderr);

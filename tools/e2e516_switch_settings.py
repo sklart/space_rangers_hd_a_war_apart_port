@@ -37,14 +37,13 @@ def apply(text):
     assert text.count(label)==1
     text=text.replace(label,'''#if defined(__SWITCH__)
         {
-            namespace turn=srhd_awa::platform::robot_turn;
-            if (GR_Main::UserSettingsConfig->CountParams(u"RobotTurnSensitivity"_wref.get()))
-                turn::sensitivity=turn::ParseSensitivity(pas::view(GR_Main::UserSettingsConfig->GetParam(u"RobotTurnSensitivity"sv)));
+            namespace controls=srhd_awa::platform::controller_profiles;
+            const auto turn=srhd_awa::platform::rangers_robot_input_settings::Load(GR_Main::UserSettingsConfig);
             const auto language=pas::view(GR_Main::SelectedLanguage);
             const bool russian=language.starts_with(u"ru") || language.starts_with(u"RU") || language.starts_with(u"Ru");
             ValueLabel=AddOptionLabel(u"RobotTurnSensitivity"_w,
                 pas::WideString(russian ? u"Скорость поворота робота"sv : u"Robot turn sensitivity"sv), false);
-            AddOptionSlider(ValueLabel, turn::MinimumSensitivity, 100, turn::sensitivity, 5,
+            AddOptionSlider(ValueLabel, controls::MinimumRobotTurnSensitivity, controls::MaximumRobotTurnSensitivity, turn, 5,
                 pas::bind_static_method<&TfCfgSettings::FormatInteger>(this));
         }
 #endif
@@ -52,9 +51,8 @@ def apply(text):
     save='        Robot::RobotMaxDistance = GetOptionValue(u"RobotMaxDistance"sv);'
     assert text.count(save)==1
     text=text.replace(save,'''#if defined(__SWITCH__)
-        srhd_awa::platform::robot_turn::sensitivity=GetOptionValue(u"RobotTurnSensitivity"sv);
-        GR_Main::UserSettingsConfig->SetOrAddParam(u"RobotTurnSensitivity"_wref.get(),
-            pas::wide_int_to_str(srhd_awa::platform::robot_turn::sensitivity));
+        srhd_awa::platform::rangers_robot_input_settings::Save(
+            *GR_Main::UserSettingsConfig, GetOptionValue(u"RobotTurnSensitivity"sv));
 #endif
 '''+save)
-    return '#if defined(__SWITCH__)\n#include "robot_turn_sensitivity.hpp"\n#endif\n'+text
+    return '#if defined(__SWITCH__)\n#include "rangers_robot_input_settings.hpp"\n#endif\n'+text

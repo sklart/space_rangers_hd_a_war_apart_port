@@ -5,7 +5,7 @@
 #include "units/EC_CacheBuf.hpp"
 #include "units/GR_Main.hpp"
 #include "win32_handles.hpp"
-#include "e2e5_memory_recovery.hpp"
+#include "memory_recovery.hpp"
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -80,7 +80,7 @@ int main() {
   std::thread reclaimer([&] {
     ++ready; while (!start) std::this_thread::yield();
     do {
-      srhd_awa::platform::e2e5_memory_recovery::Reclaim("concurrent-native", 65536);
+      srhd_awa::platform::memory_recovery::Reclaim("concurrent-native", 65536);
       ++calls;
       std::this_thread::yield();
     } while (!done);
@@ -158,10 +158,10 @@ int main() {
   auto* control = pas::construct_call<EC_CacheBuf::TCBufControlEC>(EC_Cache::TCacheControlEC_Create);
   control->BoundData = raw; control->RetainCount = 1; raw->AppendControl(control);
   cache->AddDataToLruHead(raw); cache->ResidentBytes += raw->ResidentBytes;
-  assert(!srhd_awa::platform::e2e5_memory_recovery::Reclaim("native-raw-retained", 131079));
+  assert(!srhd_awa::platform::memory_recovery::Reclaim("native-raw-retained", 131079));
   assert(control->BoundData == raw && cache->ResidentBytes == raw->Buffer->Capacity);
   control->Release();
-  assert(srhd_awa::platform::e2e5_memory_recovery::Reclaim("native-raw-released", 131079));
+  assert(srhd_awa::platform::memory_recovery::Reclaim("native-raw-released", 131079));
   assert(!control->BoundData && !cache->ResidentBytes && !cache->MostRecentData);
   pas::free(control); pas::free(source); pas::free(cache); GR_Main::GlobalCache = nullptr;
   std::puts("real native raw cache: capacity accounting, retained protection and real recovery reclaim PASS");

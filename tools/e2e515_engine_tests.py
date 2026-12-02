@@ -36,8 +36,8 @@ def main():
     effective_arcade = ROOT / build_report['source_map']['upstream/cpp/src/ab_MainForm.cpp']
     effective_edit = ROOT / build_report['source_map']['upstream/cpp/src/GI_Edit.cpp']
     effective_galaxy = ROOT / build_report['source_map']['upstream/cpp/src/aGalaxy.cpp']
-    for hook in ('e2e515_save_checkpoint::Observe(this, "save");',
-                 'e2e515_save_checkpoint::Observe(Self, "load");'):
+    for hook in ('save_checkpoint::Observe(this, "save");',
+                 'save_checkpoint::Observe(Self, "load");'):
         if effective_galaxy.read_text().count(hook) != 1:
             raise RuntimeError('Real save/load checkpoint missing from effective galaxy: ' + hook)
     if effective_loop.read_text().count('InputContextScope e2e_input_owner(') != 2:
@@ -78,7 +78,7 @@ def main():
                     ('scene-canvas', 'test_e2e513_scene_canvas.cpp', []),
                     ('screen-context', 'test_e2e515_screen_context.cpp', []),
                     ('native-focus', 'test_e2e515_native_focus.cpp', []),
-                    ('item-references', 'test_e2e515_item_references.cpp', [])):
+                    ('item-references', 'test_item_references.cpp', [])):
                 source = ROOT / 'tests' / test
                 obj = staging / f'{name}.o'
                 run(['g++', *flags, '-c', str(source), '-o', str(obj)], name + '-compile')
@@ -126,7 +126,7 @@ def main():
                 response = staging / 'item-objects.rsp'
                 response.write_text('\n'.join(str(galaxy_obj) if source.stem == 'aGalaxy' else objects[i]
                                              for i, source in enumerate(original)) + '\n')
-                source = ROOT / 'tests/test_e2e515_item_references.cpp'
+                source = ROOT / 'tests/test_item_references.cpp'
                 obj = staging / 'sanitized-item-test.o'
                 run(['g++', *flags, *sanitizer_flags, '-c', str(source), '-o', str(obj)], 'sanitized-item-compile')
                 binary = staging / 'sanitized-item-references'

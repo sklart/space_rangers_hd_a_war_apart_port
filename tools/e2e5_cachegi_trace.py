@@ -12,7 +12,7 @@ def apply(source: str) -> str:
                 GR_gi::TgiHeaderGR e2e_header{};
                 if (SourceBuffer == nullptr || SourceBuffer->Data == nullptr ||
                     SourceBuffer->DataSize < static_cast<std::int32_t>(sizeof(e2e_header))) {
-                    srhd_awa::platform::e2e_stage::Log("FAIL stage=ruins-gi missing-header");
+                    srhd_awa::platform::stage_log::Log("FAIL stage=ruins-gi missing-header");
                     pas::raise(pas::make_exception<pas::Exception>("Ruins GI missing header"_a));
                 }
                 std::memcpy(&e2e_header, SourceBuffer->Data, sizeof(e2e_header));
@@ -30,17 +30,17 @@ def apply(source: str) -> str:
                     e2e_header.Bounds.Right, e2e_header.Bounds.Bottom,
                     static_cast<long long>(e2e_width), static_cast<long long>(e2e_height),
                     static_cast<long long>(e2e_bytes));
-                srhd_awa::platform::e2e_stage::Log(e2e_detail);
+                srhd_awa::platform::stage_log::Log(e2e_detail);
                 if (e2e_width <= 0 || e2e_height <= 0 ||
                     e2e_width > 16384 || e2e_height > 16384 ||
                     e2e_bytes <= 0 || e2e_bytes > 256LL * 1024 * 1024) {
-                    srhd_awa::platform::e2e_stage::Log("FAIL stage=ruins-gi invalid-bounds");
+                    srhd_awa::platform::stage_log::Log("FAIL stage=ruins-gi invalid-bounds");
                     pas::raise(pas::make_exception<pas::Exception>("Ruins GI bounds invalid"_a));
                 }
             }
 '''
     source = source.replace(decode, diagnostic + decode, 1)
-    source = '#include "e2e_stage.hpp"\n#include <cstring>\n#include <cstdio>\n#include <cstdint>\n' + source
+    source = '#include "stage_log.hpp"\n#include <cstring>\n#include <cstdio>\n#include <cstdint>\n' + source
     anchor = "            LogWideScreenGiRescaleStart();\n            SourceGraph = "
     start = source.rfind(anchor)
     end = source.find("            LogWideScreenGiRescaleDone();", start)

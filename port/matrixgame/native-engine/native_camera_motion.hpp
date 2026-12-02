@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "native_stick_policy.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -9,10 +10,8 @@ struct Input {int stick_x{},stick_y{},touch_x{},touch_y{};std::array<bool,Count>
 struct State {std::array<float,Count> strength{1,1,1,1};std::array<bool,Count> controlled{};};
 inline State Compute(const Input& in)noexcept{
     auto stick=[](int value){
-        constexpr int deadzone=12000,max_stick=32767;
-        const auto wide=std::int64_t(value);const auto magnitude=std::min(wide<0?-wide:wide,std::int64_t(max_stick));
-        if(magnitude<=deadzone)return 0.f;
-        const float t=float(magnitude-deadzone)/float(max_stick-deadzone);
+        const auto t=platform::stick_axis::Deflection<float>(value,CameraDeadzone);
+        if(t==0.f)return 0.f;
         return 0.08f+0.42f*t*t;
     };
     auto touch=[](int value){if(!value)return 0.f;const auto wide=std::int64_t(value);return std::min(0.4f,0.08f+float(wide<0?-wide:wide)*0.004f);};

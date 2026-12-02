@@ -16,6 +16,9 @@ int main(){
  auto dirs=PanToCamera(m.dx,m.dy);assert(dirs.left && dirs.down && !dirs.right && !dirs.up);
  m=g.Move(115,110);assert(m.dx==-5 && m.dy==16);dirs=PanToCamera(m.dx,m.dy);assert(dirs.right && dirs.up);
  assert(!g.End());g.Begin(2,3);g.Cancel();assert(!g.End());
+ g.Begin(100,100);m=g.Move(89,89);assert(!m.dx && !m.dy);
+ m=g.Move(100,88);assert(m.dx==0 && m.dy==-12);
+ m=g.Move(100,100);assert(m.dx==0 && m.dy==12 && !g.End());
  ZoomRepeat zoom;assert(zoom.Update(true,false,1000)==1);assert(!zoom.Update(true,false,1219));
  assert(zoom.Update(true,false,1220)==1);assert(zoom.Update(false,true,1221)==-1);
  assert(!zoom.Update(true,true,1250));assert(zoom.Update(false,true,1260)==-1);

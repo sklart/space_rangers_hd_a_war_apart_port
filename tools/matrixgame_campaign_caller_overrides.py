@@ -23,11 +23,7 @@ def apply(name,text):
  assert body.count(first_progress)==1
  body=body.replace(first_progress,'''#if defined(__SWITCH__)
                 battle_loading_percent=-1;
-                using namespace srhd_awa::platform::robot_turn;
-                sensitivity=DefaultSensitivity;
-                if (GR_Main::UserSettingsConfig &&
-                    GR_Main::UserSettingsConfig->CountParams(u"RobotTurnSensitivity"_wref.get()))
-                    sensitivity=ParseSensitivity(pas::view(GR_Main::UserSettingsConfig->GetParam(u"RobotTurnSensitivity"sv)));
+                srhd_awa::platform::rangers_robot_input_settings::Load(GR_Main::UserSettingsConfig);
 #endif
 '''+first_progress)
  updated=text[:start]+body+text[end:]
@@ -79,4 +75,4 @@ def apply(name,text):
                     std::fprintf(stderr, "[MATRIX_LOADING] progress=%d\\n", percent);
                 }
 #endif''',1)
- return '#include "planet_battle_presentation.hpp"\n#if defined(__SWITCH__)\n#include "rgb565_presentation.hpp"\n#include "robot_turn_sensitivity.hpp"\n#include <algorithm>\n#include <chrono>\n#include <cmath>\n#include <cstdio>\nnamespace { thread_local int battle_loading_percent=-1; }\n#endif\n'+updated
+ return '#include "planet_battle_presentation.hpp"\n#if defined(__SWITCH__)\n#include "rgb565_presentation.hpp"\n#include "rangers_robot_input_settings.hpp"\n#include <algorithm>\n#include <chrono>\n#include <cmath>\n#include <cstdio>\nnamespace { thread_local int battle_loading_percent=-1; }\n#endif\n'+updated

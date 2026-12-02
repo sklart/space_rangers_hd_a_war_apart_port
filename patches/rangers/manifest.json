@@ -6,23 +6,23 @@
       "files": {
         "EC_CacheSound.cpp": {
           "before": "f110c3dc443663af06579d4e50b77c2856582a3879f8f9ab784ea35ef4aac8db",
-          "after": "c7c6c1908d37f6f3bee36577d3248d18b4711e41dfd46c7688f00aacc9881651"
+          "after": "358f0a50344e8a1c5d30b5f474787560319fd500e40db013526971614f61db7d"
         },
         "EC_FileStream.cpp": {
           "before": "3064efa1da3abcc3fb2b1cc2ebbfd7ccb96084d336bc98eaa97adbf04a8d6598",
-          "after": "411d302ff58d28441638e3b7cf19278e0ddd2cde4e79f0c902c38ea37a309101"
+          "after": "b17517f4509287cc60adefcc7b87b85d47ae4dac03098bde53ceacadfae61ed7"
         },
         "GR_Music.cpp": {
           "before": "a6a482936b29fc60c84b4f987a2b4e4a56a8c9679539fbc1e71e79c3205bbcf9",
-          "after": "80f50bfaa6c56e54c9d4eee3fed2b9f242eea6ea27eb68b0b6b062611cd8495b"
+          "after": "3d4b511fe26b50e7a825f5387f20195b07a4c3e72eab9e355ac0ad68aaf53134"
         },
         "GR_Sound.cpp": {
           "before": "2784bc59c631f6b4bc1f08eda465684314c37016cb134ea6810de7e96c105f3f",
-          "after": "d32ab4e43d5a5b25c09f1d3221121359f2d85305500acd7b566e79c54e743366"
+          "after": "6c369e3b19934e4411953b0b1022c371c9fe32b5a1d24316004aedbd39bd1d31"
         },
         "VorbisFile.cpp": {
           "before": "a94ab942ee3edb17c9286a300b2b37f24b7f51368de37515ba3fdfb5ade9bd3b",
-          "after": "ebaa008e199a50076b8662405db558f912618b35bf9871e1e8f1ee7a4773ec27"
+          "after": "0bb99c62b8a520c05a4e219635783765496fecfc849dccbd71f21f5c200c9884"
         }
       }
     },
@@ -39,7 +39,7 @@
         },
         "ab_MainForm.cpp": {
           "before": "79b1116a6d2b010d357357d8386dcc0dd57bc547905906bdb68f3a4f2e377ee8",
-          "after": "79188bb744e3165a9637b88dfb23bbe1ea7a874a2848c82f64651b8acdcdf5d6"
+          "after": "46700915dc30791a2400424aeb69e2beb0f8dec8273c55e1df6f76e87836d6f8"
         },
         "ab_Object.cpp": {
           "before": "94f96d0409818104bd8be725b84b7ce4c015f1ff75d4dbc36149dc37b89eafad",
@@ -55,7 +55,7 @@
         },
         "ab_StopLine.cpp": {
           "before": "c200c3932161176223689fda9e5296321db26e83909677eb04bd560552a2fa6e",
-          "after": "e4a5a35b978ed30b0d0d1721ab2a9f9493aaffcd57c17db9bac6d5ba442b4e59"
+          "after": "3e9753a50bfed1e87203d5bc879786439a954a824dba382d4719e5dd284607d6"
         },
         "ab_WorldImage.cpp": {
           "before": "a53a56d5993193410df5daa09bb7b42a98b2a35b7a42aee88e21b9d791b2b45b",
@@ -63,7 +63,7 @@
         },
         "ab_WorldLine.cpp": {
           "before": "7ea3f10182666e91dd6a94e20a067db48af962c15474c166cd6386cfa729a626",
-          "after": "fa05b8ef1699e50a170374b7d78ccfd20b8de897f95a67de39f1f7ba016fcc78"
+          "after": "e4054834eb2229a028e212d17b8a52be57102e62937eebdc602a0a7c9fdc2081"
         },
         "abWall.cpp": {
           "before": "6e34a013a35dc719767e0d1d2d564b9e00af6a8913a1a754b80ac68308594bc7",
@@ -71,15 +71,15 @@
         },
         "aCalc.cpp": {
           "before": "879680c162c745d8210d2948d1af4b74686f4c73c67df4fd54f1d066da259b3a",
-          "after": "1dab82f1abef007c54587b7c6c06270193163beca600778ea74e609701d7a5f4"
+          "after": "bdb737a37a241c85e7e8fb2b1815ba22d88ee89150427564853f201ce447f0d8"
         },
         "aEFilm.cpp": {
           "before": "567d1f8e565e59f701636389cef4f0bb4ea0e433dc6ff13b288709706752b202",
-          "after": "2f28deb174489b06c41ba8bc2cd545a3956d4ef8e087c9b2d56753accb505fbe"
+          "after": "ac33ef5357a1c528f31fb249f53f343a9b42670c11b1523f8d4adac4121e7a7d"
         },
         "aGalaxy.cpp": {
           "before": "db4e7da962da3b8f0379c22fef0f3d5574c2d2e6da7311ab167f6558b2a27118",
-          "after": "420dbc0c45dee59363f365e104a5bcab44f3b89fa404a2ebd26138edc0c19ebb"
+          "after": "56167cb47a1582d433d90469ace11f5fb3100b4645979ae967127357f56c4941"
         },
         "aGalaxyEvent.cpp": {
           "before": "b69d8493696a563dcbb8f68fc767eeb7d34657949b8a2f4f61ec03298170cd9f",
@@ -87,7 +87,7 @@
         },
         "aMyFunction.cpp": {
           "before": "527c39865df7c5cc5d050acc6c062b08d398ddc4cb6d387a0eb15e805b027fdf",
-          "after": "ae08e766223f3922c946f537bcfaa54f09acbd37293877c9d4e62576dacf8860"
+          "after": "e9e9431e35b4822af4dc003745cfc60223209f57735b96b036f0288d1e1c0422"
         },
         "aPirate.cpp": {
           "before": "885817a35a3e32e970005bfe6c0dbb5bc35ba1b0c384d7cdf8a7c44702bf18dc",
@@ -107,7 +107,7 @@
         },
         "aShip.cpp": {
           "before": "74c0a56854e73cdeff9eef08044693469d5afb654d2a067210ed78329219642e",
-          "after": "d5cfd2bea70196a623eb00de9e2c4dd14433d7aae1cb82b87daf7efeee15ffdb"
+          "after": "836b4b1adfbab507736cb81ad6ef188daf920da8f00b9264dfbeb13b6dd4867f"
         },
         "EC_Ether.cpp": {
           "before": "72a2f3f2dc5de245495118d68060e8184a20ea049351ffc46cf633251aa3c8f0",
@@ -115,27 +115,27 @@
         },
         "fFilmFile.cpp": {
           "before": "f91c1c39f194c977c4560ea87888a370f8ccd3da5eb094375965170e2825cb65",
-          "after": "228423d2ba8f4b27398543314f3560ff19da1901f56f5dc753a4b1fc1c6fc787"
+          "after": "f0e944581fbdfa9faf2d3fc602c3a5cd85e9a032aaf82626f5a47fa8b50fba60"
         },
         "fGalaxy2.cpp": {
           "before": "8d67ef83e5e39640e9d0ab30530c625058362e9811e6b6cc2d1e7b6accba77d9",
-          "after": "e83a45677967890d5dfaa0d5dd944e2f2f0763c190d630f793a13240d5cf76c8"
+          "after": "d8d0ea3999a6cd1b0f39189ecd06109e7ccc494bbc5296e83d01d8cdef894d34"
         },
         "fGov.cpp": {
           "before": "32f31652b5402c4daf63a02eb337d3a3d7d0cb23c920e74abe22a9ff295b4218",
-          "after": "fec67be98cc5b8ee15f83ab17525cde20fb35c08131adbd42f95da74c1e60558"
+          "after": "f97ad90bb29d5644134b4f61dcae9842de1cd1d9630d58186f70e60a4c1a770f"
         },
         "fHangar.cpp": {
           "before": "6a8d41c62d23aa0c39abb92103064e81364d74764b1406473d94a42d9a0c5134",
-          "after": "cc5d063de0b544716ce29b0119edfefafc40217c36408fd595cb71cae189aaf9"
+          "after": "1e6800e30f77bda56814772e93a20d092a05afcf9f95b336f247e010dca93748"
         },
         "fStarMap.cpp": {
           "before": "bea45883a46687c9d53d757bd08f25937576250303ca264df6ae0b935e58f8d9",
-          "after": "66a4ecd234137dc8c0687aa4aeabca94440925f17e5ff6a87b8bcdb009923704"
+          "after": "7db2f04105fac60eed899dbd9d499281f112d8c1207c6187e8b304ffbbab09a6"
         },
         "ThreadCalc.cpp": {
           "before": "fa2021f83a3dc30f40930c62909e0edf4c98ec1938123ca4abeb5393609d6d0e",
-          "after": "e169ecc39776d31a3e82073e8afb36a7f942364633c329e07ba5ce35e09ce148"
+          "after": "c09b1c3a9e7e283c77db5d2391c1d6b58f47b6d08ec5d6d7e37186a3bfdc83ca"
         },
         "types/ab_MainForm.hpp": {
           "before": "9b253e7fb38b25644c00f33c310052e4e7898afb43b55dee223e50127d59f304",
@@ -184,11 +184,11 @@
       "files": {
         "EC_CacheGAI.cpp": {
           "before": "7cb9597049d6d729ab237bb73c5f0712f3953775a993dd24049bfcc02f42ec9d",
-          "after": "c3ebb798b49ed304de30f5adf70d50923890ee488bfd1571119bd719fd8e0422"
+          "after": "49a202b4a16cbecb8a7cc1dfe61ef43b00247805936a02d905d86c2b3dcda1f7"
         },
         "EC_CacheGI.cpp": {
           "before": "c50d53c6826e32395eebdbdc3232afcf6f6040df00207ce5c3cc3b9c0e17da06",
-          "after": "2e8f2cdf6d2e3c68e23a82baac70a4b8209a817441864985f90ef0ab85b2a718"
+          "after": "feb560f66f5145a7d83d3b88e655ecb998bf75bd62e9771905fbe64e67a138c7"
         },
         "GI_AImage.cpp": {
           "before": "349f583680084db5341d0257e99c97740c126664eea0a4d9c6948c6f4a9e1e15",
@@ -212,15 +212,15 @@
         },
         "GI_GAI.cpp": {
           "before": "3f1227320e50bd02cf9d4511bd9fd59662bc3685d9cc39853f5a15f91cd13b3d",
-          "after": "558b405f4279b4cd6fbd5a3f28cdee2a8aa9bf3729b7ab34363b9cc227b0907b"
+          "after": "28bdd27568f3b520668798b6a34696a0be39e2460b91c67ddd6669e3f32a73db"
         },
         "GI_GAIFile.cpp": {
           "before": "64df29c37e196fb7ff826a7ee935566c3ec36629fbd720be6a7e43ab62c24791",
-          "after": "eef3066034ab50cf8e83cdae1b6e4f98ab4c13774f1bf9e79bfbdffab2017a61"
+          "after": "89b1cddd39a444adca7ce8016e86d00f96ba08c1ed8b72ce669c22442998dd7b"
         },
         "GI_GI.cpp": {
           "before": "5dd22b8af97859a6dc6ea2c007cb2f0a51e2649512e371f39939bad9d752c1f3",
-          "after": "e0a983ff0c8fd93c08802824859b0b50db696136c4a28c5a50821cfeea51f8ec"
+          "after": "b2ca41689262fb959e384b4ffdb894f3071121c3a9103fc992f6dd94a0c58348"
         },
         "GI_GraphBuf.cpp": {
           "before": "bfcb04d7b4ef3b880a81c40c41a6b801103422333b010e7ed44bec928c0f9fd6",
@@ -228,11 +228,11 @@
         },
         "GI_GraphButton.cpp": {
           "before": "3b20d657b541ffd168588de7fe9ccad2f4b147f309dbe790c2c04eff3dc9b9b2",
-          "after": "adc74afb059d4cd329fcb703876b5cea1fe15f85948b189a81b775950d0ae22d"
+          "after": "65d71f239d4ea413a76989ee33c15a76a8cd0995896f0b44a86382f5cedafa26"
         },
         "GI_MessageLoop.cpp": {
           "before": "cebf9a4b7cde335a7735c033281b0471e3acf3de7ec519d68a7728021a509987",
-          "after": "1c2aeb44d419b78730db45d4740dd84dc21c31b2104a1ccb126987cd764aa2d6"
+          "after": "94a45ecc00e7e6baf6b017f922857b4c6df91f7b0b1612a62b5ac8717c239623"
         },
         "GI_PDTurretWeapon.cpp": {
           "before": "096a7283891c5b77ba42cad8cca5a91e3c0b395b99dba65a33a93489f85d275f",
@@ -332,7 +332,7 @@
         },
         "GR_GraphBuf.cpp": {
           "before": "98020d770e7dce4c2aa3f37508b8373534c4472d0ca1edfce6f6a70f5851a799",
-          "after": "5a4c4ae8cc58c139681b61e520747ea43d1d9137fc286128deb672f548409122"
+          "after": "e974a2e29304cb75ba610317bb108950d9622c967c4eba62a195fd5d10287550"
         },
         "SE_Angel.cpp": {
           "before": "b3bb30c69cbe312a9db1c6bcccf70e3a3e4843d253142492802c3fb662185b25",
@@ -565,7 +565,7 @@
       "files": {
         "aModsInfo.cpp": {
           "before": "b80a2294794a8b3e9f768c47573d147291f756c31fd9414baad418a20c90508f",
-          "after": "488c6ecce4835c89adbcce0d9eb5a1610809c71b4a92dcd9d7b53f63727a5ee0"
+          "after": "7effbbe236d8de9489b146bd797a481132432c27642e48e3f6f560ab083bc1e4"
         },
         "EC_BlockPar.cpp": {
           "before": "646a172cfcfb50ac3ff411d471711dd34dba39f51d515685decb65434d272c27",
@@ -573,11 +573,11 @@
         },
         "EC_Buf.cpp": {
           "before": "8bc96f01a6d8030e837398c55fdccaaa7af707e6869672e7c6584d660219f6ea",
-          "after": "faff770700937fffe172149104605f65f425459f87c5a1f41f815af94f23fa7d"
+          "after": "2710a0e4263deffa2e91522409c3a2423ecdf6811b4d075d7cc92ce5f8dc4389"
         },
         "EC_Cache.cpp": {
           "before": "399250cac04c29ef54015f873c3c2164c118543e0d3d50bcaef2f16db928d051",
-          "after": "27c0c973fc38a479c6965aafef71fedeee8095ddaa198113026193074e25a8bd"
+          "after": "c5b98be13566dc52fd132abec641bf3f23d0fca58bd0e44d72790e4bf1fde6cd"
         },
         "EC_CacheBuf.cpp": {
           "before": "75a0d70f5c19bb05254ccd0778b0157ebccecaf4f71b857d5043077ed8a9a773",
@@ -585,35 +585,35 @@
         },
         "EC_Data.cpp": {
           "before": "c13796e389930dae6f9e8a9c269744cabba206e62efdf9d85b502cbabec8ac4b",
-          "after": "ae6d499a3b494dd7d6c23c28dea683c859db12965ce311e28293ff9c41aaf12e"
+          "after": "c31a7a25bd34102f49817bb98d0e1032da91fbe6b7eda85c9c606d2e318f9936"
         },
         "EC_File.cpp": {
           "before": "9b3f2c80074b15e3eef52222377e51190ca5631259ec89bacfe66e99f0cd3f2a",
-          "after": "6c9ac4ce391bab06a57c35187d5ce9a4f57c0d682087e08073f12df774613c63"
+          "after": "2bc792a5af65d36f06b4085535cceeed4c3ee806ad4a2506a51dca7f3fc18d4b"
         },
         "EC_Mem.cpp": {
           "before": "ec491fbdbdf3f8594ac95dc746b9b0f647074e6842e25c94263d05c0423df836",
-          "after": "8ee6b2fb21c693a830f0cea69450c6e21c24c28c994adfe74d0d2bc11fb71137"
+          "after": "8690aa56bec39a461efa0ecd6b165564cd87aaad7af926c90f00b6f23d09ce7f"
         },
         "EC_Thread.cpp": {
           "before": "abc9e188ec6ce7db631d7207471a857a454ce4089243c0969f820ba985c26743",
-          "after": "0508cf7e29951a34c3b8b5ef93cbf66d5c7ff59eb7064e063f36cbf0dad5bbd9"
+          "after": "5dad9886f6b72ff799d3bd10eef404c8ac47df04a745345a95403ae6cf83f8e4"
         },
         "Globals.cpp": {
           "before": "7ebc3b5c874b927e41d81988dcb93f404704066fe43ffad819631ad592f01e61",
-          "after": "467dd0c92032fd206c505cddc974a9c157836a1b54bc8e15bb419e3f42c7bbb1"
+          "after": "e65fee5f13e74c8d01ca96f2bfab35022a379920c487dbdda32851929ead503c"
         },
         "GR_Main.cpp": {
           "before": "09c01f359bde7174e1715fd3bb448f3371b379ee3cf686275d24c40053fa9b85",
-          "after": "b699deea99e09f473c264e04dd8105b8c03b5408f7f2356874a4e79029e6a568"
+          "after": "aa56a4c3cfd9524d714b734d21ef930dc32227af25c58ec43b1b17c3473e6143"
         },
         "Rangers.cpp": {
           "before": "5aaf22b9a2a55c04e6e3c5cbe43dca584824b340a1a8f238c43c258af17260fb",
-          "after": "78a4268c6a8126b303ecd46f4af469809b461edb13ff2afd53bc6ec9b5bc5d3a"
+          "after": "e563ec4a9fc36b78129bd74d53e2a447950a7d9785d163d7df593b7dd0a02933"
         },
         "Robot.cpp": {
           "before": "5565e57c03cceeca92d52e58c6fd1d520d3fcf13cd24ab2df80655483e9e8dd1",
-          "after": "471ae3138502ed4f4735fd6b25748df2e572a5607a555249b38ec987a4a67193"
+          "after": "a7c278d4e59202412536c19fa29878d0a7f41257dd1b0f03d8c2d1e7d404044e"
         }
       }
     },
@@ -622,7 +622,7 @@
       "files": {
         "aSaveLoad.cpp": {
           "before": "f252fe2e9ebd2ea033e2dc5af9a08d70a4aaaccf433a2a771991b9b525394a54",
-          "after": "63d6504be592c3efdca9a109b2f5a48b78ef48af2162affe9cf1523b0b6213b7"
+          "after": "1cad1d11ef31e552cff2ccd21b1a97540650a1ca497379a31cdb4830871ef4bd"
         },
         "fGameLoad.cpp": {
           "before": "699ba2ec3bf1c49df9f02f738cfc9957c39337939c35c58e2ec7e70a5b5936e8",
@@ -630,7 +630,7 @@
         },
         "fSaveManager.cpp": {
           "before": "dec9e6dff89099bb8eac9548666231779472c30a235a2ba8f804fb4ffed94527",
-          "after": "7349eff37c3882ed848627a97a635e2a317c38b223e10955fbcb5f6a26e4a7e3"
+          "after": "7ef3a5ac46dc8601763a6acc2893e919e59b436d7d8dff9f76b0b566c1a692ed"
         },
         "types/fGameLoad.hpp": {
           "before": "595dee2a886b45da0b8bf91158dd8a55f7f4408486a01b2e8ef72f40ac0a0bdf",
@@ -647,15 +647,15 @@
       "files": {
         "aScript.cpp": {
           "before": "84ddf37e704e31712c027030a7d0874672db2558681b9720f5ff2937f79827b5",
-          "after": "2c6b7c23fa5c906b0aca7b283baa52bcd2975995d8be87dc1d9793ff97bc3fd0"
+          "after": "554874f2fe76ee51764b51b88e8edf8f87d7d8779ff696c89d2209fbf3972c60"
         },
         "aScriptFun.cpp": {
           "before": "29dfd926f64f48e8affc1f9eab10969478cdb71fb506a5e51662e5bd7f48514c",
-          "after": "966a829ec653c17cedc6a76ca631286122ee18295ada000b5cb2ba7d2baa6c13"
+          "after": "f56334cf3229e5fb65605fe80bddb6c2856e451fe2b67e804dd28a47f3549066"
         },
         "EC_Expression.cpp": {
           "before": "e88c967b0e9fd13e9224abf41e7295ade9643398b1e622f39a8ca928bffc42e4",
-          "after": "090ffd46238450b5c716a6983117f475939a24028170bb375af3b15c3326a1a7"
+          "after": "f0d99b77b69dd7d852c6391a8eb8e786f17c8900d2f5d4ee27ad2d8bddb375f5"
         },
         "types/aScript.hpp": {
           "before": "c9de526d9981d2b18a51802de7a300ad7ddf1d2e4446cb08060c067e053402dc",
@@ -680,7 +680,7 @@
         },
         "fCfgSettings.cpp": {
           "before": "6435f191a1e7115c2cf323ff281b318b3c7112b8ca8df63061cfb561c0ba0031",
-          "after": "6658692295ab082f3948481dc828612ac44ee13601a12ee413830a8ef2c5a472"
+          "after": "a1ed88c679262aaab0b35defa96ad45863e78f3db786e6efc086937f7ac1b3d8"
         },
         "fChameleon.cpp": {
           "before": "6c631fac8caeb5c7f867b9287ec975df289e9db67f53493977f7d3ba0bba5afb",
@@ -708,15 +708,15 @@
         },
         "fGameMenu.cpp": {
           "before": "8e6c69d59e4378d645734e41ade344b765fd5d7764df9bbad0c1e9305dbfb720",
-          "after": "30d4ec8a09e2f46285f4efc81ed9a2ce75774ed931f213009acfe0c6462b3561"
+          "after": "60a0795834a0d8d305c59f2f6b805de9d31e5eeaa13d43fe9b3fab0565d60280"
         },
         "fGameSettings.cpp": {
           "before": "4995ce0528a1801279f1cf51ba2796b7891fb74790ce9dd0f917c0c71d3b6d34",
-          "after": "14613e0bc90bac6932be5ca619a12a18c17076745146db62c61cfef0e5791b89"
+          "after": "fc8457c2252adb37b5d7b98bd93a47c970623d9367932966e4a8b4cfb8d79f67"
         },
         "fGameSettings2.cpp": {
           "before": "99fe3fc7cfcb72c337af8ed001858ed94c0b82dd349d49acaf69efdf4e5d399c",
-          "after": "dd42e902f36c48c47728ed4e9c51354c2aecce73b4e269549037827c49449f19"
+          "after": "c417aea58773eafca0f280cf65b45713b8b3368811b907027736e2bcf13eff0d"
         },
         "fGoodsShop2.cpp": {
           "before": "9d85ce81fbd78fec1aaa9e37860bb6197332a5cbfc2c130ebb08c3618554729e",
@@ -728,7 +728,7 @@
         },
         "fIntroduction.cpp": {
           "before": "9ee66160c9971e7dd2f7d765a3f12d307b3db47ba03b92b252012506d5c1c69e",
-          "after": "e0269ea4b50feea3e0303857e111d8c33e4238c49f336919fd1994bd4a0dd4bc"
+          "after": "b88fcc8a9a5cb7c95fe3e49271067f47ef4995a64176652cd53b67bb6ed83fba"
         },
         "fJump.cpp": {
           "before": "2371afaaef299a5fb3fe5fc8a9390663acb54a83daf1123a33a1c8e4a122102a",
@@ -736,11 +736,11 @@
         },
         "fLoad.cpp": {
           "before": "22cd9645f57e4ccfd8f3ba839b6254906e56c75c01c819841bf4d50aa8d76a05",
-          "after": "cbc3f953e79fb1f80e7a3b3932e95cb3b34fe3fe939a504e87ab3f92859b9a0f"
+          "after": "5623018580db6be92cdc49c2eb4b13c9cf35a755666b8900dc04fcc84c14e89b"
         },
         "fMainForm.cpp": {
           "before": "dfeeca4ef4e0e0e857689d86a5b4f2e4ea1f0f8222afaae242fc5fcbc335cb27",
-          "after": "36e408218a2f26660edd3487f3aec2b801801f20299aee55ab3592c0f88d72a3"
+          "after": "65d8ae49b59f27fcd952db184eb7d20489c9e6f3d4070a91f9593f858eaa8934"
         },
         "fMods.cpp": {
           "before": "ff1f9bc6a18484b9bfb6b8e8d404274bf7b8c9a766ff5b9b0899952bd4c4fab9",
@@ -752,7 +752,7 @@
         },
         "fPanelMain.cpp": {
           "before": "a7e7f42881aeb72fe16c66b02ffada3ec8e713468c22a63d41c1d546187c2930",
-          "after": "86c523ef947db493a125b7ad7578c65e1dc53b5cf53a91c8e3da9a2d3627b267"
+          "after": "6b8fc5fa4440b290b6f3c115b43c3dd1c9ab676b4deeb4de2b55cd64724e9778"
         },
         "fPlanetNO.cpp": {
           "before": "4359c8509cf34767934ce8c148a1419d05da482f3d4a8762e6f24c0e2d0e0da4",
@@ -768,7 +768,7 @@
         },
         "fRuinsTalk.cpp": {
           "before": "8de3036e5ea35a2e781418359ad27f4f3f031d1d78ed23fa279adf69e882c922",
-          "after": "04d69a75f30d2bf66aec25939de2abde23d80cfc0fe1159f7c65797cb74861c9"
+          "after": "d062c913c65559156f1e9680a8fe85f80f7142c3060570f8ed4203a472cbafa2"
         },
         "fScaner.cpp": {
           "before": "b37e63a6c6a03ce883ecf35786d6ed659f5614fa276825bbebd77dd10e5026f8",
@@ -780,11 +780,11 @@
         },
         "fShip2.cpp": {
           "before": "fceb90ffe2f0c08c7a9a715ee3cc396751af5a22ba1ac5f45bdce9949ce8dab0",
-          "after": "5851c47076f9baf7d0212eb8432c605abf5bd989188683b1f627dce6815ef666"
+          "after": "3a9cec9396f130e7fd8bfc260d8de8b47cf21ca135d5b267317ef566f5f00c9c"
         },
         "fTalk.cpp": {
           "before": "49ce972be7d8edf264d8c7aff7d8514590081c7dcee2c16ffacea74f4f059384",
-          "after": "b537e1af88de7ea9f92ea5cf887ebc0927fd65c55c2f76cba2ffb60b8b7e0623"
+          "after": "c135b21ec19bdc5ebd4e3d461331aaf5b8401e303bedf246a1c654832bc93bcd"
         },
         "types/fAbout.hpp": {
           "before": "cfc440540d413ad5d2e61207f815124c5250725ead90db03e6dc4e6946563210",

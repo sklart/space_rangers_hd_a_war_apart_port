@@ -13,7 +13,7 @@ def main():
  original=ROOT/'build/matrixgame/e2e577-rangers-windows/source/fGameSettings.cpp';assert original.is_file()
  fixed=out/'fGameSettings.cpp';fixed.write_text(apply(original.read_text(encoding='utf-8')),encoding='utf-8')
  prefix=(ROOT/'tests/probe_matrixgame_global_ui.cpp').read_text(encoding='utf-8');assert prefix.count('int main(int argc,char** argv){')==1
- probe=out/'campaign_probe.cpp';probe.write_text('#include "rangers_campaign_session.hpp"\n#include "e2e3_generation_state.hpp"\n#include "units/aRanger.hpp"\n#include "types/aMyFunction.hpp"\n'+prefix[:prefix.index('int main(int argc,char** argv){')]+(ROOT/'tests/matrixgame_campaign_probe.inc').read_text(encoding='utf-8'),encoding='utf-8')
+ probe=out/'campaign_probe.cpp';probe.write_text('#include "rangers_campaign_session.hpp"\n#include "galaxy_generation_state.hpp"\n#include "units/aRanger.hpp"\n#include "types/aMyFunction.hpp"\n'+prefix[:prefix.index('int main(int argc,char** argv){')]+(ROOT/'tests/matrixgame_campaign_probe.inc').read_text(encoding='utf-8'),encoding='utf-8')
  result={'status':'INCOMPLETE','commands':[],'Switch':'NOT RUN','battle_Gov_return':'NOT RUN','attempt':i,'generation_input':'ORIGINAL RANDOMIZE; NO SEED OVERRIDE','original_source_sha256':sha(original),'generated_source_sha256':sha(fixed)}
  def run(cmd,label,cwd=ROOT):
   cmd=list(map(str,cmd))

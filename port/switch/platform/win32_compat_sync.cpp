@@ -1,7 +1,7 @@
 #include "win32_compat_sync.hpp"
 
-#include "e2e_events.hpp"
-#include "e2e_stage.hpp"
+#include "win32_events.hpp"
+#include "stage_log.hpp"
 #include "threading.hpp"
 #include "win32_handles.hpp"
 #include "win32_compat_files.hpp"
@@ -26,7 +26,7 @@ std::uint32_t CreateEventThunk(void*, std::int32_t manual_reset,
   pas::ScopeExit rollback = [&]() noexcept {
     if (!published) Handles().Close(token, HandleType::Event);
   };
-  *payload = e2e_events::Create(manual_reset != 0, initial_state != 0);
+  *payload = win32_events::Create(manual_reset != 0, initial_state != 0);
   if (!*payload) return 0;
   published = true;
   return token;
@@ -58,22 +58,22 @@ std::uint32_t Backend(std::uint32_t token, HandleType type,
 
 std::int32_t SetEventThunk(std::uint32_t token) {
   const auto backend = Backend(token, HandleType::Event);
-  return backend && e2e_events::Set(backend) ? 1 : 0;
+  return backend && win32_events::Set(backend) ? 1 : 0;
 }
 
 std::int32_t ResetEventThunk(std::uint32_t token) {
   const auto backend = Backend(token, HandleType::Event);
-  return backend && e2e_events::Reset(backend) ? 1 : 0;
+  return backend && win32_events::Reset(backend) ? 1 : 0;
 }
 
 std::uint32_t WaitForSingleObjectThunk(std::uint32_t token,
                                        std::uint32_t timeout) {
   if (const auto event = Backend(token, HandleType::Event, true))
-    return e2e_events::WaitOne(event, timeout);
+    return win32_events::WaitOne(event, timeout);
   if (const auto thread = Backend(token, HandleType::Thread, true))
     return threading::Wait(thread, timeout);
   Handles().Lookup(token, HandleType::Event); // One diagnostic for a truly invalid token.
-  return e2e_events::kWaitFailed;
+  return win32_events::kWaitFailed;
 }
 
 std::uint32_t WaitForMultipleObjectsThunk(std::uint32_t count,
@@ -82,16 +82,16 @@ std::uint32_t WaitForMultipleObjectsThunk(std::uint32_t count,
                                           std::uint32_t timeout) {
   if (!tokens || !count || count > 64) {
     SetLastError(kErrorInvalidParameter);
-    return e2e_events::kWaitFailed;
+    return win32_events::kWaitFailed;
   }
   std::vector<std::uint32_t> backend;
   backend.reserve(count);
   for (std::uint32_t i = 0; i < count; ++i) {
     const auto event = Backend(tokens[i], HandleType::Event);
-    if (!event) { SetLastError(kErrorInvalidHandle); return e2e_events::kWaitFailed; }
+    if (!event) { SetLastError(kErrorInvalidHandle); return win32_events::kWaitFailed; }
     backend.push_back(event);
   }
-  return e2e_events::WaitMany(backend.data(), count, wait_all != 0, timeout);
+  return win32_events::WaitMany(backend.data(), count, wait_all != 0, timeout);
 }
 
 std::int32_t CloseHandleThunk(std::uint32_t token) {
@@ -99,14 +99,14 @@ std::int32_t CloseHandleThunk(std::uint32_t token) {
     return CloseFileHandle(token) ? 1 : 0;
   if (const auto event = Backend(token, HandleType::Event, true)) {
     if (!Handles().Close(token, HandleType::Event)) return 0;
-    return e2e_events::Close(event) ? 1 : 0;
+    return win32_events::Close(event) ? 1 : 0;
   }
   if (const auto thread = Backend(token, HandleType::Thread, true)) {
     if (!Handles().Close(token, HandleType::Thread)) return 0;
     return threading::Close(thread) ? 1 : 0;
   }
   SetLastError(kErrorInvalidHandle);
-  e2e_stage::LogWinApi("INVALID HANDLE operation=CloseHandle");
+  stage_log::LogWinApi("INVALID HANDLE operation=CloseHandle");
   return 0;
 }
 
@@ -138,7 +138,7 @@ std::uint32_t OpenEventThunk(std::uint32_t, std::int32_t, std::uint8_t*) {
 std::int32_t TerminateThreadThunk(std::uint32_t token, std::uint32_t) {
   if (Backend(token, HandleType::Thread)) {
     SetLastError(kErrorAccessDenied);
-    e2e_stage::LogWinApi("UNSUPPORTED operation=TerminateThread live-thread");
+    stage_log::LogWinApi("UNSUPPORTED operation=TerminateThread live-thread");
   } else {
     SetLastError(kErrorInvalidHandle);
   }

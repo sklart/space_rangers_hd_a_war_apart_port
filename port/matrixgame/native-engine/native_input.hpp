@@ -23,6 +23,7 @@ public:
     void Extent(unsigned,unsigned);
     void Feed(Source,const Sample&,std::uint64_t milliseconds);
     void Focus(bool);
+    void ReleaseHeldInput();
     // Physical keyboard typematic; pad actions retain held state without
     // generating repeated toggle/menu commands. Keyboard ownership has its
     // own delay even when a pad already holds the same virtual key.

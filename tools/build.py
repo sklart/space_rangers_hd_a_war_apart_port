@@ -52,7 +52,7 @@ def build(args) -> None:
         subprocess.run(list(map(str, command)), cwd=ROOT, env=env, check=True)
 
     rangers = output / "rangers"
-    report = build_rangers(rangers, "debug" if args.profile == "debug" else "release",
+    report = build_rangers(rangers, args.profile,
                            args.jobs, sdk, args.cmake, args.ninja)
     inputs = report["object_inputs"]
     object_list = (ROOT / inputs["response_file"]).read_text(encoding="utf-8").splitlines()

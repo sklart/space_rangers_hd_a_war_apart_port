@@ -84,9 +84,14 @@ def main():
     for path in [*(build/'upstream').glob('*.d'),*(build/'platform').glob('*.d')]:
         dependencies=dependency_paths(path);assert dependencies,path
         inputs.update(dependencies)
-    local={p.relative_to(ROOT).as_posix():sha(p) for p in inputs if p.is_relative_to(ROOT) and p.is_file()}
+    relocated = {ROOT / 'port/switch/platform/e2e516_stop_projection.hpp':
+                 ROOT / 'port/switch/platform/stop_projection.hpp'}
+    local={p.relative_to(ROOT).as_posix():sha(relocated.get(p, p)) for p in inputs
+           if p.is_relative_to(ROOT) and relocated.get(p, p).is_file()}
     if args.milestone=='516':
-        assert local['port/switch/platform/e2e516_stop_projection.hpp']==sha(ROOT/'port/switch/platform/e2e516_stop_projection.hpp')
+        projection = 'port/switch/platform/stop_projection.hpp'
+        archived_projection = 'port/switch/platform/e2e516_stop_projection.hpp'
+        assert local.get(projection, local.get(archived_projection)) == sha(ROOT / projection)
         effective=json.loads((build/'effective-source-map.json').read_text())
         assert 'endpoint_memo.Get(Line->First)' in (ROOT/effective['upstream/cpp/src/ab_StopLine.cpp']).read_text()
     (out/'source-sha256.json').write_text(json.dumps(local,indent=2)+'\n')

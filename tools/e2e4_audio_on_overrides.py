@@ -31,7 +31,7 @@ AUDIO_ON_FUNCTIONS = {
         Self->PrimaryBuffer = nullptr;
         if (GlobalsV::SoundEnabled || GlobalsV::MusicEnabled) {
             std::string error;
-            if (!srhd_awa::platform::e2e4_game_audio::Open(&error)) {
+            if (!srhd_awa::platform::rangers_audio::Open(&error)) {
                 GlobalsV::SoundEnabled = false;
                 GlobalsV::MusicEnabled = false;
                 GR_Main::AppendLogLineThreadSafe(
@@ -43,7 +43,7 @@ AUDIO_ON_FUNCTIONS = {
         }''',
         "void TSoundControl_Destroy(TSoundControl* Self)": '''
         Self->Clear();
-        srhd_awa::platform::e2e4_game_audio::Close();
+        srhd_awa::platform::rangers_audio::Close();
         Self->PrimaryBuffer = nullptr;
         Self->DirectSound = nullptr;
         pas::free(Self->Lock);
@@ -58,7 +58,7 @@ AUDIO_ON_FUNCTIONS = {
             Controller->Volume = 0.0f;
             Controller = nullptr;
         }
-        srhd_awa::platform::e2e4_game_audio::Clear(this);
+        srhd_awa::platform::rangers_audio::Clear(this);
         VolumeTimer = 0;
         Notify = nullptr;
         DirectBuffer = nullptr;
@@ -87,8 +87,8 @@ AUDIO_ON_FUNCTIONS = {
         Windows::CopyMemory(&WaveFormat, Format,
             static_cast<std::int32_t>(sizeof(WaveFormat)));
         BufferBytes = ChunkBytes;
-        if (!srhd_awa::platform::e2e4_game_audio::PrepareStream(
-                this, static_cast<std::size_t>(ChunkBytes), E2E4AudioFormat(&WaveFormat)))
+        if (!srhd_awa::platform::rangers_audio::PrepareStream(
+                this, static_cast<std::size_t>(ChunkBytes), ToPcmFormat(&WaveFormat)))
             pas::raise(pas::make_exception<pas::Exception>("SDL stream creation failed"_a));
         WriteOffset = 0;
         LastPlayCursor = 0;
@@ -104,20 +104,24 @@ AUDIO_ON_FUNCTIONS = {
             Data == nullptr || Format == nullptr)
             pas::raise(pas::make_exception<pas::Exception>("Invalid PCM sample"_a));
         Init(static_cast<std::int32_t>(ByteCount), Format);
-        if (!srhd_awa::platform::e2e4_game_audio::PrepareEffect(
-                this, Data, ByteCount, E2E4AudioFormat(&WaveFormat)))
+        if (!srhd_awa::platform::rangers_audio::PrepareEffect(
+                this, Data, ByteCount, ToPcmFormat(&WaveFormat)))
             pas::raise(pas::make_exception<pas::Exception>("SDL PCM preparation failed"_a));''',
         "std::uint8_t TSoundBuffer::WriteStream(std::int32_t Chunk, VorbisFile::TOggWorker*& Decoder)": '''
         if (!Streaming || BufferBytes <= 0 || Decoder == nullptr) return false;
         // WaitForChunk returns 3 only for a poll timeout. No chunk has become
         // writable, so keep the decoder position and the queued audio intact.
         if (Chunk == 3) return true;
-        const auto deferred = srhd_awa::platform::e2e4_game_audio::RetryDeferredStreamChunk(this);
-        if (deferred == srhd_awa::platform::e2e4_game_audio::DeferredWriteResult::Unavailable)
+        const auto deferred = srhd_awa::platform::rangers_audio::RetryDeferredStreamChunk(this);
+        if (deferred == srhd_awa::platform::rangers_audio::DeferredWriteResult::Unavailable)
             return false;
-        if (deferred != srhd_awa::platform::e2e4_game_audio::DeferredWriteResult::None)
+        if (deferred != srhd_awa::platform::rangers_audio::DeferredWriteResult::None)
             return true; // A pending PCM block must be written before decoding more.
-        std::vector<std::uint8_t> pcm(static_cast<std::size_t>(BufferBytes));
+        // The music worker reuses this workspace. The ring and deferred path
+        // both copy the decoded bytes before WriteStream returns.
+        thread_local std::vector<std::uint8_t> pcm;
+        if (pcm.size() < static_cast<std::size_t>(BufferBytes))
+            pcm.resize(static_cast<std::size_t>(BufferBytes));
         const int first = Chunk == SoundStreamPrimeAll ? 0 : (Chunk + 2) % 3;
         const int count = Chunk == SoundStreamPrimeAll ? 3 : 1;
         if (first < 0 || first > 2) return false;
@@ -131,9 +135,9 @@ AUDIO_ON_FUNCTIONS = {
                 return false;
             }
             const auto target = static_cast<std::size_t>((first + i) % 3);
-            if (!srhd_awa::platform::e2e4_game_audio::WriteStreamChunk(
+            if (!srhd_awa::platform::rangers_audio::WriteStreamChunk(
                     this, target, pcm.data(), static_cast<std::size_t>(bytes))) {
-                if (!srhd_awa::platform::e2e4_game_audio::DeferStreamChunk(
+                if (!srhd_awa::platform::rangers_audio::DeferStreamChunk(
                         this, target, pcm.data(), static_cast<std::size_t>(bytes)))
                     return false;
                 GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({
@@ -148,7 +152,7 @@ AUDIO_ON_FUNCTIONS = {
         return true;''',
         "void TSoundBuffer::Play(std::uint8_t Looping)": '''
         WindowsSdk::ResetEvent(StopEvent);
-        if (!srhd_awa::platform::e2e4_game_audio::Play(
+        if (!srhd_awa::platform::rangers_audio::Play(
                 this, Looping || Streaming, Volume * VolumeScale))
             pas::raise(pas::make_exception<pas::Exception>("SDL playback failed"_a));
         Started = true;''',
@@ -165,12 +169,12 @@ AUDIO_ON_FUNCTIONS = {
                 SetVolumeScale(VolumeScale + VolumeStep);
                 if (VolumeScale == 0.0f) return -1;
             }
-            const int event = srhd_awa::platform::e2e4_game_audio::PollCompletion(this);
+            const int event = srhd_awa::platform::rangers_audio::PollCompletion(this);
             const auto now = MMSystem::timeGetTime();
             auto previous = last_diagnostics.load(std::memory_order_relaxed);
             if (now - previous >= 5000u && last_diagnostics.compare_exchange_strong(
                     previous, now, std::memory_order_relaxed)) {
-                const auto stats = srhd_awa::platform::e2e4_game_audio::GetStreamStats(this);
+                const auto stats = srhd_awa::platform::rangers_audio::GetStreamStats(this);
                 if (stats.valid)
                     GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({
                         "[MUSIC] ring played_frames=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.played_frames)),
@@ -180,7 +184,7 @@ AUDIO_ON_FUNCTIONS = {
                         " callback_max_us=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.callback_max_us)),
                         " callback_gap_max_us=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.callback_gap_max_us)),
                         " ready_chunks=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.ready_chunks)),
-                        pas::AnsiString(srhd_awa::platform::e2e_stage::UiProgressText().c_str())}));
+                        pas::AnsiString(srhd_awa::platform::stage_log::UiProgressText().c_str())}));
             }
             if (event >= 0) return event;
             // Zero is a real completion event (chunk 2 became writable).
@@ -189,15 +193,15 @@ AUDIO_ON_FUNCTIONS = {
             SysUtilsImports::Sleep(10u);
         }''',
         "std::uint8_t TSoundBuffer::IsPlaying()": '''
-        return srhd_awa::platform::e2e4_game_audio::IsPlaying(this);''',
+        return srhd_awa::platform::rangers_audio::IsPlaying(this);''',
         "void TSoundBuffer::SetVolume(float Value)": '''
         Volume = Value;
-        srhd_awa::platform::e2e4_game_audio::SetGain(this, Volume * VolumeScale);''',
+        srhd_awa::platform::rangers_audio::SetGain(this, Volume * VolumeScale);''',
         "void TSoundBuffer::StartVolumeRamp(std::uint32_t Interval, float Step)": '''
         VolumeTimer = std::max<std::uint32_t>(Interval, 1u);
         VolumeStep = Step;
         LastPlayCursor = MMSystem::timeGetTime();''',
         "void TSoundBuffer::SetPan(float Value)": '''
-        srhd_awa::platform::e2e4_game_audio::SetPan(this, Value);''',
+        srhd_awa::platform::rangers_audio::SetPan(this, Value);''',
     },
 }

@@ -78,11 +78,11 @@ def audit(build):
         if CAST.search(source.read_text()):
             failures.append(f'live-pointer narrowing returned in {original}')
     script = (ROOT / mapping['upstream/cpp/src/aScriptFun.cpp']).read_text()
-    if ('e2e5_script_pointer_int::Set(av[0], reinterpret_cast<std::uintptr_t>(ruins->FlyToStar))'
+    if ('script_pointer_value::Set(av[0], reinterpret_cast<std::uintptr_t>(ruins->FlyToStar))'
             not in script):
         failures.append('ShipDestination Date must retain the native address with its original int result tag')
     expression = (ROOT / mapping['upstream/cpp/src/EC_Expression.cpp']).read_text()
-    if expression.count('srhd_awa::platform::e2e4_script_value::NumericIntFromStorage(') != 7:
+    if expression.count('srhd_awa::platform::script_value::NumericIntFromStorage(') != 7:
         failures.append('Int numeric getters/conversions must retain the original signed-32 view')
     int_setter = expression.split('void TVarEC::SetInt(std::int32_t Value) {', 1)[-1].split('void TVarEC::SetDword(', 1)[0]
     if 'DwordValue = static_cast<std::uint32_t>(Value);' not in int_setter:

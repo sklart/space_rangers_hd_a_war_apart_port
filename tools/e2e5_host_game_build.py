@@ -37,10 +37,10 @@ PATCH_NAMES = ("gr_main_portable.patch", "gr_main_zlib_portable.patch",
                "dat_zlib_guard.patch")
 PATCHED_NAMES = ("GR_Main.cpp", "EC_BlockPar.cpp", "EC_Data.cpp")
 PLATFORM_NAMES = (
-    "e2e_calendar.cpp", "e2e_events.cpp", "e2e_file_match.cpp",
-    "e2e_file_search.cpp", "threading.cpp", "e2e4_game_audio_bridge.cpp",
-    "e2e4_native_vorbis.cpp", "quicksave_transaction.cpp",
-    "e2e4_sdl_audio.cpp", "ec_file_adapter.cpp", "game_path.cpp",
+    "win32_calendar.cpp", "win32_events.cpp", "win32_file_match.cpp",
+    "win32_file_search.cpp", "threading.cpp", "rangers_audio_bridge.cpp",
+    "vorbis_decoder.cpp", "quicksave_transaction.cpp",
+    "sdl_audio_output.cpp", "ec_file_adapter.cpp", "game_path.cpp",
     "input_platform.cpp", "okgf_bridge.cpp", "package.cpp",
     "renderer_platform.cpp", "runtime_platform.cpp", "user_root.cpp",
     "win32_compat_clipboard.cpp", "win32_compat_files.cpp",
@@ -216,7 +216,7 @@ def dependencies_current(obj: Path, effective: Path, flags_stamp: Path,
     return object_current(obj, obj.with_suffix(".d"), [effective], flags_stamp, file_stamps)
 
 
-def checked_switch_sources(metadata: Path) -> tuple[Path, dict, Path]:
+def checked_switch_sources(metadata: Path) -> tuple[Path, dict, Path, dict]:
     metadata = metadata.resolve()
     if not metadata.is_relative_to(ROOT / "build"):
         raise RuntimeError("--source-build must be under repository build")
@@ -249,7 +249,7 @@ def checked_switch_sources(metadata: Path) -> tuple[Path, dict, Path]:
     runtime = (arm / report.get("runtime_headers", "runtime-overlay")).resolve()
     if not runtime.is_relative_to(arm) or not (runtime / "windows.hpp").is_file():
         raise RuntimeError("Switch runtime header overlay is missing")
-    return arm, arm_map, runtime
+    return arm, arm_map, runtime, report
 
 
 def main() -> int:
@@ -287,6 +287,7 @@ def main() -> int:
     build_git = command([git, "rev-parse", "HEAD"])
     dirty = bool(command([git, "status", "--porcelain", "--untracked-files=all"]))
     use_switch_sources = args.switch_effective or args.source_build is not None
+    checked_product = args.product or args.source_build is not None
     product_inputs = {}
     okgf_source = ROOT / "upstream/okgf"
     if args.product:
@@ -295,16 +296,13 @@ def main() -> int:
         revision = clean_revision(GAME, "git")
         product_inputs["rangers"] = prepare_game(ROOT, overlay_headers, revision, "git")
         product_inputs["runtime"] = prepare_runtime(ROOT, runtime_headers, revision, "git")
-        prepared_okgf = BUILD / "okgf-preparation/source"
-        okgf_revision = clean_revision(okgf_source, "git")
-        product_inputs["okgf"] = prepare(okgf_source, prepared_okgf, ROOT / "patches/okgf/manifest.json",
-                                         okgf_revision, "git", normalize_mirror=True)
-        okgf_source = prepared_okgf
         mapping = [(source, overlay_headers / source.name if source.parent == GAME / "src" else source)
                    for source in original_units(GAME) if source.name not in PORTABLE_REPLACEMENTS]
     elif use_switch_sources:
         if args.source_build:
-            arm, arm_map, runtime_headers = checked_switch_sources(args.source_build)
+            arm, arm_map, runtime_headers, switch_inputs = checked_switch_sources(args.source_build)
+            product_inputs["rangers"] = switch_inputs["source_preparation"]
+            product_inputs["runtime"] = switch_inputs["runtime_source_preparation"]
         else:
             arm = SWITCH / "build/e2e-game-perf515"
             arm_map = json.loads((arm / "effective-source-map.json").read_text(encoding="utf-8"))
@@ -320,6 +318,14 @@ def main() -> int:
         mapping, manifest = source_map()
         overlay_headers = BUILD / "source-overlay"
         runtime_headers = BUILD / "runtime-overlay"
+    if checked_product:
+        prepared_okgf = BUILD / "okgf-preparation/source"
+        okgf_revision = clean_revision(okgf_source, "git")
+        product_inputs["okgf"] = prepare(okgf_source, prepared_okgf, ROOT / "patches/okgf/manifest.json",
+                                         okgf_revision, "git", normalize_mirror=True)
+        if args.source_build and product_inputs["okgf"] != switch_inputs["okgf_source_preparation"]:
+            raise RuntimeError("Host OKGF source preparation differs from the verified Switch build")
+        okgf_source = prepared_okgf
     instrumented_sources = args.product or use_switch_sources
     if instrumented_sources:
         # The host links its own entrypoint and portable adapters.
@@ -361,7 +367,7 @@ def main() -> int:
         objects.append(obj)
         if not dependencies_current(obj, effective, flags_stamp, file_stamps):
             work.append((effective, obj))
-    if args.product:
+    if checked_product:
         print(f"Host objects: compiling {len(work)}, reusing {len(objects) - len(work)}",
               file=sys.stderr, flush=True)
 
@@ -426,14 +432,16 @@ def main() -> int:
         "compiled_sources_sha256": {str(effective.relative_to(ROOT)): hashlib.sha256(effective.read_bytes()).hexdigest()
                                     for _, effective in mapping},
     }
-    if args.product:
+    if checked_product:
         notes = command(["env", "LC_ALL=C", "readelf", "-n", str(binary)])
         build_id = re.search(r"Build ID: ([0-9a-f]+)", notes)
         if not build_id:
             raise RuntimeError("Host ELF is missing a GNU Build ID")
         report.update(target="host", profile="release" if args.profile == "optimized" else args.profile,
                       compiler=compiler, build_id=build_id.group(1),
-                      source_preparation=product_inputs)
+                      source_preparation=product_inputs,
+                      source_directories={"rangers": overlay_headers.relative_to(ROOT).as_posix(),
+                                          "runtime": runtime_headers.relative_to(ROOT).as_posix()})
     compiled_units = []
     for (original, effective), obj in zip(mapping, objects, strict=True):
         dependencies = dependency_paths(obj.with_suffix(".d"))

@@ -28,7 +28,7 @@ class RendererProfileReportTest(unittest.TestCase):
         metrics = ((2, 1), (16, descriptors), (2, 1), (8, color), (2, depth), (2, 1))
         counts = " ".join(f"{name}={a}->{b}" for name, (a, b) in zip(report.METRICS, metrics, strict=True))
         (self.root / arch / "draw-replay.log").write_text(
-            f"HAL_PROFILE_MASKS reference=33554303 release={release_mask}\n"
+            f"HAL_PROFILE_MASKS reference=16777087 release={release_mask}\n"
             f"HAL_PROFILE_COMPARISON draws={draws} {counts} MODEL_350_DRAWS_PER_LIST\n"
             "actual HAL map state replay draws=2 unique=2 failures=0 CPU_ONLY NO_DEKO_GPU NO_SWITCH_HARDWARE\n",
             encoding="utf-8",

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include <cstdint>
-#include <cstdlib>
+#include "../../switch/platform/touch_input.hpp"
 namespace srhd_awa::matrixgame::native_input {
 struct TouchPanDirections{bool left{},right{},up{},down{};};
 inline TouchPanDirections PanToCamera(int dx,int dy)noexcept{return {dx>0,dx<0,dy>0,dy<0};}
@@ -9,14 +8,13 @@ inline TouchPanDirections PanToCamera(int dx,int dy)noexcept{return {dx>0,dx<0,d
 class TouchGesture {
     bool active_{},dragging_{};int start_x_{},start_y_{},last_x_{},last_y_{};
 public:
-    static constexpr int DragThreshold=12;
+    static constexpr int DragThreshold=platform::touch_input::DragThreshold;
     struct Motion{int dx{},dy{};};
     void Begin(int x,int y)noexcept{active_=true;dragging_=false;start_x_=last_x_=x;start_y_=last_y_=y;}
     Motion Move(int x,int y)noexcept{
         if(!active_)return {};
-        const auto total_x=x-start_x_,total_y=y-start_y_;
-        if(!dragging_ && (std::abs(total_x)>=DragThreshold || std::abs(total_y)>=DragThreshold)){
-            dragging_=true;last_x_=start_x_;last_y_=start_y_;
+        if(platform::touch_input::UpdateDrag(dragging_,start_x_,start_y_,x,y)==platform::touch_input::DragUpdate::Started){
+            last_x_=start_x_;last_y_=start_y_;
         }
         const Motion motion=dragging_?Motion{x-last_x_,y-last_y_}:Motion{};
         last_x_=x;last_y_=y;return motion;

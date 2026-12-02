@@ -3,8 +3,9 @@
 
 #include "clock.hpp"
 #include "controller_messages.hpp"
-#include "e2e_events.hpp"
-#include "e2e_stage.hpp"
+#include "diagnostics.hpp"
+#include "win32_events.hpp"
+#include "stage_log.hpp"
 #include "win32_compat_window.hpp"
 #include "win32_handles.hpp"
 #include "types/Windows_group.hpp"
@@ -78,10 +79,10 @@ std::atomic<std::uint64_t> g_host_consumed_revision{};
 std::array<bool, 256> g_keys{};
 bool g_emitted_escape{}, g_emitted_pause{};
 thread_local InputContextScope* g_input_scope{};
-bool g_controller_connected{true};
-input_platform::ControllerStyle g_controller_style{input_platform::ControllerStyle::Host};
+ControllerSource g_controller_source;
 std::int32_t g_last_x = -1, g_last_y = -1;
 #if defined(__SWITCH__)
+thread_local bool g_input_resumed{};
 std::uint32_t g_last_input_diagnostic_tick{};
 bool g_input_diagnostic_started{};
 std::uint64_t g_poll_window_start_us{};
@@ -90,6 +91,8 @@ std::uint64_t g_poll_count{};
 std::uint64_t g_pointer_move_count{};
 std::uint64_t g_max_poll_gap_us{};
 #endif
+
+ReleasedInput ChangeInputOwner(controller_actions::Context context);
 
 std::int32_t MouseLParam(std::int32_t x, std::int32_t y) {
   return static_cast<std::int32_t>((static_cast<std::uint32_t>(y) & 0xffffu) << 16 |
@@ -128,6 +131,13 @@ void Pump() {
       std::lock_guard lock(g_mutex);
       Enqueue(0, kWmQuit);
     }
+  if (g_input_resumed) {
+    g_input_resumed = false;
+    diagnostics::Event(diagnostics::Category::Input, diagnostics::Level::Info, "campaign_input_resumed");
+    input_platform::SuppressUntilReleased();
+    if (g_input_scope) g_input_scope->CancelHeldInput();
+    else ChangeInputOwner(controller_actions::Context::MainMenu);
+  }
 #endif
   std::int32_t width = 1280, height = 720;
   MainWindowSize(&width, &height);
@@ -145,21 +155,29 @@ void Pump() {
 #endif
   if (!batch.count) return;
   const auto& input = batch.snapshots[batch.count - 1];
-  const bool source_changed = g_controller_connected &&
-      (!input.connected || input.controller_style != g_controller_style);
+  const ControllerSource source{input.controller_style, input.controller_ports_and_styles, input.connected};
+  const bool source_changed = g_controller_source.connected && source != g_controller_source;
+#if defined(__SWITCH__)
+  if (source != g_controller_source)
+    diagnostics::Eventf(diagnostics::Category::Input, diagnostics::Level::Info,
+                        "campaign_controller_changed", "connected=%u style=%u sources=%u",
+                        static_cast<unsigned>(source.connected), static_cast<unsigned>(source.style),
+                        static_cast<unsigned>(source.ports_and_styles));
+#endif
   if (source_changed && g_input_scope) g_input_scope->CancelHeldInput();
-  g_controller_connected = input.connected;
-  g_controller_style = input.controller_style;
+  g_controller_source = source;
   if (source_changed || !input.connected) {
     // Cancel on the old owner, never turn a disconnect into a UI click-up.
     for (std::size_t i = 0; i < batch.count; ++i) {
       auto& sample = batch.snapshots[i];
       const auto x = sample.x, y = sample.y;
       const auto style = sample.controller_style;
+      const auto ports_and_styles = sample.controller_ports_and_styles;
       const auto connected = sample.connected;
       const auto actions = sample.actions;
       sample = {};
       sample.x = x; sample.y = y; sample.controller_style = style;
+      sample.controller_ports_and_styles = ports_and_styles;
       sample.connected = connected; sample.actions = actions;
     }
   }
@@ -181,7 +199,7 @@ void Pump() {
         static_cast<unsigned long long>(g_pointer_move_count),
         static_cast<unsigned long long>(window_us),
         static_cast<unsigned long long>(g_max_poll_gap_us));
-    e2e_stage::Log(rate_detail);
+    stage_log::Log(rate_detail);
     g_poll_window_start_us = poll_us;
     g_poll_count = g_pointer_move_count = g_max_poll_gap_us = 0;
   }
@@ -202,7 +220,7 @@ void Pump() {
         input.left_held, input.right_held, input.enter_held,
         input.escape_held, input.plus_down, batch.count,
         static_cast<unsigned long long>(batch.missed_samples));
-    e2e_stage::Log(detail);
+    stage_log::Log(detail);
     g_last_input_diagnostic_tick = diagnostic_tick;
     g_input_diagnostic_started = true;
   }
@@ -240,7 +258,7 @@ void Pump() {
             sample.touch_message ? "touch" : "pad", static_cast<unsigned>(sample.controller_style),
             static_cast<unsigned>(sample.actions.context),
             controller_actions::Name(static_cast<controller_actions::Action>(i)), edge.second, window);
-        e2e_stage::Log(detail);
+        stage_log::Log(detail);
       }
     }
     const auto lparam = MouseLParam(sample.x, sample.y);
@@ -297,7 +315,6 @@ void Pump() {
   }
 }
 
-namespace {
 ReleasedInput ChangeInputOwner(controller_actions::Context context) {
   std::lock_guard lock(g_mutex);
   ReleasedInput result{g_keys};
@@ -325,7 +342,6 @@ ReleasedInput ChangeInputOwner(controller_actions::Context context) {
   g_input.last.flight_keys = 0;
   input_platform::SetInputContext(context);
   return result;
-}
 }
 
 std::int32_t PostMessage(std::uint32_t window, std::uint32_t message,
@@ -378,7 +394,7 @@ std::int32_t PeekMessage(Windows::TMsg* output, std::uint32_t window,
         static_cast<unsigned long long>(hid_sequence), output->time,
         clock::Milliseconds(), static_cast<std::int16_t>(output->lParam),
         static_cast<std::int16_t>(output->lParam >> 16));
-    e2e_stage::Log(detail);
+    stage_log::Log(detail);
   }
   return 1;
 }
@@ -447,7 +463,7 @@ std::uint32_t MsgWait(std::uint32_t count, const std::uint32_t* tokens,
   }
   if (wait_all && count) {
     SetLastError(kErrorInvalidParameter);
-    e2e_stage::LogWinApi("UNSUPPORTED operation=MsgWaitForMultipleObjects wait-all");
+    stage_log::LogWinApi("UNSUPPORTED operation=MsgWaitForMultipleObjects wait-all");
     return kWaitFailed;
   }
   const auto start = clock::Milliseconds();
@@ -461,7 +477,7 @@ std::uint32_t MsgWait(std::uint32_t count, const std::uint32_t* tokens,
       const auto object = Handles().Lookup(tokens[index], HandleType::Event);
       if (!object) return kWaitFailed;
       const auto backend = *static_cast<std::uint32_t*>(object.get());
-      if (e2e_events::WaitOne(backend, 0) == 0) return index;
+      if (win32_events::WaitOne(backend, 0) == 0) return index;
     }
     if (timeout != 0xffffffffu && clock::Milliseconds() - start >= timeout)
       return kWaitTimeout;
@@ -486,6 +502,10 @@ template <class F> ImportAddress Address(F function) {
   return reinterpret_cast<ImportAddress>(function);
 }
 }  // namespace
+
+#if defined(__SWITCH__)
+void NotifyInputResumed() noexcept { g_input_resumed = true; }
+#endif
 
 InputContextScope::InputContextScope(controller_actions::Context context, void* owner,
                                      ReleaseInputOwner release)

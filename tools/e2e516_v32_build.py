@@ -76,7 +76,7 @@ def main():
     assert not (BUILD / (name + ".elf")).exists()
     run("configure", CMAKE, "-S", ROOT / "port/matrixgame/native-engine", "-B", BUILD,
         "-DMATRIXGAME_INTEGRATED_E2E516_STARTUP=ON", "-DMATRIXGAME_INTEGRATED_ISOLATED_TEST=ON",
-        "-DMATRIXGAME_INTEGRATED_OPTIMIZATION_AB=OFF", "-DMATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET=0",
+        "-DMATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET=0",
         "-DMATRIXGAME_INTEGRATED_BATTLE_AB=ON", "-DMATRIXGAME_INTEGRATED_OUTPUT_NAME=" + name,
         "-DBRIDGE_RANGERS_HOST_ARCHIVE=" + str(archive))
     run("sdk-build", CMAKE, "--build", BUILD, "--target", "matrixgame-integrated-app", "-j", "5")

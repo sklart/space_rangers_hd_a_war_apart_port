@@ -1,7 +1,7 @@
 --- a/EC_CacheSound.cpp
 +++ b/EC_CacheSound.cpp
 @@ -1,3 +1,6 @@
-+#include "e2e4_wav.hpp"
++#include "wav_pcm.hpp"
 +#include <cstring>
 +#include "clock.hpp"
  #include "layout/EC_CacheSound.hpp"
@@ -35,10 +35,10 @@
 +            GR_Main::RaiseWideMessage(u"WAVE format"_wref.get());
 +            return;
          }
-+        const auto wave = srhd_awa::platform::e2e4_wav::Parse(
++        const auto wave = srhd_awa::platform::wav_pcm::Parse(
 +            SourceBuffer->Data, static_cast<std::size_t>(SourceBuffer->DataSize),
 +            static_cast<std::size_t>(SourceBuffer->Position),
-+            srhd_awa::platform::e2e4_wav::RiffSizePolicy::LegacyTotalBytes);
++            srhd_awa::platform::wav_pcm::RiffSizePolicy::LegacyTotalBytes);
 +        if (!wave) {
 +            GR_Main::RaiseWideMessage(u"WAVE format"_wref.get());
 +            return;
@@ -75,15 +75,16 @@
      void TCSoundEC::p_destroy() {
 --- a/EC_FileStream.cpp
 +++ b/EC_FileStream.cpp
-@@ -1,3 +1,7 @@
-+#include "e2e3_generation_state.hpp"
+@@ -1,3 +1,8 @@
++#include "galaxy_generation_state.hpp"
++#include "stage_log.hpp"
 +#include <atomic>
 +#include <cstdlib>
 +#include <new>
  #include "layout/EC_FileStream.hpp"
  #include "units/EC_File.hpp"
  #include "units/EC_FileStream.hpp"
-@@ -15,7 +19,9 @@
+@@ -15,7 +20,9 @@
          Self->SourceFile->AcquireReadHandle(false);
          Self->EndOfFile = false;
          Self->FileSize = Self->SourceFile->GetSize();
@@ -94,7 +95,7 @@
          Self->BufferCapacity = pas::idiv(BufferBytes, Self->BlockSize) * Self->BlockSize + Self->BlockSize;
          Self->ReadBuffer = EC_Mem::AllocEC(Self->BufferCapacity);
          Self->FillBuffer = EC_Mem::AllocEC(Self->BufferCapacity);
-@@ -60,6 +66,18 @@
+@@ -60,6 +67,18 @@
      }
  
      void TFileStreamEC_Execute(TFileStreamEC* Self) {
@@ -103,10 +104,10 @@
 +        // This path is absent from the Switch binary and inactive by default.
 +        static std::atomic<bool> fault_fired{false};
 +        if (std::getenv("E2E511_HOST_MUSIC_OOM") &&
-+            srhd_awa::platform::e2e3_generation_state::Stage() == 8 &&
++            srhd_awa::platform::galaxy_generation_state::Stage() == 8 &&
 +            pas::view(Self->SourceFile->FileName).starts_with(u"music") &&
 +            !fault_fired.exchange(true)) {
-+            srhd_awa::platform::e2e_stage::Log("HOST music file worker injected bad_alloc generation_stage=8");
++            srhd_awa::platform::stage_log::Log("HOST music file worker injected bad_alloc generation_stage=8");
 +            throw std::bad_alloc();
 +        }
 +#endif
@@ -116,18 +117,18 @@
 --- a/GR_Music.cpp
 +++ b/GR_Music.cpp
 @@ -1,3 +1,17 @@
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
 +#include <cstdio>
 +#include <exception>
 +#include <cstdlib>
 +#include <new>
-+#include "e2e5_failure_diagnostics.hpp"
++#include "failure_diagnostics.hpp"
 +#if defined(__SWITCH__)
 +#include <switch.h>
 +#include <cstdio>
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
 +#endif
-+#include "e2e4_game_audio_bridge.hpp"
++#include "rangers_audio_bridge.hpp"
 +#include "threading.hpp"
 +#include "clock.hpp"
  #include "layout/GR_Music.hpp"
@@ -189,7 +190,7 @@
                  WaitForIdle(WindowsSdk::INFINITE);
              }
              Clear();
-+            srhd_awa::platform::e2e5_failure_diagnostics::Memory("music-load");
++            srhd_awa::platform::failure_diagnostics::Memory("music-load");
              Stream = pas::construct_call<EC_FileStream::TFileStreamEC>(EC_FileStream::TFileStreamEC_Create, 0x000400ff, FileName);
 +#if defined(__SWITCH__)
 +            // Vorbis decoding waits for this separate file-prefetch worker.
@@ -200,8 +201,8 @@
 +                char detail[96]{};
 +                std::snprintf(detail, sizeof(detail),
 +                    "music file reader priority failed result=%u", static_cast<unsigned>(e2e_reader_priority));
-+                srhd_awa::platform::e2e_stage::Log(detail);
-+            } else srhd_awa::platform::e2e_stage::Log("music file reader priority=0x29");
++                srhd_awa::platform::stage_log::Log(detail);
++            } else srhd_awa::platform::stage_log::Log("music file reader priority=0x29");
 +#endif
              if (Deferred) {
                  SetPriority(EC_Thread::ThreadPriorityLowest);
@@ -235,8 +236,8 @@
 +            char detail[96]{};
 +            std::snprintf(detail, sizeof(detail),
 +                "music worker priority failed result=%u", static_cast<unsigned>(e2e_music_priority));
-+            srhd_awa::platform::e2e_stage::Log(detail);
-+        } else srhd_awa::platform::e2e_stage::Log("music worker priority=0x29");
++            srhd_awa::platform::stage_log::Log(detail);
++        } else srhd_awa::platform::stage_log::Log("music worker priority=0x29");
 +#endif
          std::uint8_t Ended{};
          DirectSound::TSoundWaveFormat Format{};
@@ -254,8 +255,8 @@
 +                    char detail[96]{};
 +                    std::snprintf(detail, sizeof(detail),
 +                        "music playback priority failed result=%u", static_cast<unsigned>(e2e_playback_priority));
-+                    srhd_awa::platform::e2e_stage::Log(detail);
-+                } else srhd_awa::platform::e2e_stage::Log("music playback priority=0x29");
++                    srhd_awa::platform::stage_log::Log(detail);
++                } else srhd_awa::platform::stage_log::Log("music playback priority=0x29");
 +#endif
                  SysUtilsImports::Sleep(100u);
                  SysUtilsImports::Sleep(100u);
@@ -275,10 +276,10 @@
 +            } catch (...) {
 +                std::snprintf(e2e_error, sizeof(e2e_error), "music worker recovered exception type=unknown");
 +            }
-+            srhd_awa::platform::e2e5_failure_diagnostics::Write(e2e_error);
-+            srhd_awa::platform::e2e5_failure_diagnostics::Memory("music-unit-exception");
++            srhd_awa::platform::failure_diagnostics::Warning(srhd_awa::platform::diagnostics::Category::Audio, "music_worker_exception", e2e_error);
++            srhd_awa::platform::failure_diagnostics::Memory("music-unit-exception");
 +            try { Self->Clear(); } catch (...) {
-+                try { srhd_awa::platform::e2e_stage::Log("music worker cleanup exception"); } catch (...) {}
++                try { srhd_awa::platform::stage_log::Log("music worker cleanup exception"); } catch (...) {}
 +            }
 +            if (Self->CompletionEvent != 0) WindowsSdk::SetEvent(Self->CompletionEvent);
 +        }
@@ -324,7 +325,7 @@
      }
  
      void TMusicControl_Destroy(TMusicControl* Self) {
-@@ -314,24 +388,42 @@
+@@ -314,24 +388,43 @@
      void TMusicControl_Execute(TMusicControl* Self) {
          TMusicUnit* Previous{};
          while (!Self->IsStopRequested()) {
@@ -339,7 +340,7 @@
 -            if (Self->Queued->IsRunning()) {
 +            pas::ScopeExit e2e_control_unlock = [&]() noexcept { pas::critical_leave(Self->ControlLock); };
 +            if (Self->Queued->IsRunning() &&
-+                srhd_awa::platform::e2e4_game_audio::IsStreamPrimed(Self->Queued->Buffer)) {
++                srhd_awa::platform::rangers_audio::IsStreamPrimed(Self->Queued->Buffer)) {
 +                // Keep the old track audible while the new track decodes its
 +                // initial PCM ring. Request its fade only after priming.
 +#if defined(E2E5_HOST_SDL_WINDOW)
@@ -364,14 +365,15 @@
              }
 -            pas::critical_leave(Self->ControlLock);
 +            } catch (...) {
-+                srhd_awa::platform::e2e5_failure_diagnostics::Write("music control recovered exception");
-+                srhd_awa::platform::e2e5_failure_diagnostics::Memory("music-control-exception");
++                srhd_awa::platform::failure_diagnostics::Warning(srhd_awa::platform::diagnostics::Category::Audio,
++                    "music_control_exception", "music control recovered exception");
++                srhd_awa::platform::failure_diagnostics::Memory("music-control-exception");
 +                SysUtilsImports::Sleep(1000u);
 +            }
          }
      }
  
-@@ -353,11 +445,8 @@
+@@ -353,11 +446,8 @@
                  Queued->WaitForIdle(WindowsSdk::INFINITE);
              }
              Queued->LoadFile(FileName, true);
@@ -387,8 +389,8 @@
 --- a/GR_Sound.cpp
 +++ b/GR_Sound.cpp
 @@ -1,3 +1,12 @@
-+#include "e2e4_game_audio_bridge.hpp"
-+#include "e2e_stage.hpp"
++#include "rangers_audio_bridge.hpp"
++#include "stage_log.hpp"
 +#include "units/SysUtilsImports.hpp"
 +#include <atomic>
 +#include <algorithm>
@@ -405,7 +407,7 @@
  #include "units/WindowsSdk.hpp"
 +
 +namespace {
-+srhd_awa::platform::e2e4_game_audio::Format E2E4AudioFormat(
++srhd_awa::platform::rangers_audio::Format ToPcmFormat(
 +    const DirectSound::TSoundWaveFormat* wave) {
 +    return {wave->FormatTag, wave->Channels, wave->SamplesPerSecond,
 +            wave->AverageBytesPerSecond, wave->BlockAlign, wave->BitsPerSample};
@@ -414,7 +416,7 @@
  
  namespace GR_Sound {
      std::int32_t PAS_STDCALL EnumerateSoundDevice(void* Guid, std::uint8_t* Description, std::uint8_t* Module, void* Context) {
-@@ -208,396 +225,178 @@
+@@ -208,396 +225,182 @@
      }
  
      void TSoundBuffer::Clear() {
@@ -451,7 +453,7 @@
 +            Controller->Volume = 0.0f;
 +            Controller = nullptr;
 +        }
-+        srhd_awa::platform::e2e4_game_audio::Clear(this);
++        srhd_awa::platform::rangers_audio::Clear(this);
 +        VolumeTimer = 0;
 +        Notify = nullptr;
 +        DirectBuffer = nullptr;
@@ -593,8 +595,8 @@
 +        Windows::CopyMemory(&WaveFormat, Format,
 +            static_cast<std::int32_t>(sizeof(WaveFormat)));
 +        BufferBytes = ChunkBytes;
-+        if (!srhd_awa::platform::e2e4_game_audio::PrepareStream(
-+                this, static_cast<std::size_t>(ChunkBytes), E2E4AudioFormat(&WaveFormat)))
++        if (!srhd_awa::platform::rangers_audio::PrepareStream(
++                this, static_cast<std::size_t>(ChunkBytes), ToPcmFormat(&WaveFormat)))
 +            pas::raise(pas::make_exception<pas::Exception>("SDL stream creation failed"_a));
 +        WriteOffset = 0;
 +        LastPlayCursor = 0;
@@ -675,8 +677,8 @@
 +            Data == nullptr || Format == nullptr)
 +            pas::raise(pas::make_exception<pas::Exception>("Invalid PCM sample"_a));
 +        Init(static_cast<std::int32_t>(ByteCount), Format);
-+        if (!srhd_awa::platform::e2e4_game_audio::PrepareEffect(
-+                this, Data, ByteCount, E2E4AudioFormat(&WaveFormat)))
++        if (!srhd_awa::platform::rangers_audio::PrepareEffect(
++                this, Data, ByteCount, ToPcmFormat(&WaveFormat)))
 +            pas::raise(pas::make_exception<pas::Exception>("SDL PCM preparation failed"_a));
      }
  
@@ -776,12 +778,16 @@
 +        // WaitForChunk returns 3 only for a poll timeout. No chunk has become
 +        // writable, so keep the decoder position and the queued audio intact.
 +        if (Chunk == 3) return true;
-+        const auto deferred = srhd_awa::platform::e2e4_game_audio::RetryDeferredStreamChunk(this);
-+        if (deferred == srhd_awa::platform::e2e4_game_audio::DeferredWriteResult::Unavailable)
++        const auto deferred = srhd_awa::platform::rangers_audio::RetryDeferredStreamChunk(this);
++        if (deferred == srhd_awa::platform::rangers_audio::DeferredWriteResult::Unavailable)
 +            return false;
-+        if (deferred != srhd_awa::platform::e2e4_game_audio::DeferredWriteResult::None)
++        if (deferred != srhd_awa::platform::rangers_audio::DeferredWriteResult::None)
 +            return true; // A pending PCM block must be written before decoding more.
-+        std::vector<std::uint8_t> pcm(static_cast<std::size_t>(BufferBytes));
++        // The music worker reuses this workspace. The ring and deferred path
++        // both copy the decoded bytes before WriteStream returns.
++        thread_local std::vector<std::uint8_t> pcm;
++        if (pcm.size() < static_cast<std::size_t>(BufferBytes))
++            pcm.resize(static_cast<std::size_t>(BufferBytes));
 +        const int first = Chunk == SoundStreamPrimeAll ? 0 : (Chunk + 2) % 3;
 +        const int count = Chunk == SoundStreamPrimeAll ? 3 : 1;
 +        if (first < 0 || first > 2) return false;
@@ -795,9 +801,9 @@
 +                return false;
 +            }
 +            const auto target = static_cast<std::size_t>((first + i) % 3);
-+            if (!srhd_awa::platform::e2e4_game_audio::WriteStreamChunk(
++            if (!srhd_awa::platform::rangers_audio::WriteStreamChunk(
 +                    this, target, pcm.data(), static_cast<std::size_t>(bytes))) {
-+                if (!srhd_awa::platform::e2e4_game_audio::DeferStreamChunk(
++                if (!srhd_awa::platform::rangers_audio::DeferStreamChunk(
 +                        this, target, pcm.data(), static_cast<std::size_t>(bytes)))
 +                    return false;
 +                GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({
@@ -849,7 +855,7 @@
 -        }
 +        
 +        WindowsSdk::ResetEvent(StopEvent);
-+        if (!srhd_awa::platform::e2e4_game_audio::Play(
++        if (!srhd_awa::platform::rangers_audio::Play(
 +                this, Looping || Streaming, Volume * VolumeScale))
 +            pas::raise(pas::make_exception<pas::Exception>("SDL playback failed"_a));
 +        Started = true;
@@ -902,12 +908,12 @@
 +                SetVolumeScale(VolumeScale + VolumeStep);
 +                if (VolumeScale == 0.0f) return -1;
 +            }
-+            const int event = srhd_awa::platform::e2e4_game_audio::PollCompletion(this);
++            const int event = srhd_awa::platform::rangers_audio::PollCompletion(this);
 +            const auto now = MMSystem::timeGetTime();
 +            auto previous = last_diagnostics.load(std::memory_order_relaxed);
 +            if (now - previous >= 5000u && last_diagnostics.compare_exchange_strong(
 +                    previous, now, std::memory_order_relaxed)) {
-+                const auto stats = srhd_awa::platform::e2e4_game_audio::GetStreamStats(this);
++                const auto stats = srhd_awa::platform::rangers_audio::GetStreamStats(this);
 +                if (stats.valid)
 +                    GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({
 +                        "[MUSIC] ring played_frames=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.played_frames)),
@@ -917,7 +923,7 @@
 +                        " callback_max_us=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.callback_max_us)),
 +                        " callback_gap_max_us=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.callback_gap_max_us)),
 +                        " ready_chunks=", SysUtils::Int64ToStr(static_cast<std::int64_t>(stats.ready_chunks)),
-+                        pas::AnsiString(srhd_awa::platform::e2e_stage::UiProgressText().c_str())}));
++                        pas::AnsiString(srhd_awa::platform::stage_log::UiProgressText().c_str())}));
 +            }
 +            if (event >= 0) return event;
 +            // Zero is a real completion event (chunk 2 became writable).
@@ -947,11 +953,11 @@
 -        }
 -        return (Flags & DirectSound::DSBSTATUS_PLAYING) == DirectSound::DSBSTATUS_PLAYING;
 +        
-+        return srhd_awa::platform::e2e4_game_audio::IsPlaying(this);
++        return srhd_awa::platform::rangers_audio::IsPlaying(this);
      }
  
      void TSoundBuffer::SignalStop() {
-@@ -606,34 +405,9 @@
+@@ -606,34 +409,9 @@
  
      // Stores the unclamped value and combines it with the buffer's secondary volume multiplier.
      void TSoundBuffer::SetVolume(float Value) {
@@ -985,11 +991,11 @@
 -        }
 +        
 +        Volume = Value;
-+        srhd_awa::platform::e2e4_game_audio::SetGain(this, Volume * VolumeScale);
++        srhd_awa::platform::rangers_audio::SetGain(this, Volume * VolumeScale);
      }
  
      void TSoundBuffer::SetVolumeScale(float Value) {
-@@ -647,44 +421,20 @@
+@@ -647,44 +425,20 @@
      }
  
      void TSoundBuffer::StartVolumeRamp(std::uint32_t Interval, float Step) {
@@ -1030,7 +1036,7 @@
 -            }
 -        }
 +        
-+        srhd_awa::platform::e2e4_game_audio::SetPan(this, Value);
++        srhd_awa::platform::rangers_audio::SetPan(this, Value);
      }
  
      void TSoundControl_Create(TSoundControl* Self) {
@@ -1040,7 +1046,7 @@
          EC_Struct::TObjectEx_Create(Self);
          Self->Lock = pas::make_critical_section<pas::CriticalSection>();
          Self->FirstBuffer = nullptr;
-@@ -692,73 +442,23 @@
+@@ -692,73 +446,23 @@
          Self->DirectSound = nullptr;
          Self->PrimaryBuffer = nullptr;
          if (GlobalsV::SoundEnabled || GlobalsV::MusicEnabled) {
@@ -1103,7 +1109,7 @@
 -                Self->PrimaryBuffer = nullptr;
 -                Self->DirectSound = nullptr;
 +            std::string error;
-+            if (!srhd_awa::platform::e2e4_game_audio::Open(&error)) {
++            if (!srhd_awa::platform::rangers_audio::Open(&error)) {
                  GlobalsV::SoundEnabled = false;
                  GlobalsV::MusicEnabled = false;
 -                GR_Main::AppendLogLineThreadSafe("Initializing sound.... failed!"_a);
@@ -1119,18 +1125,17 @@
      void TSoundControl_Destroy(TSoundControl* Self) {
 +        
          Self->Clear();
-+        srhd_awa::platform::e2e4_game_audio::Close();
++        srhd_awa::platform::rangers_audio::Close();
          Self->PrimaryBuffer = nullptr;
          Self->DirectSound = nullptr;
          pas::free(Self->Lock);
 --- a/VorbisFile.cpp
 +++ b/VorbisFile.cpp
-@@ -1,3 +1,13 @@
-+#include "e2e4_native_vorbis.hpp"
-+#include "e2e_stage.hpp"
+@@ -1,3 +1,12 @@
++#include "vorbis_decoder.hpp"
++#include "stage_log.hpp"
 +#include <algorithm>
 +#include <atomic>
-+#include <chrono>
 +#include <climits>
 +#include <cstdio>
 +#include <cstring>
@@ -1139,12 +1144,12 @@
  #include "layout/VorbisFile.hpp"
  #include "types/DirectSound.hpp"
  #include "types/EC_FileStream.hpp"
-@@ -11,6 +21,64 @@
+@@ -11,6 +20,64 @@
  #include "units/WindowsImports.hpp"
  
  namespace VorbisFile {
 +namespace {
-+    using NativeDecoder = srhd_awa::platform::e2e4_native_vorbis::Decoder;
++    using NativeDecoder = srhd_awa::platform::vorbis_decoder::Decoder;
 +    static_assert(sizeof(NativeDecoder*) <= sizeof(TOggWorker::VorbisState));
 +
 +    NativeDecoder* NativeVorbis(TOggWorker* worker) {
@@ -1168,14 +1173,14 @@
 +        auto* stream = static_cast<EC_FileStream::TFileStreamEC*>(source);
 +        while (total < wanted) {
 +#if defined(__SWITCH__)
-+            const auto e2e_source_begin = std::chrono::steady_clock::now();
++            const auto e2e_source_begin = srhd_awa::platform::clock::Counter();
 +#endif
 +            const auto bytes = stream->Read(static_cast<std::uint8_t*>(output) + total,
 +                static_cast<std::int32_t>(wanted - total));
 +#if defined(__SWITCH__)
-+            const auto e2e_source_us = std::chrono::duration_cast<std::chrono::microseconds>(
-+                std::chrono::steady_clock::now() - e2e_source_begin).count();
-+            srhd_awa::platform::e2e_stage::audio_source.Add(e2e_source_us);
++            const auto e2e_source_us = srhd_awa::platform::clock::CounterToMicroseconds(
++                srhd_awa::platform::clock::Counter() - e2e_source_begin);
++            srhd_awa::platform::stage_log::audio_source.Add(e2e_source_us);
 +            const auto e2e_source_ms = e2e_source_us / 1000;
 +            static std::atomic<unsigned> e2e_slow_source_logs{0};
 +            if (e2e_source_ms >= 100 && e2e_slow_source_logs.fetch_add(1) < 8) {
@@ -1183,7 +1188,7 @@
 +                std::snprintf(detail, sizeof(detail),
 +                    "music source read slow ms=%lld wanted=%zu bytes=%d",
 +                    static_cast<long long>(e2e_source_ms), wanted - total, bytes);
-+                srhd_awa::platform::e2e_stage::Log(detail);
++                srhd_awa::platform::stage_log::Log(detail);
 +            }
 +#endif
 +            if (bytes < 0) throw std::runtime_error("Vorbis source read failed");
@@ -1198,13 +1203,13 @@
 +    if (!worker) return;
 +    auto* native = NativeVorbis(worker);
 +    StoreNativeVorbis(worker, nullptr);
-+    srhd_awa::platform::e2e4_native_vorbis::Close(native);
++    srhd_awa::platform::vorbis_decoder::Close(native);
 +}
 +
      std::uint8_t VorbisLoaded = false;
  
      VorbisFile::TVorbisFileStatus VorbisClear{};
-@@ -70,109 +138,98 @@
+@@ -70,109 +137,98 @@
      std::uint32_t VorbisLibrary{};
  
      void LoadVorbisLibrary() {
@@ -1277,7 +1282,7 @@
 +            pas::critical_leave(pas::load_unaligned<pas::CriticalSection*>(Decoder->Lock));
 +        };
 +        CloseVorbisStream(Decoder);
-+        const auto opened = srhd_awa::platform::e2e4_native_vorbis::Open(
++        const auto opened = srhd_awa::platform::vorbis_decoder::Open(
 +            Stream, &ReadNativeVorbisSource);
 +        if (!opened) {
 +            GR_Main::AppendLogLineThreadSafe("[AUDIO] Vorbis open failed"_a);
@@ -1286,7 +1291,7 @@
 +        try {
 +            StoreNativeVorbis(Decoder, opened.decoder);
 +        } catch (...) {
-+            srhd_awa::platform::e2e4_native_vorbis::Close(opened.decoder);
++            srhd_awa::platform::vorbis_decoder::Close(opened.decoder);
 +            throw;
 +        }
          Format.FormatTag = MMSystemSdk::WAVE_FORMAT_PCM;
@@ -1356,14 +1361,14 @@
 +            pas::critical_leave(pas::load_unaligned<pas::CriticalSection*>(Decoder->Lock));
 +        };
 +#if defined(__SWITCH__)
-+        const auto e2e_decode_begin = std::chrono::steady_clock::now();
++        const auto e2e_decode_begin = srhd_awa::platform::clock::Counter();
 +#endif
-+        const auto read = srhd_awa::platform::e2e4_native_vorbis::Read(
++        const auto read = srhd_awa::platform::vorbis_decoder::Read(
 +            NativeVorbis(Decoder), Buffer, requested);
 +#if defined(__SWITCH__)
-+        const auto e2e_decode_us = std::chrono::duration_cast<std::chrono::microseconds>(
-+            std::chrono::steady_clock::now() - e2e_decode_begin).count();
-+        srhd_awa::platform::e2e_stage::audio_decode.Add(e2e_decode_us);
++        const auto e2e_decode_us = srhd_awa::platform::clock::CounterToMicroseconds(
++            srhd_awa::platform::clock::Counter() - e2e_decode_begin);
++        srhd_awa::platform::stage_log::audio_decode.Add(e2e_decode_us);
 +        const auto e2e_decode_ms = e2e_decode_us / 1000;
 +        static std::atomic<unsigned> e2e_slow_decode_logs{0};
 +        if (e2e_decode_ms >= 100 && e2e_slow_decode_logs.fetch_add(1) < 8) {
@@ -1371,7 +1376,7 @@
 +            std::snprintf(detail, sizeof(detail),
 +                "music decode slow ms=%lld requested=%d bytes=%d",
 +                static_cast<long long>(e2e_decode_ms), requested, read.bytes);
-+            srhd_awa::platform::e2e_stage::Log(detail);
++            srhd_awa::platform::stage_log::Log(detail);
 +        }
 +#endif
 +        if (read.error != 0) {
@@ -1389,7 +1394,7 @@
          if (!UseExternalLibrary) {
              pas::critical_enter(pas::load_unaligned<pas::CriticalSection*>(Self->Lock));
              if (!VorbisLoaded) {
-@@ -188,13 +245,11 @@
+@@ -188,13 +244,11 @@
  
      // Decrements the shared use count without unloading or clearing the decoder.
      void TOggWorker_Destroy(TOggWorker* Self) {

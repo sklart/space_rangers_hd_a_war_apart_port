@@ -47,6 +47,13 @@ int main() {
   drag.Update(0, Context::Equipment, 0, 3);
   assert(drag.Update(ZR, Context::Equipment, 0, 4).Has(Action::StartDrag));
 
+  Router applet;
+  assert(!applet.Update(A, Context::SwitchAppletActive, 0, 0).accepted_buttons);
+  assert(!applet.Update(A, Context::MainMenu, 1, 1).accepted_buttons);
+  assert(applet.Update(A | B, Context::MainMenu, 1, 2).pressed == Bit(Action::Cancel));
+  assert(applet.Update(B, Context::MainMenu, 1, 3).accepted_buttons == B);
+  assert(applet.Update(A | B, Context::MainMenu, 1, 4).pressed == Bit(Action::Confirm));
+
   // Every context boundary drops held actions, not just dialog transitions.
   unsigned contexts = 0;
   for (unsigned i = 0; i <= static_cast<unsigned>(Context::SuspendResume); ++i) {
@@ -104,6 +111,50 @@ int main() {
   raw.a = true; raw.stick_x = 32767;
   s = NormalizeAt(&state, raw, 1280, 720, 500010);
   assert(s.left_down && s.x > old_x);
+
+  // The active Npad set can change while libnx still reports Handheld.
+  raw.controller_style = ControllerStyle::Handheld;
+  raw.controller_ports_and_styles = 1;
+  raw.a = false; raw.stick_x = 0;
+  NormalizeAt(&state, raw, 1280, 720, 600010);
+  raw.a = true;
+  assert(NormalizeAt(&state, raw, 1280, 720, 700010).left_down);
+  raw.controller_ports_and_styles = 7; // Handheld and player one's full controller.
+  raw.stick_x = 32767;
+  s = NormalizeAt(&state, raw, 1280, 720, 800010);
+  assert(s.left_up && !s.left_down && s.controller_ports_and_styles == 7);
+  const auto paused_x = s.x;
+  s = NormalizeAt(&state, raw, 1280, 720, 900010);
+  assert(!s.left_down && s.x == paused_x);
+  raw.a = false; raw.stick_x = 0;
+  NormalizeAt(&state, raw, 1280, 720, 1000010);
+  raw.a = true; raw.stick_x = 32767;
+  s = NormalizeAt(&state, raw, 1280, 720, 1100010);
+  assert(s.left_down && s.x > paused_x);
+
+  State focus;
+  SetUiFocusPolicy(true, true);
+  raw = {};
+  raw.controller_style = ControllerStyle::Handheld;
+  raw.controller_ports_and_styles = 1;
+  assert(NormalizeAt(&focus, raw, 1280, 720, 0).ui_focus);
+  raw.controller_ports_and_styles = 7;
+  raw.right_stick_x = 32767; raw.l3 = true;
+  assert(NormalizeAt(&focus, raw, 1280, 720, 1000).ui_focus);
+  assert(NormalizeAt(&focus, raw, 1280, 720, 2000).ui_focus);
+  raw.right_stick_x = 0; raw.l3 = false;
+  assert(NormalizeAt(&focus, raw, 1280, 720, 3000).ui_focus);
+  raw.right_stick_x = 32767;
+  assert(!NormalizeAt(&focus, raw, 1280, 720, 4000).ui_focus);
+  raw.controller_ports_and_styles = 1;
+  raw.right_stick_x = 0; raw.dpad_right = true;
+  assert(!NormalizeAt(&focus, raw, 1280, 720, 5000).ui_focus);
+  assert(!NormalizeAt(&focus, raw, 1280, 720, 6000).ui_focus);
+  raw.dpad_right = false;
+  NormalizeAt(&focus, raw, 1280, 720, 7000);
+  raw.dpad_right = true;
+  assert(NormalizeAt(&focus, raw, 1280, 720, 8000).ui_focus);
+  SetUiFocusPolicy(false, false);
   SetInputContext(Context::MainMenu);
   State history;
   RawHistoryEntry initial{1, {}};
@@ -115,5 +166,20 @@ int main() {
   RawHistoryEntry old_history[]{{3, {}}, {4, held}};
   const auto batch = NormalizeHistoryAt(&history, old_history, 2, held, 1280, 720, 200);
   assert(batch.count == 1 && batch.snapshots[0].left_up && !batch.snapshots[0].left_down);
+
+  State resumed;
+  SetInputContext(Context::MainMenu);
+  InjectHostRaw(&resumed, {});
+  PollHistory(&resumed, 1280, 720);
+  InjectHostRaw(&resumed, held);
+  assert(PollHistory(&resumed, 1280, 720).snapshots[0].left_down);
+  SuppressUntilReleased();
+  SetInputContext(Context::MainMenu);
+  assert(PollHistory(&resumed, 1280, 720).snapshots[0].left_up);
+  assert(!PollHistory(&resumed, 1280, 720).snapshots[0].left_down);
+  InjectHostRaw(&resumed, {});
+  assert(!PollHistory(&resumed, 1280, 720).snapshots[0].left_down);
+  InjectHostRaw(&resumed, held);
+  assert(PollHistory(&resumed, 1280, 720).snapshots[0].left_down);
   std::printf("controller actions PASS contexts=%u touch/confirm/ownership/repeat/drag/reconnect/adapter\n", contexts);
 }

@@ -1,6 +1,8 @@
 #include "input_platform.hpp"
 #include "clock.hpp"
 #include "controller_profiles.hpp"
+#include "stick_axis.hpp"
+#include "touch_input.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -8,6 +10,8 @@
 #include <atomic>
 
 #if defined(__SWITCH__)
+#include "diagnostics.hpp"
+#include "hid_history.hpp"
 #include "switch_hid.hpp"
 #endif
 
@@ -23,6 +27,7 @@ RawInput Neutral(const RawInput& source) {
   RawInput result{};
   result.connected = source.connected;
   result.controller_style = source.controller_style;
+  result.controller_ports_and_styles = source.controller_ports_and_styles;
   return result;
 }
 bool Suppressed(const RawInput& raw) {
@@ -31,24 +36,30 @@ bool Suppressed(const RawInput& raw) {
   if (!raw.touch && !raw.a && !raw.b && !raw.x && !raw.y && !raw.plus &&
       !raw.zl && !raw.zr && !raw.minus && !raw.l && !raw.r && !raw.l3 && !raw.r3 && !raw.dpad_left && !raw.dpad_right &&
       !raw.dpad_up && !raw.dpad_down &&
-      std::abs(static_cast<std::int64_t>(raw.stick_x)) <= deadzone &&
-      std::abs(static_cast<std::int64_t>(raw.stick_y)) <= deadzone &&
-      std::abs(static_cast<std::int64_t>(raw.right_stick_x)) <= deadzone &&
-      std::abs(static_cast<std::int64_t>(raw.right_stick_y)) <= deadzone)
+      !stick_axis::OutsideDeadzone(raw.stick_x, raw.stick_y, deadzone) &&
+      !stick_axis::OutsideDeadzone(raw.right_stick_x, raw.right_stick_y, deadzone))
     suppress_applet_input.store(false);
   return true; // Discard the release sample and old applet history as well.
 }
 double Axis(std::int32_t value, const Config& config) {
-  value = std::clamp(value, -32767, 32767);
-  const auto magnitude = std::abs(value);
-  const auto deadzone = std::clamp(config.stick_deadzone, 0, 32766);
-  if (magnitude <= deadzone) return 0.0;
-  const auto normalized = static_cast<double>(magnitude - deadzone) /
-                          static_cast<double>(32767 - deadzone);
+  const auto deadzone = std::clamp(config.stick_deadzone, 0, stick_axis::Maximum - 1);
+  const auto normalized = stick_axis::Deflection<double>(value, deadzone);
+  if (normalized == 0.0) return 0.0;
   const auto curved = normalized * normalized;
   return value < 0 ? -curved : curved;
 }
 #if defined(__SWITCH__)
+std::string_view InputMode(controller_actions::Context context) noexcept {
+  using controller_actions::Context;
+  switch (context) {
+    case Context::ArcadeGameplay:
+    case Context::ArcadePause:
+    case Context::ArcadeResult: return "arcade";
+    case Context::QuestDialog: return "quest";
+    default: return "campaign";
+  }
+}
+
 PadState& CampaignPad() {
   static auto pad = [] {
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
@@ -59,12 +70,10 @@ PadState& CampaignPad() {
   return pad;
 }
 
-void SetControllerSource(RawInput& raw, const PadState& pad) {
-  const auto style = padGetStyleSet(&pad);
-  raw.controller_style = padIsHandheld(&pad) ? ControllerStyle::Handheld :
-      (style & HidNpadStyleTag_NpadFullKey) ? ControllerStyle::FullKey :
-      (style & HidNpadStyleTag_NpadJoyDual) ? ControllerStyle::JoyDual : ControllerStyle::Unsupported;
-  raw.connected = padIsConnected(&pad) && raw.controller_style != ControllerStyle::Unsupported;
+void SetControllerSource(RawInput& raw, ControllerSource source) {
+  raw.controller_style = source.style;
+  raw.controller_ports_and_styles = source.ports_and_styles;
+  raw.connected = source.connected && source.style != ControllerStyle::Unsupported;
 }
 void ReadTouch(RawInput* raw) {
   HidTouchScreenState sample{};
@@ -122,15 +131,11 @@ std::size_t ReadNpadHistory(const PadState& pad,
   }
   if (!count) return 0;
   *source_key = (static_cast<std::uint64_t>(id) << 32) | style;
-  // libnx returns newest first. Sort by sampling_number to remain correct if
-  // a future libnx revision changes the output order.
-  for (std::size_t i = 0; i < count; ++i)
-    output[i] = {samples[i].sampling_number,
-                 FromButtons(samples[i].buttons, samples[i].analog_stick_l, samples[i].analog_stick_r)};
-  std::sort(output.begin(), output.begin() + count,
-            [](const auto& left, const auto& right) {
-              return left.sequence < right.sequence;
-            });
+  hid_history::CopyChronological(std::span<const HidNpadCommonState>{samples, count},
+      std::span<RawHistoryEntry>{output}, [](const HidNpadCommonState& sample) {
+        return RawHistoryEntry{sample.sampling_number,
+            FromButtons(sample.buttons, sample.analog_stick_l, sample.analog_stick_r)};
+      });
   return count;
 }
 #endif
@@ -164,12 +169,21 @@ Snapshot NormalizeAt(State* state, RawInput raw, std::int32_t width,
   const auto settings = controller_profiles::Get();
   const auto profile_revision = controller_profiles::revision.load();
   if (settings.swap_confirm_cancel) std::swap(raw.a, raw.b);
+  const ControllerSource source{raw.controller_style, raw.controller_ports_and_styles, raw.connected};
+  const ControllerSource previous_source{state->last.controller_style,
+      state->last.controller_ports_and_styles, state->last.connected};
+  const bool same_pad = source.connected && source == previous_source;
+  const auto button = [](bool held, Button bit) -> Mask { return held ? Mask(bit) : Mask{}; };
+  constexpr auto dpad = Mask(Up) | Mask(Down) | Mask(Left) | Mask(Right);
+  const auto directions = button(raw.dpad_up, Up) | button(raw.dpad_down, Down) |
+      button(raw.dpad_left, Left) | button(raw.dpad_right, Right);
+  const auto navigation = same_pad ? state->actions.UnblockedButtons(directions | button(raw.l3, L3)) : Mask{};
   const bool available = focus_available.load() && context != Context::ArcadeGameplay &&
       context != Context::ArcadePause && context != Context::ArcadeResult;
-  const bool right_motion = std::abs(static_cast<std::int64_t>(raw.right_stick_x)) > config.stick_deadzone ||
-      std::abs(static_cast<std::int64_t>(raw.right_stick_y)) > config.stick_deadzone;
-  const bool left_motion = std::abs(static_cast<std::int64_t>(raw.stick_x)) > config.stick_deadzone ||
-      std::abs(static_cast<std::int64_t>(raw.stick_y)) > config.stick_deadzone;
+  const bool right_motion = same_pad && !state->right_stick.Blocked() &&
+      stick_axis::OutsideDeadzone(raw.right_stick_x, raw.right_stick_y, config.stick_deadzone);
+  const bool left_motion = same_pad && !state->left_stick.Blocked() &&
+      stick_axis::OutsideDeadzone(raw.stick_x, raw.stick_y, config.stick_deadzone);
   bool focus = state->ui_focus;
   const bool owner_changed = token != state->ui_owner_token || profile_revision != state->ui_profile_revision;
   const bool preferred = prefer_focus.load();
@@ -179,46 +193,40 @@ Snapshot NormalizeAt(State* state, RawInput raw, std::int32_t width,
   if (!available) focus = false;
   if (raw.touch || right_motion ||
       (settings.profile == controller_profiles::Profile::Cursor && left_motion)) focus = false;
-  if (available && raw.l3 && !state->last_l3) focus = !focus;
-  if (available && !raw.touch && !right_motion &&
-      (raw.dpad_left || raw.dpad_right || raw.dpad_up || raw.dpad_down)) focus = true;
+  const bool nav_toggle = navigation & L3;
+  if (available && nav_toggle && !state->last_l3) focus = !focus;
+  if (available && !raw.touch && !right_motion && (navigation & dpad)) focus = true;
   const bool mode_changed = state->focus_initialized && focus != state->ui_focus && !owner_changed;
   state->focus_initialized = true;
   state->ui_owner_token = token; state->ui_profile_revision = profile_revision;
-  state->ui_focus = focus; state->last_l3 = raw.l3;
+  state->ui_focus = focus; state->last_l3 = nav_toggle;
   ui_focus_mode.store(focus);
   if (focus) {
     const auto threshold = std::max(config.stick_deadzone, 16000);
     raw.dpad_left |= raw.stick_x < -threshold; raw.dpad_right |= raw.stick_x > threshold;
     raw.dpad_up |= raw.stick_y > threshold; raw.dpad_down |= raw.stick_y < -threshold;
   }
-  const auto button = [](bool held, Button bit) -> Mask { return held ? Mask(bit) : Mask{}; };
   const Mask buttons = button(raw.a, A) | button(raw.b, B) | button(raw.x, X) |
       button(raw.y, Y) | button(raw.plus, Plus) | button(raw.minus, Minus) |
       button(raw.l, L) | button(raw.r, R) | button(raw.zl, ZL) | button(raw.zr, ZR) |
       button(raw.dpad_up, Up) | button(raw.dpad_down, Down) |
       button(raw.dpad_left, Left) | button(raw.dpad_right, Right) | button(raw.touch, Touch) |
       button(raw.l3, L3) | button(raw.r3, R3);
-  if (mode_changed) state->actions.BlockUntilReleased(buttons & state->previous_buttons &
-      ~(Mask(Up) | Mask(Down) | Mask(Left) | Mask(Right)));
+  if (mode_changed) state->actions.BlockUntilReleased(buttons & state->previous_buttons & ~dpad);
   state->previous_buttons = buttons;
-  const auto source_token = token * 256 + static_cast<unsigned>(raw.controller_style);
+  const auto source_token = (token << 16) | source.Key();
   const auto actions = state->actions.Update(buttons, context, source_token, now_us,
                                             raw.connected, true, profile_revision);
   const auto displaced = [&](std::int32_t x, std::int32_t y) {
-    const auto deadzone = std::clamp(config.stick_deadzone, 0, 32766);
-    return std::abs(static_cast<std::int64_t>(x)) > deadzone ||
-           std::abs(static_cast<std::int64_t>(y)) > deadzone;
+    const auto deadzone = std::clamp(config.stick_deadzone, 0, stick_axis::Maximum - 1);
+    return stick_axis::OutsideDeadzone(x, y, deadzone);
   };
-  if (actions.changed || !raw.connected) {
-    state->left_stick_blocked = displaced(raw.stick_x, raw.stick_y);
-    state->right_stick_blocked = displaced(raw.right_stick_x, raw.right_stick_y);
-    delta_us = 0;
-  }
-  if (!displaced(raw.stick_x, raw.stick_y)) state->left_stick_blocked = false;
-  if (!displaced(raw.right_stick_x, raw.right_stick_y)) state->right_stick_blocked = false;
-  if (state->left_stick_blocked) raw.stick_x = raw.stick_y = 0;
-  if (state->right_stick_blocked) raw.right_stick_x = raw.right_stick_y = 0;
+  const bool input_boundary = actions.changed || !raw.connected;
+  if (input_boundary) delta_us = 0;
+  if (!state->left_stick.Accept(displaced(raw.stick_x, raw.stick_y), input_boundary))
+    raw.stick_x = raw.stick_y = 0;
+  if (!state->right_stick.Accept(displaced(raw.right_stick_x, raw.right_stick_y), input_boundary))
+    raw.right_stick_x = raw.right_stick_y = 0;
   const auto accepted = actions.accepted_buttons;
   raw.a = accepted & A; raw.b = accepted & B; raw.x = accepted & X; raw.y = accepted & Y;
   raw.plus = accepted & Plus; raw.minus = accepted & Minus;
@@ -232,9 +240,9 @@ Snapshot NormalizeAt(State* state, RawInput raw, std::int32_t width,
   }
   std::uint16_t flight = 0;
   if (context == Context::ArcadeGameplay) {
-    const auto sx = std::clamp(raw.stick_x, -32767, 32767);
-    const auto sy = std::clamp(raw.stick_y, -32767, 32767);
-    const auto deadzone = std::clamp(config.stick_deadzone, 0, 32766);
+    const auto sx = std::clamp(raw.stick_x, -stick_axis::Maximum, stick_axis::Maximum);
+    const auto sy = std::clamp(raw.stick_y, -stick_axis::Maximum, stick_axis::Maximum);
+    const auto deadzone = std::clamp(config.stick_deadzone, 0, stick_axis::Maximum - 1);
     flight_stick.store(static_cast<std::int64_t>(sx) * sx + static_cast<std::int64_t>(sy) * sy >
         static_cast<std::int64_t>(deadzone) * deadzone ?
         static_cast<std::uint64_t>(static_cast<std::uint32_t>(sx)) |
@@ -254,9 +262,9 @@ Snapshot NormalizeAt(State* state, RawInput raw, std::int32_t width,
   }
   if (raw.touch) {
     state->precise_x = std::clamp<std::int32_t>(
-        static_cast<std::int64_t>(raw.touch_x) * width / 1280, 0, width - 1);
+        touch_input::ScaleCoordinate(raw.touch_x, width, touch_input::ScreenWidth), 0, width - 1);
     state->precise_y = std::clamp<std::int32_t>(
-        static_cast<std::int64_t>(raw.touch_y) * height / 720, 0, height - 1);
+        touch_input::ScaleCoordinate(raw.touch_y, height, touch_input::ScreenHeight), 0, height - 1);
     raw.stick_x = raw.stick_y = 0;
     raw.dpad_left = raw.dpad_right = raw.dpad_up = raw.dpad_down = false;
   }
@@ -296,6 +304,7 @@ Snapshot NormalizeAt(State* state, RawInput raw, std::int32_t width,
   result.ui_focus = focus; result.ui_mode_changed = mode_changed;
   result.result_confirm_held = result_confirm;
   result.controller_style = raw.controller_style;
+  result.controller_ports_and_styles = raw.controller_ports_and_styles;
   result.connected = raw.connected;
   result.touch_held = raw.touch;
   result.touch_message = raw.touch || (state->last.touch_held && !raw.a);
@@ -336,6 +345,13 @@ void SetInputContext(controller_actions::Context context) {
   while (!context_token.compare_exchange_weak(previous,
       ((previous >> 8) + 1) * 256 + static_cast<unsigned>(context))) {}
   flight_stick.store(0);
+#if defined(__SWITCH__)
+  const auto from = InputMode(static_cast<controller_actions::Context>(previous & 255));
+  const auto to = InputMode(context);
+  if (from != to)
+    diagnostics::Eventf(diagnostics::Category::Rangers, diagnostics::Level::Info,
+                        "input_mode_changed", "from=%s to=%s", from.data(), to.data());
+#endif
 }
 controller_actions::Context GetInputContext() {
   return static_cast<controller_actions::Context>(context_token.load() & 255);
@@ -377,7 +393,7 @@ Snapshot Poll(State* state, std::int32_t width, std::int32_t height) {
   auto& pad = CampaignPad();
   const auto sample = switch_hid::SamplePad(pad);
   auto raw = FromButtons(sample.buttons, sample.left, sample.right);
-  SetControllerSource(raw, pad);
+  SetControllerSource(raw, sample.source);
   ReadTouch(&raw);
   if (Suppressed(raw)) raw = Neutral(raw);
   return Normalize(state, raw, width, height);
@@ -393,7 +409,8 @@ PollBatch NormalizeHistoryAt(State* state, const RawHistoryEntry* entries,
                              std::uint64_t now_us) {
   PollBatch result{};
   if (!state) return result;
-  const auto owner = context_token.load() * 256 + static_cast<unsigned>(fallback.controller_style);
+  const ControllerSource source{fallback.controller_style, fallback.controller_ports_and_styles, fallback.connected};
+  const auto owner = (context_token.load() << 16) | source.Key();
   if (state->history_owner_token != owner || state->last.connected != fallback.connected)
     state->hid_history_ready = false; // Never replay the previous owner's HID history.
   state->history_owner_token = owner;
@@ -445,7 +462,7 @@ PollBatch PollHistory(State* state, std::int32_t width, std::int32_t height) {
   auto& pad = CampaignPad();
   const auto sample = switch_hid::SamplePad(pad);
   auto fallback = FromButtons(sample.buttons, sample.left, sample.right);
-  SetControllerSource(fallback, pad);
+  SetControllerSource(fallback, sample.source);
   ReadTouch(&fallback);
   if (Suppressed(fallback)) {
     state->hid_history_ready = false;
@@ -455,8 +472,7 @@ PollBatch PollHistory(State* state, std::int32_t width, std::int32_t height) {
   std::uint64_t source_key{};
   const auto count = ReadNpadHistory(pad, entries, &source_key);
   for (std::size_t i = 0; i < count; ++i) {
-    entries[i].raw.connected = fallback.connected;
-    entries[i].raw.controller_style = fallback.controller_style;
+    SetControllerSource(entries[i].raw, sample.source);
   }
   if (source_key != state->hid_source_key) {
     state->hid_source_key = source_key;

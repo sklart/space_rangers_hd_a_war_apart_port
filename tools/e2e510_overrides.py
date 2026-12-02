@@ -11,8 +11,8 @@ def apply(path, text):
     if path == 'ab_WorldLine.cpp':
         # Projection already stored these coordinates in binary64. Reuse the
         # existing mode-aware ARM64 round helper without widening them again.
-        text = '#include "e2e5_round.hpp"\n' + text.replace('System::Round(',
-            'srhd_awa::platform::e2e5_round::Round(')
+        text = '#include "delphi_round.hpp"\n' + text.replace('System::Round(',
+            'srhd_awa::platform::delphi_round::Round(')
     if path == 'aMyFunction.cpp':
         marker = '    std::int32_t IntegerPointDistancePlusOne(Types::TPoint PointA, Types::TPoint PointB) {'
         text = once(text, marker, marker + '''
@@ -49,23 +49,23 @@ def apply(path, text):
                     (4, 'cpp_range_17', 'Planets')]
         for stage, loop, collection in patterns:
             marker = f'cpp_range_{loop.split("_")[-1]}.next(I); ) {{'
-            text = once(text, marker, marker + f'\n                srhd_awa::platform::e2e3_generation_state::Work({stage}, I, pas::list_count(aGalaxy::Galaxy->{collection}));')
+            text = once(text, marker, marker + f'\n                srhd_awa::platform::galaxy_generation_state::Work({stage}, I, pas::list_count(aGalaxy::Galaxy->{collection}));')
         # Only count a warmup turn after its galaxy calculation completes.
         done = '                e2e_galaxy_turn_us += std::chrono::duration_cast<std::chrono::microseconds>(\n                    std::chrono::steady_clock::now() - e2e_galaxy_turn_begin).count();'
-        text = once(text, done, done + '\n                srhd_awa::platform::e2e3_generation_state::Work(6, I, aGalaxyStruct::GalaxyWarmupTurns);')
+        text = once(text, done, done + '\n                srhd_awa::platform::galaxy_generation_state::Work(6, I, aGalaxyStruct::GalaxyWarmupTurns);')
         for stage, collection in [(2, 'Stars'), (3, 'Constellations'), (4, 'Planets')]:
-            marker = f'            srhd_awa::platform::e2e3_generation_state::SetStage({stage});'
-            text = once(text, marker, marker + f'\n            srhd_awa::platform::e2e3_generation_state::Work({stage}, 0, pas::list_count(aGalaxy::Galaxy->{collection}));')
-        marker = '            srhd_awa::platform::e2e3_generation_state::SetStage(6);'
-        text = once(text, marker, marker + '\n            srhd_awa::platform::e2e3_generation_state::Work(6, 0, aGalaxyStruct::GalaxyWarmupTurns);')
+            marker = f'            srhd_awa::platform::galaxy_generation_state::SetStage({stage});'
+            text = once(text, marker, marker + f'\n            srhd_awa::platform::galaxy_generation_state::Work({stage}, 0, pas::list_count(aGalaxy::Galaxy->{collection}));')
+        marker = '            srhd_awa::platform::galaxy_generation_state::SetStage(6);'
+        text = once(text, marker, marker + '\n            srhd_awa::platform::galaxy_generation_state::Work(6, 0, aGalaxyStruct::GalaxyWarmupTurns);')
     if path == 'aGalaxy.cpp':
         start = text.index('    void TGalaxy::GenerateGalaxyLayout(')
         end = text.index('\n    }', start)
         body = text[start:end]
         body = once(body, '        do {\n            WorkingPolygon =',
-            '        do {\n            srhd_awa::platform::e2e3_generation_state::Attempt(1, GenerationAttempts + 1);\n            WorkingPolygon =')
-        body = once(body, 'cpp_range_13.next(I); ) {', 'cpp_range_13.next(I); ) {\n                srhd_awa::platform::e2e3_generation_state::Work(1, I, pas::list_count(Galaxy->Stars));')
-        text = '#include "e2e3_generation_state.hpp"\n' + text[:start] + body + text[end:]
+            '        do {\n            srhd_awa::platform::galaxy_generation_state::Attempt(1, GenerationAttempts + 1);\n            WorkingPolygon =')
+        body = once(body, 'cpp_range_13.next(I); ) {', 'cpp_range_13.next(I); ) {\n                srhd_awa::platform::galaxy_generation_state::Work(1, I, pas::list_count(Galaxy->Stars));')
+        text = '#include "galaxy_generation_state.hpp"\n' + text[:start] + body + text[end:]
     if path == 'fIntroduction.cpp':
         # Place storage after includes, where pas::WideString is defined.
         marker_namespace = 'namespace fIntroduction {'
@@ -120,7 +120,7 @@ def apply(path, text):
                         "HOST label-bounds stage=%d state=%d width=%d height=%d control_width=%d control_height=%d fits=%u",
                         i + 1, state, size.X, size.Y, label->ClientSize.X, label->ClientSize.Y,
                         static_cast<unsigned>(size.X + 4 <= label->ClientSize.X && size.Y <= label->ClientSize.Y));
-                    srhd_awa::platform::e2e_stage::Log(detail);
+                    srhd_awa::platform::stage_log::Log(detail);
                 }
                 label->SetText(e2e_progress_labels[i]);
                 label->SetSize(e2e_progress_sizes[i]);
@@ -136,7 +136,7 @@ def apply(path, text):
         }''')
         marker = '        ProgressPulsePhase = ProgressPulsePhase + 0.05L;'
         text = once(text, marker, '''        for (int work_stage = 0; work_stage < 8; ++work_stage) {
-            const auto state = srhd_awa::platform::e2e3_generation_state::Progress(work_stage);
+            const auto state = srhd_awa::platform::galaxy_generation_state::Progress(work_stage);
             if (state == 0 || state == e2e_progress_states[work_stage]) continue;
             auto* label = pas::checked_cast<GI_Label::TLabelGI*>(GetByName(pas::view(
                 static_cast<pas::WideString>(pas::concat_ansi({"MCW", SysUtils::IntToStr(work_stage + 1)})))));
@@ -149,7 +149,7 @@ def apply(path, text):
             std::snprintf(progress_detail, sizeof(progress_detail),
                 "HOST generation label=%d state=%d content_width=%d control_width=%d",
                 work_stage + 1, state, content.X, label->ClientSize.X);
-            srhd_awa::platform::e2e_stage::Log(progress_detail);
+            srhd_awa::platform::stage_log::Log(progress_detail);
 #endif
         }
 ''' + marker)

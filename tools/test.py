@@ -95,6 +95,10 @@ def windows_battle_suite(output: Path, args) -> None:
                 "--output", rangers, "--jobs", str(args.jobs))
     run_checked(output, "okgf-build", sys.executable, tools / "matrixgame_reference_okgf_build.py",
                 "--product", "--output", okgf)
+    host_report = json.loads(args.host_report.read_bytes())
+    windows_okgf = json.loads((okgf / "result.json").read_bytes())["source_preparation"]
+    if windows_okgf != host_report["source_preparation"]["okgf"]:
+        raise ValueError("Windows battle OKGF source preparation differs from the checked host build")
     run_checked(output, "battle-link", sys.executable, tools / "matrixgame_reference_frun_link.py",
                 "--engine", engine, "--rangers", rangers, "--okgf", okgf / "okgf.lib", "--output", link)
     run_checked(output, "battle-runtime", sys.executable, tools / "matrixgame_reference_two_battles_runtime.py",
@@ -245,6 +249,11 @@ def main() -> int:
             path = getattr(args, key)
             if path is not None:
                 setattr(args, key, path.resolve())
+        from renderer_profile_report import capture_inputs
+        try:
+            capture_inputs(args.hal_capture)
+        except (OSError, ValueError) as error:
+            parser.error(f"invalid --hal-capture: {error}")
 
     run_root = ROOT / "build/checks/runs"
     run_root.mkdir(parents=True, exist_ok=True)

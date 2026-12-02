@@ -64,7 +64,7 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                     "        std::uintptr_t TargetValue;", 2, relative.as_posix())
             elif relative.as_posix() == "aScript.cpp":
                 text = _replace_exact(text, '#include "layout/aScript.hpp"',
-                    '#include "e2e4_script_value.hpp"\n#include "e2e5_save_refs.hpp"\n#include "layout/aScript.hpp"',
+                    '#include "script_value.hpp"\n#include "save_object_references.hpp"\n#include "layout/aScript.hpp"',
                     1, relative.as_posix())
                 text = _replace_exact(text,
                     "static_cast<std::uint32_t>(TargetValue)",
@@ -90,7 +90,7 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                         count, relative.as_posix())
                 text = _replace_exact(text,
                     "                Buffer->AddIntegerValue(Cell->GetInt());",
-                    "                if (!srhd_awa::platform::e2e4_script_value::FitsDiskInt(Cell->IntValue)) {\n"
+                    "                if (!srhd_awa::platform::script_value::FitsDiskInt(Cell->IntValue)) {\n"
                     "                    pas::raise(pas::make_exception<pas::Exception>(static_cast<pas::AnsiString>(pas::concat_wide({u\"E2E4 script pointer cannot be serialized as integer: \", Cell->Name}))));\n"
                     "                }\n"
                     "                Buffer->AddIntegerValue(Cell->GetInt());",
@@ -102,11 +102,11 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                     "                Buffer->AddWideStringZ(Cell->Name);\n"
                     "                Buffer->AddAnsiChar(static_cast<std::uint8_t>(Kind));\n"
                     "                Buffer->AddDWord(Cell->GetDword());",
-                    "                srhd_awa::platform::e2e5_save_refs::WriteScriptDword(Buffer, this, Cell);",
+                    "                srhd_awa::platform::save_object_references::WriteScriptDword(Buffer, this, Cell);",
                     2, relative.as_posix())
                 save_state = _replace_exact(save_state,
                     "        Ether->SaveToBuffer(Buffer);",
-                    "        srhd_awa::platform::e2e5_save_refs::ScriptScope e2e_script_scope(this);\n"
+                    "        srhd_awa::platform::save_object_references::ScriptScope e2e_script_scope(this);\n"
                     "        Ether->SaveToBuffer(Buffer);",
                     1, relative.as_posix())
                 text = text[:save_state_start] + save_state + text[save_state_end:]
@@ -116,19 +116,19 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                 load_state = _replace_exact(load_state,
                     "            Kind = static_cast<EC_Expression::TVarKind>(EC_Buf::TBufEC_GetByte(Buffer));",
                     "            const std::uint8_t e2e_disk_kind = EC_Buf::TBufEC_GetByte(Buffer);\n"
-                    "            if (srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind) &&\n"
-                    "                !srhd_awa::platform::e2e5_save_refs::LoadFormatIsV168())\n"
+                    "            if (srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind) &&\n"
+                    "                !srhd_awa::platform::save_object_references::LoadFormatIsV168())\n"
                     "                pas::raise(pas::make_exception<pas::Exception>(\"E2E5 typed reference in legacy save\"_a));\n"
-                    "            Kind = srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind) ?\n"
+                    "            Kind = srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind) ?\n"
                     "                EC_Expression::vkDword : static_cast<EC_Expression::TVarKind>(e2e_disk_kind);",
                     2, relative.as_posix())
                 load_state = _replace_exact(load_state,
                     "                    Cell->SetDword(EC_Buf::TBufEC_GetUInt32(Buffer));",
                     "                    const std::uint32_t saved_dword = EC_Buf::TBufEC_GetUInt32(Buffer);\n"
-                    "                    if (srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind)) {\n"
+                    "                    if (srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind)) {\n"
                     "                        if (TemporaryCell) pas::raise(pas::make_exception<pas::Exception>(\"E2E5 typed variable missing from script definition\"_a));\n"
                     "                        Cell->SetDword(saved_dword);\n"
-                    "                        srhd_awa::platform::e2e5_save_refs::QueueLoadedPointer(Cell, e2e_disk_kind, saved_dword);\n"
+                    "                        srhd_awa::platform::save_object_references::QueueLoadedPointer(Cell, e2e_disk_kind, saved_dword);\n"
                     "                    } else if (Name == u\"CurShip\" && !TemporaryCell) {\n"
                     "                        CurrentShip = static_cast<aShip::TShip*>(Galaxy->IdToShip(saved_dword, true));\n"
                     "                        Cell->SetDword(reinterpret_cast<std::uintptr_t>(CurrentShip));\n"
@@ -141,37 +141,37 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                 text = text[:load_state_start] + load_state + text[load_state_end:]
             elif relative.as_posix() == "aGalaxy.cpp":
                 text = _replace_exact(text, "namespace aGalaxy {",
-                    '#include "e2e5_save_inventory.hpp"\n#include "e2e515_save_checkpoint.hpp"\n'
+                    '#include "save_script_inventory.hpp"\n#include "save_checkpoint_impl.hpp"\n'
                     '#if defined(E2E5_HOST_SDL_WINDOW)\n'
-                    'namespace srhd_awa::platform::e2e515_save_checkpoint {\n'
-                    'void ObserveCurrentWorld(const char* phase) { Observe(aGalaxy::Galaxy, phase); }\n'
+                    'void srhd_awa::platform::save_checkpoint::ObserveCurrentWorld(const char* phase) {\n'
+                    '    Observe(aGalaxy::Galaxy, phase);\n'
                     '}\n#endif\nnamespace aGalaxy {',
                     1, relative.as_posix())
                 text = _replace_exact(text,
                     "    void TGalaxy::SaveToBuffer(EC_Buf::TBufEC* Buffer) {",
                     "    void TGalaxy::SaveToBuffer(EC_Buf::TBufEC* Buffer) {\n"
-                    "        srhd_awa::platform::e2e5_save_refs::SaveScope e2e_save_scope(this);",
+                    "        srhd_awa::platform::save_object_references::SaveScope e2e_save_scope(this);",
                     1, relative.as_posix())
                 text = _replace_exact(text,
                     "        TGalaxy::RunConfigOnSaveHandlers();\n        Buffer->AddWideStringZ(GR_Main::SelectedMods);",
                     "        TGalaxy::RunConfigOnSaveHandlers();\n"
-                    "        if (!srhd_awa::platform::e2e5_save_inventory::preflight(this)) {\n"
+                    "        if (!srhd_awa::platform::save_script_inventory::preflight(this)) {\n"
                     "            pas::raise(pas::make_exception<pas::Exception>(\"E2E5 save inventory contains unknown script values\"_a));\n"
                     "        }\n"
-                    "        srhd_awa::platform::e2e5_save_inventory::log_game_state(this, \"save\");\n"
-                    "        srhd_awa::platform::e2e515_save_checkpoint::Observe(this, \"save\");\n"
+                    "        srhd_awa::platform::save_script_inventory::log_game_state(this, \"save\");\n"
+                    "        srhd_awa::platform::save_checkpoint::Observe(this, \"save\");\n"
                     "        Buffer->AddWideStringZ(GR_Main::SelectedMods);",
                     1, relative.as_posix())
                 text = _replace_exact(text,
                     '            Self->PrimeIntegrityChecksum(101);',
                     '            Self->PrimeIntegrityChecksum(101);\n'
-                    '            srhd_awa::platform::e2e515_save_checkpoint::Observe(Self, "load");',
+                    '            srhd_awa::platform::save_checkpoint::Observe(Self, "load");',
                     1, relative.as_posix())
                 text = _replace_exact(text,
                     "            Stage = 41;\n            Count = pas::list_count(Self->Scripts);",
                     "            Stage = 41;\n"
-                    "            srhd_awa::platform::e2e5_save_refs::RebindPending(Self);\n"
-                    "            srhd_awa::platform::e2e5_save_inventory::log_game_state(Self, \"load\");\n"
+                    "            srhd_awa::platform::save_object_references::RebindPending(Self);\n"
+                    "            srhd_awa::platform::save_script_inventory::log_game_state(Self, \"load\");\n"
                     "            Count = pas::list_count(Self->Scripts);",
                     1, relative.as_posix())
                 text = _replace_exact(text,
@@ -199,7 +199,7 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                     "            if (cell->Name != u\"GRunStar\") { cell->SaveToBuffer(Buffer); continue; }\n"
                     "            if (cell->Kind != EC_Expression::vkDword)\n"
                     "                pas::raise(pas::make_exception<pas::Exception>(\"E2E5 GRunStar kind changed\"_a));\n"
-                    "            const auto binding = srhd_awa::platform::e2e5_save_inventory::classify(this, nullptr, cell);\n"
+                    "            const auto binding = srhd_awa::platform::save_script_inventory::classify(this, nullptr, cell);\n"
                     "            if (cell->GetDword() != 0 &&\n"
                     "                (std::string(binding.category) != \"STABLE_OBJECT_ID\" ||\n"
                     "                 std::string(binding.object_type) != \"star\"))\n"
@@ -223,7 +223,7 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                     1, relative.as_posix())
             elif relative.as_posix() == "aSaveLoad.cpp":
                 text = _replace_exact(text, '#include "layout/aSaveLoad.hpp"',
-                    '#include "e2e5_save_refs.hpp"\n#include "layout/aSaveLoad.hpp"',
+                    '#include "save_object_references.hpp"\n#include "layout/aSaveLoad.hpp"',
                     1, relative.as_posix())
                 text = _replace_exact(text,
                     'Header->AddWideStringZ(u"RSG"_wref.get());',
@@ -245,12 +245,12 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                     '                GR_Main::AppendLogLineThreadSafe("E2E5 LOAD_REJECTED unsupported save format; expected RSG64/v168"_a);\n'
                     '                pas::raise(pas::make_exception<pas::Abort>("E2E5 unsupported save format"_a));\n'
                     '            }\n'
-                    '            srhd_awa::platform::e2e5_save_refs::SetLoadFormat(true);',
+                    '            srhd_awa::platform::save_object_references::SetLoadFormat(true);',
                     1, relative.as_posix())
                 text = _replace_exact(text,
                     '        GlobalsV::LoadedSaveVersion = aConst::CurrentSaveVersion;',
                     '        GlobalsV::LoadedSaveVersion = 168;\n'
-                    '        srhd_awa::platform::e2e5_save_refs::SetLoadFormat(true);',
+                    '        srhd_awa::platform::save_object_references::SetLoadFormat(true);',
                     1, relative.as_posix())
             elif relative.as_posix() == "fSaveManager.cpp":
                 text = _replace_exact(text,
@@ -273,13 +273,13 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                     text = _replace_exact(text, old, new, 1, relative.as_posix())
             elif relative.as_posix() == "EC_Expression.cpp":
                 text = _replace_exact(text, '#include "layout/EC_Expression.hpp"',
-                                      '#include "e2e4_script_value.hpp"\n#include "e2e5_save_refs.hpp"\n#include "layout/EC_Expression.hpp"',
+                                      '#include "script_value.hpp"\n#include "save_object_references.hpp"\n#include "layout/EC_Expression.hpp"',
                                       1, relative.as_posix())
                 text = _replace_exact(text, "IntValue = DwordValue;",
-                    "IntValue = srhd_awa::platform::e2e4_script_value::IntStorageFromDword(DwordValue);",
+                    "IntValue = srhd_awa::platform::script_value::IntStorageFromDword(DwordValue);",
                     1, relative.as_posix())
                 text = _replace_exact(text, "DwordValue = IntValue;",
-                    "DwordValue = srhd_awa::platform::e2e4_script_value::DwordFromIntStorage(IntValue);",
+                    "DwordValue = srhd_awa::platform::script_value::DwordFromIntStorage(IntValue);",
                     1, relative.as_posix())
                 text = _replace_exact(text,
                     "std::uint32_t TVarEC::GetDword() {",
@@ -288,7 +288,7 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                 get_end = text.index("double TVarEC::GetFloat()", get_start)
                 get_body = text[get_start:get_end]
                 get_body = _replace_exact(get_body, "return IntValue;",
-                    "return srhd_awa::platform::e2e4_script_value::DwordFromIntStorage(IntValue);",
+                    "return srhd_awa::platform::script_value::DwordFromIntStorage(IntValue);",
                     1, relative.as_posix())
                 get_body = _replace_exact(get_body, "return RefValue->GetInt();",
                     "if (pas::is_one_of<vkInt, vkDword, vkString>(TVarEC_RealVType(RefValue))) {\n"
@@ -301,7 +301,7 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                 # native PC getter uses signed DWORD -> float; only GetDword
                 # exposes a full address. Float -> Int must also canonicalize
                 # the original signed-32 value before storage/save guards.
-                numeric = "srhd_awa::platform::e2e4_script_value::NumericIntFromStorage"
+                numeric = "srhd_awa::platform::script_value::NumericIntFromStorage"
                 for old, new, count in (
                     ("return IntValue;", f"return {numeric}(IntValue);", 2),
                     ("FloatValue = IntValue;", f"FloatValue = {numeric}(IntValue);", 1),
@@ -332,11 +332,11 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                 set_end = text.index("void TVarEC::SetFloat(", set_start)
                 set_body = text[set_start:set_end]
                 set_body = _replace_exact(set_body, "IntValue = Value;",
-                    "IntValue = srhd_awa::platform::e2e4_script_value::IntStorageFromDword(Value);",
+                    "IntValue = srhd_awa::platform::script_value::IntStorageFromDword(Value);",
                     1, relative.as_posix())
                 set_body = _replace_exact(set_body, "RefValue->SetInt(Value);",
                     "if (pas::is_one_of<vkInt, vkDword>(TVarEC_RealVType(RefValue)) ||\n"
-                    "                        !srhd_awa::platform::e2e4_script_value::FitsDiskDword(Value)) {\n"
+                    "                        !srhd_awa::platform::script_value::FitsDiskDword(Value)) {\n"
                     "                        RefValue->SetDword(Value);\n"
                     "                    } else {\n"
                     "                        RefValue->SetInt(static_cast<std::int32_t>(Value));\n"
@@ -355,14 +355,14 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                 text = text[:compare_start] + compare_body + text[compare_end:]
                 text = _replace_exact(text,
                     "                Buffer->AddIntegerValue(IntValue);",
-                    "                if (!srhd_awa::platform::e2e4_script_value::FitsDiskInt(IntValue)) {\n"
+                    "                if (!srhd_awa::platform::script_value::FitsDiskInt(IntValue)) {\n"
                     "                    pas::raise(pas::make_exception<ExceptionExpressionEC>(static_cast<pas::AnsiString>(pas::concat_wide({u\"E2E4 script pointer cannot be serialized as integer: \", Name}))));\n"
                     "                }\n"
                     "                Buffer->AddIntegerValue(IntValue);",
                     1, relative.as_posix())
                 text = _replace_exact(text,
                     "                Buffer->AddDWord(DwordValue);",
-                    "                Buffer->AddDWord(srhd_awa::platform::e2e5_save_refs::NestedDiskValue(this));",
+                    "                Buffer->AddDWord(srhd_awa::platform::save_object_references::NestedDiskValue(this));",
                     1, relative.as_posix())
                 save_start = text.index("void TVarEC::SaveToBuffer(")
                 save_end = text.index("void TVarEC::LoadFromBuffer(", save_start)
@@ -370,7 +370,7 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                 save_body = _replace_exact(save_body,
                     "        Buffer->AddAnsiChar(static_cast<std::uint8_t>(Kind));",
                     "        Buffer->AddAnsiChar(Kind == vkDword ?\n"
-                    "            srhd_awa::platform::e2e5_save_refs::NestedDiskKind(this) :\n"
+                    "            srhd_awa::platform::save_object_references::NestedDiskKind(this) :\n"
                     "            static_cast<std::uint8_t>(Kind));",
                     1, relative.as_posix())
                 text = text[:save_start] + save_body + text[save_end:]
@@ -380,26 +380,26 @@ def prepare_script_source_overlay(source_root: Path, destination: Path) -> Path:
                 load_body = _replace_exact(load_body,
                     "        ResetKind(static_cast<TVarKind>(EC_Buf::TBufEC_GetByte(Buffer)));",
                     "        const std::uint8_t e2e_disk_kind = EC_Buf::TBufEC_GetByte(Buffer);\n"
-                    "        if (srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind) &&\n"
-                    "            !srhd_awa::platform::e2e5_save_refs::LoadFormatIsV168())\n"
+                    "        if (srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind) &&\n"
+                    "            !srhd_awa::platform::save_object_references::LoadFormatIsV168())\n"
                     "            pas::raise(pas::make_exception<ExceptionExpressionEC>(\"E2E5 typed reference in legacy save\"_a));\n"
-                    "        ResetKind(srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind) ?\n"
+                    "        ResetKind(srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind) ?\n"
                     "            vkDword : static_cast<TVarKind>(e2e_disk_kind));",
                     1, relative.as_posix())
                 load_body = _replace_exact(load_body,
                     "                DwordValue = EC_Buf::TBufEC_GetUInt32(Buffer);",
                     "                DwordValue = EC_Buf::TBufEC_GetUInt32(Buffer);\n"
-                    "                if (srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind))\n"
-                    "                    srhd_awa::platform::e2e5_save_refs::QueueLoadedPointer(this, e2e_disk_kind, static_cast<std::uint32_t>(DwordValue));",
+                    "                if (srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind))\n"
+                    "                    srhd_awa::platform::save_object_references::QueueLoadedPointer(this, e2e_disk_kind, static_cast<std::uint32_t>(DwordValue));",
                     1, relative.as_posix())
                 text = text[:load_start] + load_body + text[load_end:]
             else:
                 text = _replace_exact(text, '#include "types/BreakMessageGIException.hpp"',
-                    '#include "e2e5_script_pointer_int.hpp"\n#include "types/BreakMessageGIException.hpp"',
+                    '#include "script_pointer_value.hpp"\n#include "types/BreakMessageGIException.hpp"',
                     1, relative.as_posix())
                 text = _replace_exact(text,
                     "av[0]->SetInt(static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(ruins->FlyToStar)));",
-                    "srhd_awa::platform::e2e5_script_pointer_int::Set(av[0], reinterpret_cast<std::uintptr_t>(ruins->FlyToStar));",
+                    "srhd_awa::platform::script_pointer_value::Set(av[0], reinterpret_cast<std::uintptr_t>(ruins->FlyToStar));",
                     1, relative.as_posix())
                 text = _replace_exact(text,
                     "static_cast<std::uint32_t>(Place->TargetValue)",

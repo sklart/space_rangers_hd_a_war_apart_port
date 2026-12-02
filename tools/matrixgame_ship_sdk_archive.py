@@ -1,4 +1,5 @@
 """Rebuild the saved-game galaxy unit in a separate Switch host archive."""
+import argparse
 import hashlib
 import json
 import os
@@ -10,7 +11,15 @@ from matrixgame_campaign_snapshot_overrides import apply as snapshot_cleanup
 from matrixgame_legacy_wav_sdk_dependency import members
 
 ROOT = Path(__file__).resolve().parents[1]
-out = ROOT / 'build/matrixgame/ship-reference-sdk-3'
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--output', type=Path, default=ROOT / 'build/matrixgame/ship-reference-sdk-3')
+parser.add_argument('--baseline-headers', type=Path,
+                    default=ROOT / 'build/matrixgame/ship-reference-sdk-3/baseline',
+                    help='Retained headers for the original archive member')
+args = parser.parse_args()
+out = args.output.resolve()
+if (ROOT / 'build').resolve() not in out.parents:
+    parser.error('--output must be a dedicated subdirectory under build')
 old = ROOT / 'build/matrixgame/e2e610-native-ui-pump/sdk/6/liboriginal-rangers-host-native-ui.a'
 if out.exists():
     raise RuntimeError('output already exists')
@@ -33,37 +42,21 @@ def run(label, command):
 
 try:
     flags = json.loads((ROOT / 'port/switch/build/e2e-game-perf515/compile-flags.txt').read_text(encoding='utf8'))
+    # Recompile against the current spelling of the recorded diagnostic option.
+    flags['flags'] += [flag.replace('E2E515_PERF_DIAGNOSTICS', 'SRHD_PERFORMANCE_DIAGNOSTICS', 1)
+                       for flag in flags['flags'] if flag.startswith('-DE2E515_PERF_DIAGNOSTICS=')]
     mapping = json.loads((ROOT / 'port/switch/build/e2e-game-perf515/effective-source-map.json').read_text(encoding='utf8'))
     original = ROOT / mapping['upstream/cpp/src/aGalaxy.cpp']
     source = out / 'aGalaxy.cpp'
     source.write_text(snapshot_cleanup('aGalaxy.cpp', cleanup('aGalaxy.cpp', original.read_text(encoding='utf8'))), encoding='utf8')
-    header = ROOT / 'port/switch/platform/e2e5_save_inventory.hpp'
-    text = header.read_text(encoding='utf8')
-    begin = '    // A script can retain a reference to a live ship owned by the galaxy\n'
-    end = '    if (auto* item = e2e515_item_references::Find(galaxy, value))\n'
-    assert text.count(begin) == text.count(end) == 1
-    before, rest = text.split(begin, 1)
-    _, after = rest.split(end, 1)
+    header = ROOT / 'port/switch/platform/save_script_inventory.hpp'
+    item_header = ROOT / 'port/switch/platform/item_references.hpp'
     baseline = out / 'baseline'; baseline.mkdir()
-    (baseline / 'e2e5_save_inventory.hpp').write_text(before + end + after, encoding='utf8')
-    item_header = ROOT / 'port/switch/platform/e2e515_item_references.hpp'
-    item_text = item_header.read_text(encoding='utf8')
-    added_includes = '#include "types/fEquipmentShop.hpp"\n#include "units/fEquipmentShop.hpp"\n'
-    added_drop = '''        for (int j = 0; !found && j < count(star->MovingDropItems); ++j) {
-            auto* drop = pas::list_at<aGalaxy::TMovingDropItemEntry>(star->MovingDropItems, j);
-            if (drop && drop->Payload)
-                item(pas::class_cast_if<aItem::TItem*>(drop->Payload));
-        }
-'''
-    added_shop = '''    for (int i = 0; !found && i < count(fEquipmentShop::TemporaryShopSlots); ++i) {
-        auto* slot = pas::list_at<fEquipmentShop::TShopSlot>(fEquipmentShop::TemporaryShopSlots, i);
-        if (slot) item(slot->Item);
-    }
-'''
-    for addition in (added_includes, added_drop, added_shop):
-        assert item_text.count(addition) == 1
-        item_text = item_text.replace(addition, '', 1)
-    (baseline / 'e2e515_item_references.hpp').write_text(item_text, encoding='utf8')
+    result['baseline_headers_sha256'] = {}
+    for filename in ('e2e5_save_inventory.hpp', 'e2e515_item_references.hpp'):
+        copied = baseline / filename
+        shutil.copyfile(args.baseline_headers / filename, copied)
+        result['baseline_headers_sha256'][filename] = sha(copied)
     old_hash = sha(old)
     ar = 'C:/devkitPro/devkitA64/bin/aarch64-none-elf-ar.exe'
     objcopy = 'C:/devkitPro/devkitA64/bin/aarch64-none-elf-objcopy.exe'

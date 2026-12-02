@@ -3,7 +3,7 @@
 @@ -1,3 +1,7 @@
 +#include <filesystem>
 +#include <algorithm>
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
 +#include "game_path.hpp"
  #include "layout/aModsInfo.hpp"
  #include "types/GI_Image.hpp"
@@ -81,7 +81,7 @@
 +                            const pas::AnsiString e2e_name = static_cast<pas::AnsiString>(Info->Name);
 +                            char detail[256]{};
 +                            std::snprintf(detail, sizeof(detail), "mods discovered name=%.100s description_chars=%d", e2e_name.c_str(), Info->FullDescription.length());
-+                            srhd_awa::platform::e2e_stage::Log(detail);
++                            srhd_awa::platform::stage_log::Log(detail);
                              Index = aModsInfo::FindOrInsertModFolder(Info->Folder);
                              pas::list_put(ModInfos, Index, reinterpret_cast<void*>(Info));
                              if (Info->Name != u"") {
@@ -141,8 +141,8 @@
 --- a/EC_Buf.cpp
 +++ b/EC_Buf.cpp
 @@ -1,3 +1,6 @@
-+#include "e2e_stage.hpp"
-+#include "e2e5_memory_recovery.hpp"
++#include "stage_log.hpp"
++#include "memory_recovery.hpp"
 +#include <cstdio>
  #include "layout/EC_Buf.hpp"
  #include "types/System.hpp"
@@ -163,7 +163,7 @@
              }
          } catch (...) {
              Clear();
-+            if (e2e_attempt == 0 && srhd_awa::platform::e2e5_memory_recovery::Reclaim("resource-read", e2e_requested_bytes)) {
++            if (e2e_attempt == 0 && srhd_awa::platform::memory_recovery::Reclaim("resource-read", e2e_requested_bytes)) {
 +                try {
 +                    SourceFile->SetPointer(e2e_initial_position, 0);
 +                } catch (...) {
@@ -179,10 +179,10 @@
 +                std::snprintf(detail, sizeof(detail),
 +                    "FAIL stage=resource-read path=%.240s requested_bytes=%d remaining_bytes=%d",
 +                    e2e_path.c_str(), e2e_requested_bytes, ByteCount);
-+                srhd_awa::platform::e2e_stage::Log(detail);
++                srhd_awa::platform::stage_log::Log(detail);
 +            } catch (...) {
 +                // Formatting the path may itself allocate after an OOM.
-+                srhd_awa::platform::e2e_stage::Log("FAIL stage=resource-read diagnostic-unavailable");
++                srhd_awa::platform::stage_log::Log("FAIL stage=resource-read diagnostic-unavailable");
 +            }
 +            SourceFile->ReleaseHandle();
 +            throw;
@@ -195,7 +195,7 @@
 +++ b/EC_Cache.cpp
 @@ -1,3 +1,6 @@
 +#include "units/SysUtilsImports.hpp"
-+#include "e2e5_failure_diagnostics.hpp"
++#include "failure_diagnostics.hpp"
 +#include "clock.hpp"
  #include "layout/EC_Cache.hpp"
  #include "types/EC_CacheAlphaBitmap.hpp"
@@ -221,7 +221,7 @@
              BoundData = nullptr;
          }
          CacheKey = pas::WideString();
-@@ -133,138 +143,180 @@
+@@ -133,138 +143,164 @@
      // Acquisitions may block on pending loads and evict other cache entries.
      // Nested acquisitions reuse BoundData; the class argument selects existing entries.
      TCacheDataEC* TCacheControlEC::AcquireDataFromConfig(TCacheDataClass CacheDataClass) {
@@ -341,14 +341,7 @@
 +            cache->AddDataToLruHead(Data);
 +            published = true;
 +            leave();
-+            const auto started = srhd_awa::platform::clock::Microseconds();
-+            char key[160]{};
-+            const auto view = pas::view(CacheKey);
-+            for (std::size_t i = 0; i < view.size() && i + 1 < sizeof(key); ++i)
-+                key[i] = view[i] < 128 ? static_cast<char>(view[i]) : '?';
-+            char detail[256]{};
-+            std::snprintf(detail, sizeof(detail), "cache load begin key=%s", key);
-+            srhd_awa::platform::e2e5_failure_diagnostics::Write(detail);
++            srhd_awa::platform::failure_diagnostics::CacheLoadTrace trace(pas::view(CacheKey));
 +            try {
 +
 +            EC_Buf::TBufEC* Buffer = nullptr;
@@ -366,8 +359,7 @@
 +                RetainCount = 0;
 +                cache->RemoveAndFreeData(Data);
 +                leave();
-+                std::snprintf(detail, sizeof(detail), "cache load exception key=%s", key);
-+                srhd_awa::platform::e2e5_failure_diagnostics::Write(detail);
++                srhd_awa::platform::failure_diagnostics::CacheLoadFailed(pas::view(CacheKey));
 +                throw;
 +            }
 +            enter();
@@ -375,14 +367,14 @@
 +            WindowsSdk::SetEvent(Data->LoadCompleteEvent);
 +            WindowsImports::CloseHandle(Data->LoadCompleteEvent);
 +            Data->LoadCompleteEvent = 0;
-+            std::snprintf(detail, sizeof(detail), "cache load end key=%s elapsed_us=%llu bytes=%d", key,
-+                static_cast<unsigned long long>(srhd_awa::platform::clock::Microseconds() - started), Data->ResidentBytes);
-+            leave();
-+            srhd_awa::platform::e2e5_failure_diagnostics::Write(detail);
-+            enter();
++            if constexpr (srhd_awa::platform::failure_diagnostics::ResourceDetails) {
++                const auto bytes = Data->ResidentBytes;
++                leave();
++                trace.Finish(bytes);
++            }
 +            break;
 +        }
-+        leave();
++        if (locked) leave();
 +        cache->TrimToBudget(cache->ResidentByteLimit);
 +        return Data;
      }
@@ -489,14 +481,7 @@
 +            cache->AddDataToLruHead(Data);
 +            published = true;
 +            leave();
-+            const auto started = srhd_awa::platform::clock::Microseconds();
-+            char key[160]{};
-+            const auto view = pas::view(CacheKey);
-+            for (std::size_t i = 0; i < view.size() && i + 1 < sizeof(key); ++i)
-+                key[i] = view[i] < 128 ? static_cast<char>(view[i]) : '?';
-+            char detail[256]{};
-+            std::snprintf(detail, sizeof(detail), "cache load begin key=%s", key);
-+            srhd_awa::platform::e2e5_failure_diagnostics::Write(detail);
++            srhd_awa::platform::failure_diagnostics::CacheLoadTrace trace(pas::view(CacheKey));
 +            try {
 +            Data->LoadFromKey(CacheKey);
 +            } catch (...) {
@@ -507,8 +492,7 @@
 +                RetainCount = 0;
 +                cache->RemoveAndFreeData(Data);
 +                leave();
-+                std::snprintf(detail, sizeof(detail), "cache load exception key=%s", key);
-+                srhd_awa::platform::e2e5_failure_diagnostics::Write(detail);
++                srhd_awa::platform::failure_diagnostics::CacheLoadFailed(pas::view(CacheKey));
 +                throw;
 +            }
 +            enter();
@@ -516,20 +500,20 @@
 +            WindowsSdk::SetEvent(Data->LoadCompleteEvent);
 +            WindowsImports::CloseHandle(Data->LoadCompleteEvent);
 +            Data->LoadCompleteEvent = 0;
-+            std::snprintf(detail, sizeof(detail), "cache load end key=%s elapsed_us=%llu bytes=%d", key,
-+                static_cast<unsigned long long>(srhd_awa::platform::clock::Microseconds() - started), Data->ResidentBytes);
-+            leave();
-+            srhd_awa::platform::e2e5_failure_diagnostics::Write(detail);
-+            enter();
++            if constexpr (srhd_awa::platform::failure_diagnostics::ResourceDetails) {
++                const auto bytes = Data->ResidentBytes;
++                leave();
++                trace.Finish(bytes);
++            }
 +            break;
 +        }
-+        leave();
++        if (locked) leave();
 +        cache->TrimToBudget(cache->ResidentByteLimit);
 +        return Data;
      }
  
      // Base implementation returns nil.
-@@ -274,6 +326,15 @@
+@@ -274,6 +310,15 @@
  
      // Saturates at zero; the data remains bound.
      void TCacheControlEC::Release() {
@@ -545,7 +529,7 @@
          if (RetainCount > 0) {
              --RetainCount;
          } else {
-@@ -445,7 +506,12 @@
+@@ -445,7 +490,12 @@
      // Caller owns the returned buffer.
      EC_Buf::TBufEC* TCacheEC::OpenDataBuffer(const pas::WideString& Path) {
          EC_Buf::TBufEC* Buffer = pas::construct_call<EC_Buf::TBufEC>(EC_Buf::TBufEC_Create);
@@ -577,7 +561,7 @@
 --- a/EC_Data.cpp
 +++ b/EC_Data.cpp
 @@ -1,3 +1,4 @@
-+#include "e2e58_file_lock.hpp"
++#include "file_lock.hpp"
  #include "layout/EC_Data.hpp"
  #include "types/EC_BlockPar.hpp"
  #include "types/System.hpp"
@@ -701,7 +685,7 @@
 +++ b/EC_File.cpp
 @@ -1,3 +1,5 @@
 +#include "user_root.hpp"
-+#include "e2e58_file_lock.hpp"
++#include "file_lock.hpp"
  #include "layout/EC_File.hpp"
  #include "units/EC_File.hpp"
  #include "units/EC_HsFile.hpp"
@@ -864,7 +848,7 @@
 --- a/EC_Mem.cpp
 +++ b/EC_Mem.cpp
 @@ -1,3 +1,5 @@
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
 +#include <cstdio>
  #include "types/SystemImports.hpp"
  #include "units/EC_Mem.hpp"
@@ -876,7 +860,7 @@
 +                char detail[128]{};
 +                std::snprintf(detail, sizeof(detail),
 +                    "allocation failure operation=AllocEC bytes=%d", ByteCount);
-+                srhd_awa::platform::e2e_stage::Log(detail);
++                srhd_awa::platform::stage_log::Log(detail);
                  GR_Main::AppendLogLineThreadSafe("fail"_a);
                  GR_Main::LogMemoryUsage();
                  pas::raise(pas::make_exception<pas::Exception>(pas::concat_ansi({"AllocEC. size=", SysUtils::IntToStr(ByteCount)})));
@@ -887,7 +871,7 @@
 +                char detail[128]{};
 +                std::snprintf(detail, sizeof(detail),
 +                    "allocation failure operation=AllocClearEC bytes=%d", ByteCount);
-+                srhd_awa::platform::e2e_stage::Log(detail);
++                srhd_awa::platform::stage_log::Log(detail);
                  GR_Main::AppendLogLineThreadSafe("fail"_a);
                  GR_Main::LogMemoryUsage();
                  pas::raise(pas::make_exception<pas::Exception>(pas::concat_ansi({"AllocClearEC. size=", SysUtils::IntToStr(ByteCount)})));
@@ -899,7 +883,7 @@
 +                    char detail[128]{};
 +                std::snprintf(detail, sizeof(detail),
 +                    "allocation failure operation=ReAllocREC bytes=%d", ByteCount);
-+                srhd_awa::platform::e2e_stage::Log(detail);
++                srhd_awa::platform::stage_log::Log(detail);
 +                GR_Main::AppendLogLineThreadSafe("fail"_a);
                      GR_Main::LogMemoryUsage();
                      pas::raise(pas::make_exception<pas::Exception>(pas::concat_ansi({"ReAllocREC. size=", SysUtils::IntToStr(ByteCount)})));
@@ -912,7 +896,7 @@
 +                    char detail[128]{};
 +                std::snprintf(detail, sizeof(detail),
 +                    "allocation failure operation=ReAllocREC bytes=%d", ByteCount);
-+                srhd_awa::platform::e2e_stage::Log(detail);
++                srhd_awa::platform::stage_log::Log(detail);
 +                GR_Main::AppendLogLineThreadSafe("fail"_a);
                      GR_Main::LogMemoryUsage();
                      pas::raise(pas::make_exception<pas::Exception>(pas::concat_ansi({"ReAllocREC. size=", SysUtils::IntToStr(ByteCount)})));
@@ -921,7 +905,7 @@
 +++ b/EC_Thread.cpp
 @@ -1,3 +1,9 @@
 +#include "threading.hpp"
-+#include "e2e5_failure_diagnostics.hpp"
++#include "failure_diagnostics.hpp"
 +#include "win32_compat_sync.hpp"
 +#include <exception>
 +#include <typeinfo>
@@ -970,8 +954,8 @@
 +                char detail[256]{};
 +                std::snprintf(detail, sizeof(detail), "worker exception class=%s handle=%u",
 +                    typeid(*this).name(), static_cast<unsigned>(ThreadHandle));
-+                srhd_awa::platform::e2e5_failure_diagnostics::Write(detail);
-+                srhd_awa::platform::e2e5_failure_diagnostics::Memory("worker-exception");
++                srhd_awa::platform::failure_diagnostics::Warning(srhd_awa::platform::diagnostics::Category::Rangers, "worker_exception", detail);
++                srhd_awa::platform::failure_diagnostics::Memory("worker-exception");
 +
                  auto cpp_exception = pas::caught_object();
                  if (pas::Exception* E = pas::class_cast_if<pas::Exception*>(cpp_exception)) {
@@ -1004,7 +988,7 @@
 --- a/Globals.cpp
 +++ b/Globals.cpp
 @@ -1,3 +1,5 @@
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
 +#include "win32_compat_sync.hpp"
  #include "layout/Globals.hpp"
  #include "types/EC_BlockPar.hpp"
@@ -1013,14 +997,14 @@
          PersistentPlayerMessageLock = pas::make_critical_section<pas::CriticalSection>();
          aSaveLoad::SaveLoadLock = pas::make_critical_section<pas::CriticalSection>();
          WindowsImports::GetLastError();
-+        srhd_awa::platform::e2e_stage::Log("script host path pool");
++        srhd_awa::platform::stage_log::Log("script host path pool");
          aPath::InitializePathNodePool();
          FilmHistory = pas::construct_call<fFilmFile::TFilmFile>(fFilmFile::TFilmFile_Create);
          TalkRequestEvent = WindowsImports::CreateEvent(nullptr, 0, 0, nullptr);
          TalkCompletedEvent = WindowsImports::CreateEvent(nullptr, 0, 0, nullptr);
          ScriptUiRequestEvent = WindowsImports::CreateEvent(nullptr, -1, 0, nullptr);
          ScriptUiAbortEvent = WindowsImports::CreateEvent(nullptr, -1, 0, nullptr);
-+        srhd_awa::platform::e2e_stage::Log("script host worker");
++        srhd_awa::platform::stage_log::Log("script host worker");
          TurnCalculationThread = pas::construct_call<ThreadCalc::TThreadCalc>(EC_Thread::TThreadEC_Create);
          TurnCalculationThread->SetPriority(2);
 +        srhd_awa::platform::win32_compat::PreferCalculationCore(TurnCalculationThread->ThreadHandle);
@@ -1029,9 +1013,9 @@
          SharedScriptVariables = pas::construct_call<EC_Expression::TVarArrayEC>(EC_Expression::TVarArrayEC_Create);
          GlobalScriptVariables->Add(u"GRunFrom"_wref.get(), EC_Expression::vkInt)->SetInt(0);
          GlobalScriptVariables->Add(u"GRunStar"_wref.get(), EC_Expression::vkDword)->SetInt(0);
-+        srhd_awa::platform::e2e_stage::Log("script host engine");
++        srhd_awa::platform::stage_log::Log("script host engine");
          aScript::InitializeScriptEngine();
-+        srhd_awa::platform::e2e_stage::Log("script host engine ready");
++        srhd_awa::platform::stage_log::Log("script host engine ready");
      }
  
      void FinalizeScriptHostRuntime() {
@@ -1044,10 +1028,10 @@
 +                    std::snprintf(detail, sizeof(detail), "screen dispatch id=%u postload=%u",
 +                        static_cast<unsigned>(GlobalsV::CurrentScreenId),
 +                        static_cast<unsigned>(GlobalsV::PostLoadScreenId));
-+                    srhd_awa::platform::e2e_stage::Log(detail);
++                    srhd_awa::platform::stage_log::Log(detail);
 +                    if (GlobalsV::PreviousScreenId == GlobalsV::screenMainMenu &&
 +                        GlobalsV::CurrentScreenId == GlobalsV::screenNewGame)
-+                        srhd_awa::platform::e2e_stage::LogE2E3("screen_transition from=main_menu to=new_game");
++                        srhd_awa::platform::stage_log::LogCampaignTrace("screen_transition from=main_menu to=new_game");
 +                }
                  reinterpret_cast<GI_MessageLoop::TMessageLoopGI*>(GlobalsV::RegisteredScreens[GlobalsV::CurrentScreenId])->RunContinuous();
 +                {
@@ -1055,7 +1039,7 @@
 +                    std::snprintf(detail, sizeof(detail), "screen returned id=%u requested=%u",
 +                        static_cast<unsigned>(GlobalsV::CurrentScreenId),
 +                        static_cast<unsigned>(GlobalsV::RequestedScreenId));
-+                    srhd_awa::platform::e2e_stage::Log(detail);
++                    srhd_awa::platform::stage_log::Log(detail);
 +                }
                  GlobalsV::PreviousScreenId = GlobalsV::CurrentScreenId;
                  GlobalsV::CurrentScreenId = GlobalsV::screenNone;
@@ -1069,10 +1053,10 @@
 +                    std::snprintf(detail, sizeof(detail), "screen dispatch id=%u postload=%u",
 +                        static_cast<unsigned>(GlobalsV::CurrentScreenId),
 +                        static_cast<unsigned>(GlobalsV::PostLoadScreenId));
-+                    srhd_awa::platform::e2e_stage::Log(detail);
++                    srhd_awa::platform::stage_log::Log(detail);
 +                    if (GlobalsV::PreviousScreenId == GlobalsV::screenMainMenu &&
 +                        GlobalsV::CurrentScreenId == GlobalsV::screenNewGame)
-+                        srhd_awa::platform::e2e_stage::LogE2E3("screen_transition from=main_menu to=new_game");
++                        srhd_awa::platform::stage_log::LogCampaignTrace("screen_transition from=main_menu to=new_game");
 +                }
                  reinterpret_cast<GI_MessageLoop::TMessageLoopGI*>(GlobalsV::RegisteredScreens[GlobalsV::CurrentScreenId])->Run();
 +                {
@@ -1080,7 +1064,7 @@
 +                    std::snprintf(detail, sizeof(detail), "screen returned id=%u requested=%u",
 +                        static_cast<unsigned>(GlobalsV::CurrentScreenId),
 +                        static_cast<unsigned>(GlobalsV::RequestedScreenId));
-+                    srhd_awa::platform::e2e_stage::Log(detail);
++                    srhd_awa::platform::stage_log::Log(detail);
 +                }
                  GlobalsV::PreviousScreenId = GlobalsV::CurrentScreenId;
                  GlobalsV::CurrentScreenId = GlobalsV::screenNone;
@@ -1095,7 +1079,7 @@
 +#include "win32_compat_window.hpp"
 +#include "win32_compat_messages.hpp"
 +#include "clock.hpp"
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
 +#include "game_path.hpp"
 +#include "user_root.hpp"
 +#include <SDL2/SDL.h>
@@ -1104,10 +1088,10 @@
 +#endif
 +#include <thread>
 +namespace { srhd_awa::platform::runtime_platform::State g_e2e_platform; }
-+#include "e2e5_cfg_bootstrap.hpp"
-+#include "e2e3_generation_state.hpp"
-+#include "e2e5_checked_rescale.hpp"
-+#include "e2e5_memory_recovery.hpp"
++#include "config_bootstrap.hpp"
++#include "galaxy_generation_state.hpp"
++#include "checked_rescale.hpp"
++#include "memory_recovery.hpp"
  #include "layout/GR_Main.hpp"
  #include "types/Classes.hpp"
  #include "types/EC_File.hpp"
@@ -1182,11 +1166,11 @@
 -        }
 +        std::string error;
 +        if (!srhd_awa::platform::runtime_platform::InitializePlatformServices(&g_e2e_platform, &error)) {
-+            srhd_awa::platform::e2e_stage::Log("FAIL stage=platform-runtime SDL-services");
++            srhd_awa::platform::stage_log::Log("FAIL stage=platform-runtime SDL-services");
 +            pas::raise(pas::make_exception<pas::Exception>("Switch SDL services unavailable"_a));
 +        }
 +        PerformanceCounterFrequency = static_cast<std::int64_t>(srhd_awa::platform::clock::Frequency());
-+        srhd_awa::platform::e2e_stage::Log("platform runtime SDL services ready");
++        srhd_awa::platform::stage_log::Log("platform runtime SDL services ready");
          if (!aPacket::InitializePackageCollection()) {
 -            pas::raise(pas::make_exception<pas::Exception>("Error while initializing package files"_a));
 -        }
@@ -1195,15 +1179,15 @@
 -            pas::raise(pas::make_exception<pas::Exception>(pas::concat_ansi({"CreateWindowEx GetLastError()=", SysUtils::Int64ToStr(WindowsImports::GetLastError())})));
 -        }
 -        WindowsSdk::SetTimer(MainWindowHandle, 1u, 100u, nullptr);
-+            srhd_awa::platform::e2e_stage::Log("FAIL stage=platform-runtime packages");
++            srhd_awa::platform::stage_log::Log("FAIL stage=platform-runtime packages");
 +            pas::raise(pas::make_exception<pas::Exception>("Switch package collection unavailable"_a));
 +        }
-+        srhd_awa::platform::e2e_stage::Log("platform runtime package collection ready");
++        srhd_awa::platform::stage_log::Log("platform runtime package collection ready");
 +        if (!srhd_awa::platform::runtime_platform::CreateMainWindow(&g_e2e_platform, &error)) {
-+            srhd_awa::platform::e2e_stage::Log("FAIL stage=platform-runtime SDL-window");
++            srhd_awa::platform::stage_log::Log("FAIL stage=platform-runtime SDL-window");
 +            pas::raise(pas::make_exception<pas::Exception>("Switch SDL window unavailable"_a));
 +        }
-+        srhd_awa::platform::e2e_stage::Log("platform runtime SDL window ready");
++        srhd_awa::platform::stage_log::Log("platform runtime SDL window ready");
 +        MainWindowHandle = g_e2e_platform.window_token;
          Forms::Application->Handle = MainWindowHandle;
 +        if (!srhd_awa::platform::win32_compat::BindMainWindowProc(MainWindowHandle, &MainWindowProc) ||
@@ -1212,11 +1196,11 @@
 +        }
 +        srhd_awa::platform::renderer_platform::SetNativeWindow(g_e2e_platform.native_window);
 +        GR_Main::AppendLogLineThreadSafe("Build=2.1.2500 (Switch E2E)"_a);
-+        srhd_awa::platform::e2e_stage::Log("platform runtime session log ready");
++        srhd_awa::platform::stage_log::Log("platform runtime session log ready");
          InstallConfig = pas::construct_call<EC_BlockPar::TBlockParEC>(EC_BlockPar::TBlockParEC_Create);
-+        srhd_awa::platform::e2e_stage::Log("platform runtime install parser ready");
++        srhd_awa::platform::stage_log::Log("platform runtime install parser ready");
          InstallConfig->LoadFromTextFileWithEncodingProbe(pas::literal_pointer(u"install.txt"), false);
-+        srhd_awa::platform::e2e_stage::Log("platform runtime install.txt loaded");
++        srhd_awa::platform::stage_log::Log("platform runtime install.txt loaded");
          MessageText::QuestMessages = pas::construct_call<MessageText::TQuestMessages>(MessageText::TQuestMessages_Create);
      }
  
@@ -1292,11 +1276,11 @@
 -        WindowsSdk::RedrawWindow(0u, nullptr, 0u, 0x00000787u);
 +        auto* window = static_cast<SDL_Window*>(g_e2e_platform.native_window);
 +        if (window == nullptr && srhd_awa::platform::renderer_platform::CurrentRgb565Presenter()) {
-+            srhd_awa::platform::e2e_stage::Log("runtime/settings native presenter already owns window");
++            srhd_awa::platform::stage_log::Log("runtime/settings native presenter already owns window");
 +            return;
 +        }
 +        if (window == nullptr) {
-+            srhd_awa::platform::e2e_stage::Log("FAIL stage=runtime/settings SDL-window-missing");
++            srhd_awa::platform::stage_log::Log("FAIL stage=runtime/settings SDL-window-missing");
 +            pas::raise(pas::make_exception<pas::Exception>("Switch SDL window unavailable"_a));
 +        }
 +        SDL_ShowWindow(window);
@@ -1375,11 +1359,11 @@
 +        GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({"Processor cores=", SysUtils::IntToStr(ProcessorCoreCount)}));
 +        MemoryStatus.Length = static_cast<std::int32_t>(sizeof(TMemoryStatusEx));
 +        if (!GR_Main::GlobalMemoryStatusEx(MemoryStatus)) {
-+            srhd_awa::platform::e2e_stage::Log("FAIL stage=runtime/settings memory-info");
++            srhd_awa::platform::stage_log::Log("FAIL stage=runtime/settings memory-info");
 +            pas::raise(pas::make_exception<pas::Exception>("Switch process memory info unavailable"_a));
 +        }
 +        UserSettingsConfig = pas::construct_call<EC_BlockPar::TBlockParEC>(EC_BlockPar::TBlockParEC_Create);
-+        auto cfg_result = srhd_awa::platform::e2e5_cfg_bootstrap::Inspect(
++        auto cfg_result = srhd_awa::platform::config_bootstrap::Inspect(
 +            srhd_awa::platform::game_path::Resolve("cfg.txt"),
 +            srhd_awa::platform::user_root::ResolveConfigPath("CFG.TXT"));
          {
@@ -1410,15 +1394,15 @@
 +                " space_available=" + std::to_string(cfg_result.space_available) +
 +                " ec=" + std::to_string(cfg_result.error_value) +
 +                " ec_message=" + cfg_result.error_message;
-+            srhd_awa::platform::e2e_stage::Log(detail.c_str());
++            srhd_awa::platform::stage_log::Log(detail.c_str());
 +        }
 +        if (!cfg_result.used_existing && cfg_result.problem.empty())
-+            srhd_awa::platform::e2e5_cfg_bootstrap::Create(cfg_result);
++            srhd_awa::platform::config_bootstrap::Create(cfg_result);
 +        if (!cfg_result.ok()) {
 +            const std::string failure = "FAIL stage=runtime/settings cfg=" + cfg_result.problem +
 +                " ec=" + std::to_string(cfg_result.error_value) +
 +                " ec_message=" + cfg_result.error_message;
-+            srhd_awa::platform::e2e_stage::Log(failure.c_str());
++            srhd_awa::platform::stage_log::Log(failure.c_str());
 +            pas::raise(pas::make_exception<pas::Exception>(pas::AnsiString(failure.c_str())));
 +        }
 +        Text = static_cast<pas::WideString>(pas::AnsiString(cfg_result.target.c_str()));
@@ -1462,7 +1446,7 @@
 +                UserSettingsConfig->CountParamsByPath(u"Music"_wref.get()),
 +                static_cast<int>(GlobalsV::MusicEnabled),
 +                static_cast<int>(GR_Main::IsInstallFeatureEnabled(u"Music"_wref.get())));
-+            srhd_awa::platform::e2e_stage::Log(e2e_audio_detail);
++            srhd_awa::platform::stage_log::Log(e2e_audio_detail);
 +        }
          if (!GR_Main::IsInstallFeatureEnabled(u"Sound"_wref.get())) {
              GlobalsV::SoundEnabled = false;
@@ -1478,7 +1462,7 @@
 +                "audio flags final sound=%d music=%d",
 +                static_cast<int>(GlobalsV::SoundEnabled),
 +                static_cast<int>(GlobalsV::MusicEnabled && GR_Main::IsInstallFeatureEnabled(u"Music"_wref.get())));
-+            srhd_awa::platform::e2e_stage::Log(e2e_audio_detail);
++            srhd_awa::platform::stage_log::Log(e2e_audio_detail);
          }
          if (!GR_Main::IsInstallFeatureEnabled(u"Music"_wref.get())) {
              GlobalsV::MusicEnabled = false;
@@ -1574,7 +1558,7 @@
 +                    static std::uint32_t e2e_button_dispatch_logs = 0;
 +                    static std::int32_t e2e_dispatch_screen = -1;
 +                    static int e2e_dispatch_generation = -1;
-+                    const auto e2e_generation = srhd_awa::platform::e2e3_generation_state::Stage();
++                    const auto e2e_generation = srhd_awa::platform::galaxy_generation_state::Stage();
 +                    if (e2e_dispatch_screen != GlobalsV::CurrentScreenId || e2e_dispatch_generation != e2e_generation) {
 +                        e2e_dispatch_screen = GlobalsV::CurrentScreenId;
 +                        e2e_dispatch_generation = e2e_generation;
@@ -1595,7 +1579,7 @@
 +                            static_cast<unsigned>(Msg.message), static_cast<unsigned>(Msg.hwnd),
 +                            static_cast<unsigned>(e2e_callback_active),
 +                            static_cast<unsigned>(pas::assigned(Callback)));
-+                        srhd_awa::platform::e2e_stage::Log(detail);
++                        srhd_awa::platform::stage_log::Log(detail);
 +                        if (e2e_is_move) ++e2e_move_dispatch_logs;
 +                        if (e2e_is_button) ++e2e_button_dispatch_logs;
 +                    }
@@ -1697,13 +1681,13 @@
 +                const auto bytes = static_cast<std::int64_t>(DestPitch) * Height;
 +                const auto requested = bytes > 0 && bytes <= 2147483647LL ?
 +                    static_cast<std::int32_t>(bytes) : 0;
-+                return srhd_awa::platform::e2e5_memory_recovery::Reclaim("ui-background-rescale", requested);
++                return srhd_awa::platform::memory_recovery::Reclaim("ui-background-rescale", requested);
 +            });
          } catch (...) {
              pas::raise(pas::make_exception<pas::Exception>("Error in OKGF_Rescale"_a));
 +        }
 +        if (!completed) {
-+            srhd_awa::platform::e2e_stage::Log("FAIL stage=ui-background-rescale reason=allocation-failed");
++            srhd_awa::platform::stage_log::Log("FAIL stage=ui-background-rescale reason=allocation-failed");
 +            pas::raise(pas::make_exception<pas::Exception>("Insufficient memory in OKGF_Rescale"_a));
          }
      }
@@ -1844,7 +1828,7 @@
 --- a/Rangers.cpp
 +++ b/Rangers.cpp
 @@ -1,3 +1,5 @@
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
 +#include "renderer_platform.hpp"
  #include "layout/Rangers.hpp"
  #include "types/Classes.hpp"
@@ -1854,19 +1838,19 @@
  
      void ProgramMain() {
 -        Forms::UnitInitialize();
-+        srhd_awa::platform::e2e_stage::Log("ProgramMain BEGIN");
-+        srhd_awa::platform::e2e_stage::Log("Forms UnitInitialize");
++        srhd_awa::platform::stage_log::Log("ProgramMain BEGIN");
++        srhd_awa::platform::stage_log::Log("Forms UnitInitialize");
 +                                        Forms::UnitInitialize();
          {
              try {
                  // Native initializer saves and replaces the RTL raise hook.
 -                ExceptionInfo::UnitInitialize();
-+                srhd_awa::platform::e2e_stage::Log("ExceptionInfo");
++                srhd_awa::platform::stage_log::Log("ExceptionInfo");
 +                                        ExceptionInfo::UnitInitialize();
                  // Compiler unit entry registers the native command order.
                  // 'INFOS'
 -                CheatCode::UnitInitialize();
-+                srhd_awa::platform::e2e_stage::Log("CheatCode");
++                srhd_awa::platform::stage_log::Log("CheatCode");
 +                                        CheatCode::UnitInitialize();
                  // Compiler unit entry calls the virtual destructor directly.
                  {
@@ -1876,7 +1860,7 @@
                          GR_Main::OnMessageIdle = GR_Main::TRuntimeCallbackGR(HandleMessageIdle);
                          GR_Main::OnMessageResume = GR_Main::TRuntimeCallbackGR(HandleMessageResume);
 -                        Forms::TApplication::Initialize();
-+                        srhd_awa::platform::e2e_stage::Log("Application Initialize");
++                        srhd_awa::platform::stage_log::Log("Application Initialize");
 +                                        Forms::TApplication::Initialize();
                          ApplicationEvents = pas::make_object<TAD>();
                          Forms::Application->OnActivate = pas::bind_static_method<&TAD::ApplicationActivated>(ApplicationEvents);
@@ -1904,7 +1888,7 @@
                                          Achievements::InitializeAchievementDefinitions();
                                          if (!GR_Main::SkipModsOnReload) {
 -                                            GR_Main::InitializePlatformRuntimeAndMainWindow();
-+                                            srhd_awa::platform::e2e_stage::Log("platform runtime");
++                                            srhd_awa::platform::stage_log::Log("platform runtime");
 +                                        GR_Main::InitializePlatformRuntimeAndMainWindow();
                                          }
                                          SimpleSteamApi::SteamInitialized = false;
@@ -1925,16 +1909,16 @@
                                                  pas::text_close(LanguageFile, false);
                                              }
                                          }
-+                                        srhd_awa::platform::e2e_stage::Log("language/packages");
++                                        srhd_awa::platform::stage_log::Log("language/packages");
                                          GR_Main::LoadLanguageAndPackages();
                                          if (SimpleSteamApi::SteamInitialized) {
                                              SimpleSteamApi::SteamSetLeaderboardName("Scores"_a);
                                              SimpleSteamApi::InitializeSteamAchievements();
                                              SimpleSteamApi::SteamInitialized = SimpleSteamApi::SteamLocal(214730);
                                          }
-+                                        srhd_awa::platform::e2e_stage::Log("script host");
++                                        srhd_awa::platform::stage_log::Log("script host");
                                          Globals::InitializeScriptHostRuntime();
-+                                        srhd_awa::platform::e2e_stage::Log("script host ready");
++                                        srhd_awa::platform::stage_log::Log("script host ready");
                                          NoSteamAchievemens::LoadLocalAchievements();
                                          GlobalsV::RunningUnderWine = false;
 +#if !defined(__SWITCH__)
@@ -1947,7 +1931,7 @@
                                          }
 +#endif
                                          HadProtectedStatus = false;
-+                                        srhd_awa::platform::e2e_stage::Log("startup clock");
++                                        srhd_awa::platform::stage_log::Log("startup clock");
                                          WindowsImports::GetSystemTime(StartupTime);
                                          GR_Main::AppendOptionalDebugLogLine(pas::format("=== Start %d-%.2d-%.2d %.2d.%.2d.%.2d.%.3d"_a, static_cast<std::int32_t>(StartupTime.wYear), static_cast<std::int32_t>(StartupTime.wMonth), static_cast<std::int32_t>(StartupTime.wDay), static_cast<std::int32_t>(StartupTime.wHour), static_cast<std::int32_t>(StartupTime.wMinute), static_cast<std::int32_t>(StartupTime.wSecond), static_cast<std::int32_t>(StartupTime.wMilliseconds)));
                                          while (true) {
@@ -1958,11 +1942,11 @@
 -                                            GR_Main::InitializeRuntimeAndSettings();
 -                                            Globals::InitializeGlobalUiRuntime();
 -                                            Robot::InitializeRobotRuntime();
-+                                            srhd_awa::platform::e2e_stage::Log("runtime/settings");
++                                            srhd_awa::platform::stage_log::Log("runtime/settings");
 +                                        GR_Main::InitializeRuntimeAndSettings();
-+                                            srhd_awa::platform::e2e_stage::Log("global UI");
++                                            srhd_awa::platform::stage_log::Log("global UI");
 +                                        Globals::InitializeGlobalUiRuntime();
-+                                            srhd_awa::platform::e2e_stage::Log("robot runtime");
++                                            srhd_awa::platform::stage_log::Log("robot runtime");
 +                                        Robot::InitializeRobotRuntime();
 +#if !defined(__SWITCH__)
                                              if (SteamCallbackThread == nullptr) {
@@ -1980,7 +1964,7 @@
                                                  Globals::ScreenLoadMode = 3;
                                              }
 -                                            Globals::RunMainScreenStateLoop();
-+                                            srhd_awa::platform::e2e_stage::Log("entering RunMainScreenStateLoop");
++                                            srhd_awa::platform::stage_log::Log("entering RunMainScreenStateLoop");
 +                                        Globals::RunMainScreenStateLoop();
 +                                            {
 +                                                const auto presentation = srhd_awa::platform::renderer_platform::LastPresentationDiagnostics();
@@ -1995,7 +1979,7 @@
 +                                                    static_cast<unsigned>(presentation.texture_ready),
 +                                                    static_cast<unsigned>(presentation.present_succeeded),
 +                                                    presentation.output_width, presentation.output_height);
-+                                                srhd_awa::platform::e2e_stage::Log(detail);
++                                                srhd_awa::platform::stage_log::Log(detail);
 +                                            }
                                              MMSystem::timeEndPeriod(1u);
                                              HadProtectedStatus = false;
@@ -2023,7 +2007,7 @@
 +#include "planet_battle_presentation.hpp"
 +#if defined(__SWITCH__)
 +#include "rgb565_presentation.hpp"
-+#include "robot_turn_sensitivity.hpp"
++#include "rangers_robot_input_settings.hpp"
 +#include <algorithm>
 +#include <chrono>
 +#include <cmath>
@@ -2050,22 +2034,18 @@
          EC_HsFile::LooseFileRoot = pas::concat_ansi({SavedDirectory, "\\"});
          {
              pas::FinallyFlow cpp_flow = pas::FinallyFlow::Normal;
-@@ -148,6 +161,14 @@
+@@ -148,6 +161,10 @@
                      SysUtilsImports::SetCurrentDir(static_cast<pas::AnsiString>(GR_Main::InstallConfig->GetParam(u"RobotPath"sv)));
                      RobotDirectory = SysUtilsImports::GetCurrentDir();
                  }
 +#if defined(__SWITCH__)
 +                battle_loading_percent=-1;
-+                using namespace srhd_awa::platform::robot_turn;
-+                sensitivity=DefaultSensitivity;
-+                if (GR_Main::UserSettingsConfig &&
-+                    GR_Main::UserSettingsConfig->CountParams(u"RobotTurnSensitivity"_wref.get()))
-+                    sensitivity=ParseSensitivity(pas::view(GR_Main::UserSettingsConfig->GetParam(u"RobotTurnSensitivity"sv)));
++                srhd_awa::platform::rangers_robot_input_settings::Load(GR_Main::UserSettingsConfig);
 +#endif
                  Robot::RobotSetProgress(0.0f);
                  Memory.Length = static_cast<std::int32_t>(sizeof(GR_Main::TMemoryStatusEx));
                  GR_Main::GlobalMemoryStatusEx(Memory);
-@@ -207,6 +228,7 @@
+@@ -207,6 +224,7 @@
                          } else {
                              ConfigOverride = GR_Main::LanguageInstallConfig->GetParam(u"Lang"sv);
                          }
@@ -2073,7 +2053,7 @@
                          Result = RobotInterface->Run(System::HInstance, GR_Main::MainWindowHandle, MapName.pchar(), &RobotSettings, ConfigOverride.pchar(), StartText.pchar(), WinText.pchar(), LossText.pchar(), TerronName.pchar(), &RobotBattleStatistics);
                      }
                  } catch (...) {
-@@ -215,7 +237,7 @@
+@@ -215,7 +233,7 @@
                          GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({static_cast<pas::AnsiString>(pas::class_name(pas::class_type(E))), " ", E->message}));
                          Failed = true;
                      } else {
@@ -2082,7 +2062,7 @@
                      }
                  }
                  if (Result >= 100) {
-@@ -229,9 +251,14 @@
+@@ -229,9 +247,14 @@
                  }
                  GR_Main::RobotBattleActive = false;
                  GR_Main::AppendLogLineThreadSafe("Planetary battle finished"_a);
@@ -2100,7 +2080,7 @@
                  GlobalsV::SoundVolume = SavedSoundVolume;
                  GlobalsV::MusicVolume = SavedMusicVolume;
                  GlobalsV::MusicVolumeScale = 1.0f;
-@@ -244,6 +271,7 @@
+@@ -244,6 +267,7 @@
                      goto cpp_cleanup;
                  }
                  reinterpret_cast<GI_MessageLoop::TMessageLoopGI*>(GlobalsV::RegisteredScreens[GlobalsV::CurrentScreenId])->RestoreCursorState(&CursorState);
@@ -2108,7 +2088,7 @@
                  if (GR_Main::ShowSystemMouse) {
                      while (WindowsSdk::ShowCursor(-1) < 0) {
                      }
-@@ -251,7 +279,9 @@
+@@ -251,7 +275,9 @@
                      while (WindowsSdk::ShowCursor(0) >= 0) {
                      }
                  }
@@ -2118,7 +2098,7 @@
              } catch (...) {
                  cpp_error = std::current_exception();
              }
-@@ -566,11 +596,37 @@
+@@ -566,11 +592,37 @@
  
      void PAS_STDCALL RobotSetProgress(float Fraction) {
          fPanelLoad::TfPanelLoad* Panel{};
@@ -2158,7 +2138,7 @@
                  Panel->SetShutterOpenFraction(0.0f);
                  Panel->SetProgress(Fraction);
                  Panel->Show();
-@@ -578,6 +634,14 @@
+@@ -578,6 +630,14 @@
                  reinterpret_cast<GI_MessageLoop::TMessageLoopGI*>(GlobalsV::RegisteredScreens[GlobalsV::CurrentScreenId])->InvalidateViewport();
                  reinterpret_cast<GI_MessageLoop::TMessageLoopGI*>(GlobalsV::RegisteredScreens[GlobalsV::CurrentScreenId])->Present();
                  Panel->Hide();

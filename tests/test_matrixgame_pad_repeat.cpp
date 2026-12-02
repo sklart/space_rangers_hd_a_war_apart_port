@@ -7,9 +7,9 @@
 #include <vector>
 namespace n=srhd_awa::matrixgame::native_input;
 struct Sink final:n::Sink {
- std::vector<std::pair<bool,unsigned>> events;std::bitset<256> held;
+ std::vector<std::pair<bool,unsigned>> events;std::bitset<256> held;unsigned moves{};
  void Key(bool down,std::uint8_t key)override{events.emplace_back(down,key);held[key]=down;}
- void Move(int,int)override{}
+ void Move(int,int)override{++moves;}
  void Mouse(n::Button,int,int,int)override{}
  void ReconcileMouseKeys(const std::bitset<256>&,unsigned)noexcept override{}
  unsigned Downs()const{unsigned count=0;for(auto [down,key]:events)count+=down;return count;}
@@ -37,5 +37,12 @@ int main(int argc,char** argv){
   router.Repeat(10000);router.Focus(true);router.Repeat(20000);assert(sink.Downs()==3);}
  for(unsigned modifier:{16u,17u,18u,91u,92u}){Sink sink;n::Router router(sink);router.Focus(true);n::Sample held;held.keys.set(modifier);
   router.Feed(n::Source::Keyboard,held,0);router.Repeat(10000);assert(sink.Downs()==1);}
+ {Sink sink;n::Router router(sink);router.Extent(100,100);router.Focus(true);
+  n::Sample held;held.keys.set('A');router.Feed(n::Source::Keyboard,held,0);
+  n::Sample motion;motion.point=true;motion.x=65;motion.y=42;
+  router.Feed(n::Source::Mouse,motion,100);
+  assert(sink.moves==1 && sink.Downs()==1 && sink.Ups()==0 && sink.held['A']);
+  router.Repeat(500);assert(sink.Downs()==2);
+  router.Focus(false);assert(sink.Ups()==1 && sink.held.none());}
  std::puts("pad edge-only held state; keyboard delay/rate/catch-up; merged-source ownership and independent repeat timer; modifiers/focus PASS CPU_INPUT_DISPATCH_ONLY NO_HID NO_SWITCH");
 }

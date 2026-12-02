@@ -448,7 +448,7 @@ int main(int argc,char** argv){
     return 9;
    }
    static_assert(p::BattleV43Mask==33554303u && p::BattleOptions(p::RendererProfile::Release)==p::BattleV63Mask);
-   static_assert(p::BattleOptions(p::RendererProfile::BenchmarkReference)==p::BattleV43Mask);
+   static_assert(p::BattleOptions(p::RendererProfile::BenchmarkReference)==(p::BattleV43Mask & 0x00ffffffu));
    static_assert((p::BattleV43Mask&(p::DescriptorHistory|p::SplitColorCommands|p::CompactImageDescriptors))==0);
    constexpr auto measured_release=p::DescriptorHistory|p::ExtendedImageHistory|p::CompactImageDescriptors|
        p::EmptyImageSet|p::SampledSamplerKeys|p::SplitColorCommands|p::SplitStencilCommands;

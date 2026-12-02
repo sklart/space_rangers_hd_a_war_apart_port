@@ -1,9 +1,9 @@
-#include "e2e_stage.hpp"
+#include "stage_log.hpp"
 #include <cassert>
 #include <chrono>
 #include <future>
 #include <thread>
-using namespace srhd_awa::platform::e2e_stage;
+using namespace srhd_awa::platform::stage_log;
 int main() {
   UiProgressScope outer(16, 2); outer.Mark(14);
   auto before = g_ui_progress.load();

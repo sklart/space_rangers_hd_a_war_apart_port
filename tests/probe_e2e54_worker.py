@@ -9,7 +9,7 @@ s=p.read_text();s=s[s.index('    void TThreadEC::ProcessRequests() {'):s.index('
 body=s[s.index('{'):]
 code=r'''
 #include "e2e_threads.hpp"
-#include "e2e_events.hpp"
+#include "win32_events.hpp"
 #include <array>
 #include <cassert>
 #include <exception>
@@ -19,7 +19,7 @@ code=r'''
 #include <cstdio>
 #include <typeinfo>
 namespace srhd_awa::platform::e2e5_failure_diagnostics {void Write(const char*) {} void Memory(const char*) {}}
-namespace events=srhd_awa::platform::e2e_events;
+namespace events=srhd_awa::platform::win32_events;
 namespace threads=srhd_awa::platform::e2e_threads;
 std::string operator""_a(const char* s,std::size_t n) {return std::string(s,n);}
 namespace pas {
@@ -62,6 +62,6 @@ int main() {
 }
 '''.replace('BODY',body)
 (out/'worker-failure.cpp').write_text(code)
-subprocess.run(['g++','-std=c++20','-O1','-g','-pthread','-fsanitize=address,undefined','-Iport/switch/platform',str(out/'worker-failure.cpp'),'port/switch/platform/threading.cpp','port/switch/platform/e2e_events.cpp','-o',str(out/'worker-failure')],check=True)
+subprocess.run(['g++','-std=c++20','-O1','-g','-pthread','-fsanitize=address,undefined','-Iport/switch/platform',str(out/'worker-failure.cpp'),'port/switch/platform/threading.cpp','port/switch/platform/win32_events.cpp','-o',str(out/'worker-failure')],check=True)
 subprocess.run([str(out/'worker-failure')],check=True)
 print('actual ProcessRequests + real event/thread backends: bad_alloc releases idle/running events and marks dead worker unusable PASS')

@@ -1,6 +1,6 @@
 #include "threading.hpp"
 #if defined(__SWITCH__)
-#include "e2e_stage.hpp"
+#include "stage_log.hpp"
 #include <switch.h>
 #include <cstdlib>
 #endif
@@ -43,7 +43,7 @@ void RunEntry(ThreadState& state, Entry entry, void* parameter) {
     std::lock_guard lock(state.mutex);
     state.failed = true;
 #if defined(__SWITCH__)
-    try { e2e_stage::Log("FAIL stage=worker-thread uncaught-exception"); }
+    try { stage_log::Log("FAIL stage=worker-thread uncaught-exception"); }
     catch (...) { /* Publishing completion must survive low-memory logging. */ }
 #endif
   }
@@ -105,8 +105,8 @@ std::uint32_t Create(Entry entry, void* parameter, bool suspended,
     const std::string detail = "FAIL stage=thread-create libnx_result=" +
         std::to_string(result) + " active=" + std::to_string(g_threads.size()) +
         " stack=131072 priority=44";
-    e2e_stage::Log(detail.c_str());
-    e2e_stage::LogBootFailed();
+    stage_log::Log(detail.c_str());
+    stage_log::LogBootFailed();
     std::_Exit(1);
   }
   state->worker_started = true;
@@ -248,7 +248,7 @@ bool PreferCalculationCore(std::uint32_t handle) {
       ui_core, target, static_cast<unsigned long long>(allowed), actual_core,
       static_cast<unsigned long long>(actual_mask), info, set, query,
       target >= 0 && R_SUCCEEDED(set) && R_SUCCEEDED(query));
-  e2e_stage::Log(detail);
+  stage_log::Log(detail);
   return target >= 0 && R_SUCCEEDED(set) && R_SUCCEEDED(query);
 #else
   return true; // Host scheduling already permits separate CPU cores.
@@ -272,7 +272,7 @@ bool SetPriority(std::uint32_t handle, std::int32_t priority) {
   if (R_FAILED(result)) {
     const std::string detail = "FAIL stage=thread-priority libnx_result=" +
         std::to_string(result) + " requested=" + std::to_string(priority);
-    e2e_stage::Log(detail.c_str());
+    stage_log::Log(detail.c_str());
     return false;
   }
 #endif

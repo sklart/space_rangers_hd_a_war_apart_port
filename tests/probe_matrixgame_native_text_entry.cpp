@@ -11,7 +11,7 @@
 #include "rangers_world_shutdown.hpp"
 #include "native_ui_target.hpp"
 #include "ec_file_adapter.hpp"
-#include "e2e5_text_input.hpp"
+#include "campaign_text_entry.hpp"
 #include "runtime_support.hpp"
 #include "units/GI_MessageLoop.hpp"
 #include "units/GI_GraphButton.hpp"
@@ -42,7 +42,7 @@ int main(int argc,char** argv){
   MessageText::QuestMessages=messages;
   {
    bool main_clicked=false,start_clicked=false,planet_seen=false,edit_clicked=false,keyboard_called=false;
-   srhd_awa::platform::e2e5_text_input::SetHostBackend(
+   srhd_awa::platform::campaign_text_entry::SetHostBackend(
     [](const srhd_awa::platform::controller_text_input::Request& request,std::u16string& value,void* user){
      auto& called=*static_cast<bool*>(user);called=true;assert(request.min_length==1 && request.max_length>=6);value=u"Ranger";return true;
     },&keyboard_called);
@@ -80,7 +80,7 @@ int main(int argc,char** argv){
    assert(aPlayer::GetPlayer()->Name==u"Ranger");
    std::puts("MENU_CAMPAIGN menu_settings_generation_planet=PASS handler_driven=YES GPU=NOT_RUN battle=NOT_RUN");
    m::ShutdownRangersWorld(scripts);
-   srhd_awa::platform::e2e5_text_input::SetHostBackend(nullptr);
+   srhd_awa::platform::campaign_text_entry::SetHostBackend(nullptr);
   }
   MessageText::QuestMessages=nullptr;pas::free(messages);
  }

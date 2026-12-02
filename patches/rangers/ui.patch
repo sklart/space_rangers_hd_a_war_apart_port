@@ -41,11 +41,11 @@
 +++ b/fCfgSettings.cpp
 @@ -1,3 +1,10 @@
 +#if defined(__SWITCH__)
-+#include "robot_turn_sensitivity.hpp"
++#include "rangers_robot_input_settings.hpp"
 +#endif
 +#include <cstdlib>
 +#include "renderer_platform.hpp"
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
 +#include <cstdio>
  #include "layout/fCfgSettings.hpp"
  #include "types/EC_CacheFont.hpp"
@@ -67,7 +67,7 @@
 +            GR_Main::GameDisplayModes.length(), GR_Main::RobotDisplayModeCount,
 +            GR_Main::SelectedRobotDisplayMode, GR_Main::RobotDisplayModes.length(),
 +            GR_Main::GameScreenWidth, GR_Main::GameScreenHeight);
-+        srhd_awa::platform::e2e_stage::Log(e2e_modes);
++        srhd_awa::platform::stage_log::Log(e2e_modes);
 +        if (GR_Main::GameDisplayModeCount <= 0 ||
 +            GR_Main::GameDisplayModeCount > GR_Main::GameDisplayModes.length() ||
 +            GR_Main::SelectedGameDisplayMode < 0 ||
@@ -77,7 +77,7 @@
 +            GR_Main::RobotDisplayModeCount > GR_Main::RobotDisplayModes.length() ||
 +            GR_Main::SelectedRobotDisplayMode < 0 ||
 +            GR_Main::SelectedRobotDisplayMode >= GR_Main::RobotDisplayModeCount) {
-+            srhd_awa::platform::e2e_stage::Log("FAIL stage=options display-modes");
++            srhd_awa::platform::stage_log::Log("FAIL stage=options display-modes");
 +            pas::raise(pas::make_exception<pas::Exception>("Options display modes unavailable"_a));
 +        }
 +
@@ -158,7 +158,7 @@
          AddOptionLabel(u"RobotVSync"_w, aConst::LocalizedText(u"FormCfgSettings.VSync"_wref.get()), false);
          {
              std::uint8_t robotVSync = Robot::RobotVSync;
-@@ -995,14 +1050,30 @@
+@@ -995,14 +1050,29 @@
              pas::WideString localizedText_122 = aConst::LocalizedText(u"FormCfgSettings.No"_wref.get());
              AddOptionChoice(0, std::move(localizedText_122), cpp_arg_100, false);
          }
@@ -175,21 +175,20 @@
          }
 +#if defined(__SWITCH__)
 +        {
-+            namespace turn=srhd_awa::platform::robot_turn;
-+            if (GR_Main::UserSettingsConfig->CountParams(u"RobotTurnSensitivity"_wref.get()))
-+                turn::sensitivity=turn::ParseSensitivity(pas::view(GR_Main::UserSettingsConfig->GetParam(u"RobotTurnSensitivity"sv)));
++            namespace controls=srhd_awa::platform::controller_profiles;
++            const auto turn=srhd_awa::platform::rangers_robot_input_settings::Load(GR_Main::UserSettingsConfig);
 +            const auto language=pas::view(GR_Main::SelectedLanguage);
 +            const bool russian=language.starts_with(u"ru") || language.starts_with(u"RU") || language.starts_with(u"Ru");
 +            ValueLabel=AddOptionLabel(u"RobotTurnSensitivity"_w,
 +                pas::WideString(russian ? u"Скорость поворота робота"sv : u"Robot turn sensitivity"sv), false);
-+            AddOptionSlider(ValueLabel, turn::MinimumSensitivity, 100, turn::sensitivity, 5,
++            AddOptionSlider(ValueLabel, controls::MinimumRobotTurnSensitivity, controls::MaximumRobotTurnSensitivity, turn, 5,
 +                pas::bind_static_method<&TfCfgSettings::FormatInteger>(this));
 +        }
 +#endif
          ValueLabel = AddOptionLabel(u"RobotMaxDistance"_w, aConst::LocalizedText(u"FormCfgSettings.RobotMaxDistance"_wref.get()), false);
          AddOptionSlider(ValueLabel, 0, 100, Robot::RobotMaxDistance, 1, pas::bind_static_method<&TfCfgSettings::FormatInteger>(this));
          ValueLabel = AddOptionLabel(u"RobotBrightness"_w, aConst::LocalizedText(u"FormCfgSettings.Brightness"_wref.get()), false);
-@@ -1144,6 +1215,63 @@
+@@ -1144,6 +1214,63 @@
          ActiveGroupIndex = 0;
          RefreshVisibleGroup();
          RefreshModeUi();
@@ -199,7 +198,7 @@
 +                "options group button=%d bounds=%d,%d,%d,%d",
 +                index, button->HitTestBounds.Left, button->HitTestBounds.Top,
 +                button->HitTestBounds.Right, button->HitTestBounds.Bottom);
-+            srhd_awa::platform::e2e_stage::Log(detail);
++            srhd_awa::platform::stage_log::Log(detail);
 +        };
 +        e2e_log_group_button(0, GetByName(u"ButGroup0"sv));
 +        e2e_log_group_button(1, GetByName(u"ButGroup1"sv));
@@ -217,7 +216,7 @@
 +                    "options choice target=VSync bounds=%d,%d,%d,%d",
 +                    control->HitTestBounds.Left, control->HitTestBounds.Top,
 +                    control->HitTestBounds.Right, control->HitTestBounds.Bottom);
-+                srhd_awa::platform::e2e_stage::Log(detail);
++                srhd_awa::platform::stage_log::Log(detail);
 +            }
 +        }
 +        for (auto* control = GroupPanels[2]->FirstChild; control != nullptr;
@@ -230,7 +229,7 @@
 +                    "options choice target=Music bounds=%d,%d,%d,%d",
 +                    control->HitTestBounds.Left, control->HitTestBounds.Top,
 +                    control->HitTestBounds.Right, control->HitTestBounds.Bottom);
-+                srhd_awa::platform::e2e_stage::Log(detail);
++                srhd_awa::platform::stage_log::Log(detail);
 +            }
 +            if ((control->ControlName == u"SoundVolume" ||
 +                 control->ControlName == u"MusicVolume") &&
@@ -241,7 +240,7 @@
 +                    "options slider target=%.30s bounds=%d,%d,%d,%d",
 +                    key.c_str(), control->HitTestBounds.Left, control->HitTestBounds.Top,
 +                    control->HitTestBounds.Right, control->HitTestBounds.Bottom);
-+                srhd_awa::platform::e2e_stage::Log(detail);
++                srhd_awa::platform::stage_log::Log(detail);
 +            }
 +        }
 +        char e2e_groups[160]{};
@@ -249,22 +248,22 @@
 +            "options groups constructed heights=%d,%d,%d,%d,%d,%d",
 +            GroupNextY[0], GroupNextY[1], GroupNextY[2],
 +            GroupNextY[3], GroupNextY[4], GroupNextY[5]);
-+        srhd_awa::platform::e2e_stage::Log(e2e_groups);
++        srhd_awa::platform::stage_log::Log(e2e_groups);
          if (aGalaxy::Galaxy != nullptr) {
              aGalaxy::Galaxy->PrimeIntegrityChecksum(131);
          }
-@@ -1219,6 +1347,10 @@
+@@ -1219,6 +1346,10 @@
              ActiveGroupIndex = Group;
              RefreshVisibleGroup();
              RefreshModeUi();
 +            char e2e_group[64]{};
 +            std::snprintf(e2e_group, sizeof(e2e_group),
 +                "options active group=%d", ActiveGroupIndex);
-+            srhd_awa::platform::e2e_stage::Log(e2e_group);
++            srhd_awa::platform::stage_log::Log(e2e_group);
          }
      }
  
-@@ -1334,12 +1466,21 @@
+@@ -1334,12 +1465,21 @@
          ValueLabel->SetSize(ClassesImports::Point(ValueLabel->ClientSize.X - Image->ClientSize.X - 10, std::max<std::int32_t>(ValueLabel->ClientSize.Y, Image->ClientSize.Y)));
          Image->SetPosition(ClassesImports::Point(Image->LocalPosition.X, Image->LocalPosition.Y + (std::max<std::int32_t>(ValueLabel->ClientSize.Y, Image->ClientSize.Y) - ValueLabel->ClientSize.Y) / 2));
          GroupNextY[BuildGroupIndex] = GroupNextY[BuildGroupIndex] + ValueLabel->ClientSize.Y + GR_Main::GiScalePixels(5);
@@ -284,11 +283,11 @@
 +            std::snprintf(detail, sizeof(detail),
 +                "options choice selected VSync=%lld",
 +                static_cast<long long>(Sender->UserValue));
-+            srhd_awa::platform::e2e_stage::Log(detail);
++            srhd_awa::platform::stage_log::Log(detail);
          }
          GI_MessageLoop::TObjectGI* Control = GroupPanels[ActiveGroupIndex]->FirstChild;
          while (Control != nullptr) {
-@@ -1363,7 +1504,9 @@
+@@ -1363,7 +1503,9 @@
  
      void TfCfgSettings::OptionChoiceMouseEnter(GI_MessageLoop::TObjectGI* Sender) {
          if (!(pas::class_cast_if<GI_Image::TImageGI*>(Sender) != nullptr)) {
@@ -299,7 +298,7 @@
          }
          if (([&] {
              pas::WideString cpp_string = pas::checked_cast<GI_Image::TImageGI*>(Sender)->GetImagePath();
-@@ -1378,7 +1521,9 @@
+@@ -1378,7 +1520,9 @@
  
      void TfCfgSettings::OptionChoiceMouseLeave(GI_MessageLoop::TObjectGI* Sender) {
          if (!(pas::class_cast_if<GI_Image::TImageGI*>(Sender) != nullptr)) {
@@ -310,7 +309,7 @@
          }
          if (([&] {
              pas::WideString cpp_string = pas::checked_cast<GI_Image::TImageGI*>(Sender)->GetImagePath();
-@@ -1435,7 +1580,7 @@
+@@ -1435,7 +1579,7 @@
          Slider->SetRange(Minimum, Maximum);
          Slider->SetPositionInternal(Position);
          Slider->SetName(CurrentOptionName);
@@ -319,7 +318,7 @@
          GroupNextY[BuildGroupIndex] = GroupNextY[BuildGroupIndex] + Slider->ClientSize.Y + GR_Main::GiScalePixels(6);
          Callback(Slider);
      }
-@@ -1482,6 +1627,12 @@
+@@ -1482,6 +1626,12 @@
              }
              Control = Control->NextSibling;
          }
@@ -332,7 +331,7 @@
          GR_Main::RaiseWideMessage(pas::concat_wide({u"UnitGet Type=", OptionName}));
          return Result;
      }
-@@ -1506,8 +1657,9 @@
+@@ -1506,8 +1656,9 @@
      void TfCfgSettings::FormatResolution(GI_MessageLoop::TObjectGI* Sender) {
          std::int32_t Index{};
          GI_Label::TLabelGI* ValueLabel{};
@@ -344,7 +343,7 @@
              Index = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              if (GR_Main::GameDisplayModes[Index].Width == 0) {
                  const pas::WideString& cpp_arg = pas::concat_wide({ValueLabel->HelpText, aMyFunction::TextHighlightColorTag, u" ", aConst::LocalizedText(u"FormCfgSettings.HelpAuto"_wref.get()), aMyFunction::EndColorTag});
-@@ -1522,8 +1674,9 @@
+@@ -1522,8 +1673,9 @@
      void TfCfgSettings::FormatRobotResolution(GI_MessageLoop::TObjectGI* Sender) {
          std::int32_t Index{};
          GI_Label::TLabelGI* ValueLabel{};
@@ -356,7 +355,7 @@
              Index = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              if (GR_Main::RobotDisplayModes[Index].Width == 0) {
                  const pas::WideString& cpp_arg = pas::concat_wide({ValueLabel->HelpText, aMyFunction::TextHighlightColorTag, u" ", aConst::LocalizedText(u"FormCfgSettings.HelpAuto"_wref.get()), aMyFunction::EndColorTag});
-@@ -1538,8 +1691,9 @@
+@@ -1538,8 +1690,9 @@
      void TfCfgSettings::FormatRobotFsaaSamples(GI_MessageLoop::TObjectGI* Sender) {
          std::int32_t Index{};
          GI_Label::TLabelGI* ValueLabel{};
@@ -368,7 +367,7 @@
              Index = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              {
                  const pas::WideString& replaceColoredToken = aMyFunction::ReplaceColoredToken(ValueLabel->HelpText, u"<Value>"_w, pas::wide_int_to_str(Robot::SupportedMultiSamples[Index]), aMyFunction::TextHighlightColorTag);
-@@ -1557,8 +1711,9 @@
+@@ -1557,8 +1710,9 @@
              float cpp_arg_2 = pas::real_divide(GetOptionValue(u"Contrast"sv) - 50, 5.0E+1L);
              GR_Main::ApplyGammaRamp(cpp_arg, cpp_arg_2);
          }
@@ -380,7 +379,7 @@
              {
                  const pas::WideString& replaceColoredToken = aMyFunction::ReplaceColoredToken(ValueLabel->HelpText, u"<Value>"_w, pas::wide_int_to_str(reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position), aMyFunction::TextHighlightColorTag);
                  GI_Label::TLabelGI* valueLabel = ValueLabel;
-@@ -1575,8 +1730,9 @@
+@@ -1575,8 +1729,9 @@
              float cpp_arg_2 = pas::real_divide(GetOptionValue(u"Contrast"sv) - 50, 5.0E+1L);
              GR_Main::ApplyGammaRamp(cpp_arg, cpp_arg_2);
          }
@@ -392,7 +391,7 @@
              {
                  const pas::WideString& replaceColoredToken = aMyFunction::ReplaceColoredToken(ValueLabel->HelpText, u"<Value>"_w, pas::wide_int_to_str(reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position), aMyFunction::TextHighlightColorTag);
                  GI_Label::TLabelGI* valueLabel = ValueLabel;
-@@ -1587,8 +1743,9 @@
+@@ -1587,8 +1742,9 @@
  
      void TfCfgSettings::FormatInteger(GI_MessageLoop::TObjectGI* Sender) {
          GI_Label::TLabelGI* ValueLabel{};
@@ -404,7 +403,7 @@
              {
                  const pas::WideString& replaceColoredToken = aMyFunction::ReplaceColoredToken(ValueLabel->HelpText, u"<Value>"_w, pas::wide_int_to_str(reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position), aMyFunction::TextHighlightColorTag);
                  GI_Label::TLabelGI* valueLabel = ValueLabel;
-@@ -1601,8 +1758,9 @@
+@@ -1601,8 +1757,9 @@
          std::int32_t Value{};
          pas::WideString Text{};
          GI_Label::TLabelGI* ValueLabel{};
@@ -416,7 +415,7 @@
              Value = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              if (Value == 0) {
                  Text = aConst::LocalizedText(u"FormCfgSettings.TurnSaveStepNever"_wref.get());
-@@ -1635,8 +1793,9 @@
+@@ -1635,8 +1792,9 @@
          std::int32_t Value{};
          pas::WideString Text{};
          GI_Label::TLabelGI* ValueLabel{};
@@ -428,7 +427,7 @@
              Value = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              if (Value <= 0) {
                  Text = aConst::LocalizedText(u"FormCfgSettings.ForsageTurnOffNever"_wref.get());
-@@ -2107,7 +2266,7 @@
+@@ -2107,7 +2265,7 @@
          ModeLeaveTimer = ScheduleCallbackTimer(20, 20, pas::bind_method<&TfCfgSettings::ModeLeaveTimerTick>(this), Sender->UserValue);
      }
  
@@ -437,18 +436,18 @@
          if (ModeLeaveTimer != nullptr) {
              CancelCallbackTimer(ModeLeaveTimer);
              ModeLeaveTimer = nullptr;
-@@ -2140,6 +2299,10 @@
+@@ -2140,6 +2298,10 @@
              }
              ModeButtonState = 0;
          }
 +        char e2e_mode[80]{};
 +        std::snprintf(e2e_mode, sizeof(e2e_mode),
 +            "options mode=%d", SettingsMode);
-+        srhd_awa::platform::e2e_stage::Log(e2e_mode);
++        srhd_awa::platform::stage_log::Log(e2e_mode);
          RefreshModeUi();
          if (SettingsMode == 0) {
              ActiveGroupIndex = 0;
-@@ -2179,6 +2342,9 @@
+@@ -2179,6 +2341,9 @@
          ActiveGroupIndex = 0;
          if (static_cast<std::uint8_t>(SimpleSteamApi::SteamInitialized ^ 1) && GR_Main::RequestedLanguage == u"") {
              Language = EC_Str::ExtractDelimitedPartW(pas::view(GR_Main::AvailableLanguageCodes), GetOptionValue(u"Lang"sv), u","sv);
@@ -458,7 +457,7 @@
              if (GR_Main::SelectedLanguage != Language) {
                  GR_Main::SelectedLanguage = std::move(Language);
                  Text = pas::concat_wide({GR_Main::GetGameUserDirectory(), u"Lang.txt"});
-@@ -2205,8 +2371,10 @@
+@@ -2205,8 +2370,10 @@
                  Globals::ReloadModsRequested = true;
              }
          }
@@ -469,7 +468,7 @@
          GlobalsV::DefaultOrder = GetOptionValue(u"DefaultOrder"sv);
          GR_Main::UserSettingsConfig->SetOrAddParam(u"DefaultOrder"_wref.get(), pas::wide_int_to_str(GlobalsV::DefaultOrder));
          GlobalsV::RightClickOnShip = GetOptionValue(u"RightClickOnShip"sv);
-@@ -2265,6 +2433,7 @@
+@@ -2265,6 +2432,7 @@
          GR_Main::UserSettingsConfig->SetOrAddParam(u"Brightness"_wref.get(), static_cast<pas::WideString>(pas::format("%.2f"_a, GR_Main::DisplayBrightness)));
          GR_Main::UserSettingsConfig->SetOrAddParam(u"Contrast"_wref.get(), static_cast<pas::WideString>(pas::format("%.2f"_a, GR_Main::DisplayContrast)));
          GR_Main::ApplyGammaRamp(GR_Main::DisplayBrightness, GR_Main::DisplayContrast);
@@ -477,7 +476,7 @@
          if (static_cast<std::uint8_t>(GetOptionValue(u"VSync"sv)) != GR_Main::VSyncEnabled) {
              ResetNeeded = true;
              GR_Main::VSyncEnabled = static_cast<std::uint8_t>(GR_Main::VSyncEnabled ^ 1);
-@@ -2280,11 +2449,18 @@
+@@ -2280,11 +2448,18 @@
              GlobalsV::ScaleViewportToWindow = GetOptionValue(u"RenderMode"sv);
              GR_Main::UserSettingsConfig->SetOrAddParam(u"RenderModeScale"_wref.get(), EC_Str::BoolToWideString(GlobalsV::ScaleViewportToWindow));
          }
@@ -498,7 +497,7 @@
          GR_Main::ShowSystemMouse = GetOptionValue(u"SoftwareCursor"sv);
          GR_Main::UserSettingsConfig->SetOrAddParam(u"ShowSystemMouse"_wref.get(), EC_Str::BoolToWideString(GR_Main::ShowSystemMouse));
          Globals::SkipIntro = static_cast<std::uint8_t>(static_cast<std::uint8_t>(GetOptionValue(u"Intro"sv)) ^ 1);
-@@ -2381,16 +2557,25 @@
+@@ -2381,16 +2556,24 @@
          ActiveGroupIndex = 4;
          GR_Main::SelectedRobotDisplayMode = GetOptionValue(u"RobotResolution"sv);
          GR_Main::UserSettingsConfig->SetOrAddParam(u"RobotResolution"_wref.get(), static_cast<pas::WideString>(pas::concat_ansi({SysUtils::Int64ToStr(GR_Main::RobotDisplayModes[GR_Main::SelectedRobotDisplayMode].Width), ",", SysUtils::Int64ToStr(GR_Main::RobotDisplayModes[GR_Main::SelectedRobotDisplayMode].Height)})));
@@ -517,14 +516,13 @@
              GR_Main::UserSettingsConfig->SetOrAddParam(u"RobotAnisotropy"_wref.get(), pas::wide_int_to_str(Robot::RobotAnisotropy));
          }
 +#if defined(__SWITCH__)
-+        srhd_awa::platform::robot_turn::sensitivity=GetOptionValue(u"RobotTurnSensitivity"sv);
-+        GR_Main::UserSettingsConfig->SetOrAddParam(u"RobotTurnSensitivity"_wref.get(),
-+            pas::wide_int_to_str(srhd_awa::platform::robot_turn::sensitivity));
++        srhd_awa::platform::rangers_robot_input_settings::Save(
++            *GR_Main::UserSettingsConfig, GetOptionValue(u"RobotTurnSensitivity"sv));
 +#endif
          Robot::RobotMaxDistance = GetOptionValue(u"RobotMaxDistance"sv);
          GR_Main::UserSettingsConfig->SetOrAddParam(u"RobotMaxDistance"_wref.get(), pas::wide_int_to_str(Robot::RobotMaxDistance));
          GR_Main::RobotBrightness = pas::real_divide(GetOptionValue(u"RobotBrightness"sv) - 50, 5.0E+1L);
-@@ -2445,7 +2630,12 @@
+@@ -2445,7 +2628,12 @@
              }
          }
          if (ResetNeeded && static_cast<std::uint8_t>(RestartNeeded ^ 1)) {
@@ -537,13 +535,13 @@
          }
          if (!RestartNeeded) {
              GlobalsV::RequestedScreenId = GlobalsV::SettingsReturnScreenId;
-@@ -2456,6 +2646,12 @@
+@@ -2456,6 +2644,12 @@
          if (!GlobalsV::HardwareRenderingEnabled) {
              GR_DX::ReleaseAllTextureSurfaces();
          }
 +#if defined(E2E5_HOST_SDL_WINDOW)
 +        if (std::getenv("E2E511_HOST_TOGGLE_HARDWARE"))
-+            srhd_awa::platform::e2e_stage::Log(GlobalsV::HardwareRenderingRequested && !GlobalsV::HardwareRenderingEnabled ?
++            srhd_awa::platform::stage_log::Log(GlobalsV::HardwareRenderingRequested && !GlobalsV::HardwareRenderingEnabled ?
 +                "HOST hardware preference=1 effective renderer=rgb565 PASS" :
 +                "HOST hardware renderer policy FAILED");
 +#endif
@@ -760,7 +758,7 @@
 +#include "menu_shortcut_suffix.hpp"
 +#include "types/GI_Label.hpp"
 +#endif
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
  #include "layout/fGameMenu.hpp"
  #include "types/EC_BlockPar.hpp"
  #include "types/EC_Buf.hpp"
@@ -787,14 +785,14 @@
  
      void TfGameMenu::HelpClicked(GI_MessageLoop::TObjectGI* Sender) {
 +#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
-+        srhd_awa::platform::e2e_stage::Log("game help opened");
++        srhd_awa::platform::stage_log::Log("game help opened");
 +        GI_MessageBox::ShowMessageBoxGI(Globals::GameMenuScreen,
 +            u"Справка Nintendo Switch\nКасание / A: выбор. Y: назад.\n"
 +            u"Аркада: левый стик — полёт, правый — указатель.\n"
 +            u"ZR/ZL — огонь, L/R — смена оружия.\n"
 +            u"Вернуться в игру: кнопка «Продолжить» в этом меню."_w,
 +            GI_MessageBox::mbgOK, 0, 0, 0);
-+        srhd_awa::platform::e2e_stage::Log("game help closed");
++        srhd_awa::platform::stage_log::Log("game help closed");
 +#else
          pas::AnsiString cpp_text{};
          WindowsSdk::ShowWindow(GR_Main::MainWindowHandle, WindowsSdk::SW_MINIMIZE);
@@ -807,12 +805,12 @@
 --- a/fGameSettings.cpp
 +++ b/fGameSettings.cpp
 @@ -1,3 +1,9 @@
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
 +#include <chrono>
 +#include <cstdio>
 +#include <cstdint>
-+#include "e2e3_generation_state.hpp"
-+#include "e2e_generation_probe_host.hpp"
++#include "galaxy_generation_state.hpp"
++#include "galaxy_generation_probe_host.hpp"
  #include "layout/fGameSettings.hpp"
  #include "types/EC_BlockPar.hpp"
  #include "types/EC_Struct.hpp"
@@ -821,7 +819,7 @@
              ControlWord = 0x0000103f;
              System::Set8087CW(ControlWord);
 -            fIntroduction::NewGameGenerationStage = 0;
-+            srhd_awa::platform::e2e3_generation_state::SetStage(0);
++            srhd_awa::platform::galaxy_generation_state::SetStage(0);
              Globals::PlayerStarDayPrepared = true;
              aGalaxy::Galaxy = pas::construct_call<aGalaxy::TGalaxy>(aGalaxy::TGalaxy_Create);
              for (Skill = static_cast<std::uint8_t>(0); Skill <= static_cast<std::uint8_t>(7); ++Skill) {
@@ -830,7 +828,7 @@
              }
              GR_Main::NewGameSeedText = pas::WideString();
 +#if defined(E2E5_HOST_SDL_WINDOW)
-+            srhd_awa::platform::e2e_generation_probe_host::SetGalaxyInput(aGalaxy::Galaxy);
++            srhd_awa::platform::galaxy_generation_probe_host::SetGalaxyInput(aGalaxy::Galaxy);
 +#endif
              aGalaxy::Galaxy->SetCheatPoints(0);
              if (!aGalaxy::Galaxy->CustomRules.Enabled) {
@@ -840,7 +838,7 @@
              aGalaxy::Galaxy->GenerationMachineHash = GR_Main::ComputeMachineFingerprintCRC();
              aGalaxy::Galaxy->InitializeCampaignState();
 -            fIntroduction::NewGameGenerationStage = 1;
-+            srhd_awa::platform::e2e3_generation_state::SetStage(1);
++            srhd_awa::platform::galaxy_generation_state::SetStage(1);
              aGalaxy::PlayerStar = nullptr;
              Stage = 1;
              for (auto cpp_range = pas::for_to<std::int32_t>(1, aConst::GalaxyStarCount); cpp_range.next(I); ) {
@@ -849,14 +847,14 @@
              }
              Stage = 5;
 -            fIntroduction::NewGameGenerationStage = 2;
-+            srhd_awa::platform::e2e3_generation_state::SetStage(2);
-+            srhd_awa::platform::e2e3_generation_state::Work(2, 0, pas::list_count(aGalaxy::Galaxy->Stars));
++            srhd_awa::platform::galaxy_generation_state::SetStage(2);
++            srhd_awa::platform::galaxy_generation_state::Work(2, 0, pas::list_count(aGalaxy::Galaxy->Stars));
              SpecialStar = nullptr;
              HomePlanet = nullptr;
              MaximumDistance = 0;
              N = 0;
              for (auto cpp_range_4 = pas::for_to<std::int32_t>(0, pas::list_count(aGalaxy::Galaxy->Stars) - 1); cpp_range_4.next(I); ) {
-+                srhd_awa::platform::e2e3_generation_state::Work(2, I, pas::list_count(aGalaxy::Galaxy->Stars));
++                srhd_awa::platform::galaxy_generation_state::Work(2, I, pas::list_count(aGalaxy::Galaxy->Stars));
                  Star = pas::list_at<aGalaxy::TStar>(aGalaxy::Galaxy->Stars, I);
                  if (Star != SpecialStar) {
                      Star->GenerateSystemContents(false);
@@ -865,12 +863,12 @@
              pas::list_at<aGalaxy::TStar>(aGalaxy::Galaxy->Stars, 71)->Status.ControlFaction = aGalaxyStruct::sfPirates;
              Stage = 12;
 -            fIntroduction::NewGameGenerationStage = 3;
-+            srhd_awa::platform::e2e3_generation_state::SetStage(3);
-+            srhd_awa::platform::e2e3_generation_state::Work(3, 0, pas::list_count(aGalaxy::Galaxy->Constellations));
++            srhd_awa::platform::galaxy_generation_state::SetStage(3);
++            srhd_awa::platform::galaxy_generation_state::Work(3, 0, pas::list_count(aGalaxy::Galaxy->Constellations));
              aGalaxy::Galaxy->AssignTextQuestsToPlanets();
              aGalaxy::Galaxy->InitializeConstellationDistanceTiers();
              for (auto cpp_range_16 = pas::for_to<std::int32_t>(0, pas::list_count(aGalaxy::Galaxy->Constellations) - 1); cpp_range_16.next(I); ) {
-+                srhd_awa::platform::e2e3_generation_state::Work(3, I, pas::list_count(aGalaxy::Galaxy->Constellations));
++                srhd_awa::platform::galaxy_generation_state::Work(3, I, pas::list_count(aGalaxy::Galaxy->Constellations));
                  Constellation = pas::list_at<aGalaxy::TConstellation>(aGalaxy::Galaxy->Constellations, I);
                  if (Constellation->SharesOutlineSegment(aPlayer::GetPlayer()->HomePlanet->CurrentStar->Constellation)) {
                      Constellation->Visible = true;
@@ -879,10 +877,10 @@
              }
              Stage = 13;
 -            fIntroduction::NewGameGenerationStage = 4;
-+            srhd_awa::platform::e2e3_generation_state::SetStage(4);
-+            srhd_awa::platform::e2e3_generation_state::Work(4, 0, pas::list_count(aGalaxy::Galaxy->Planets));
++            srhd_awa::platform::galaxy_generation_state::SetStage(4);
++            srhd_awa::platform::galaxy_generation_state::Work(4, 0, pas::list_count(aGalaxy::Galaxy->Planets));
              for (auto cpp_range_17 = pas::for_to<std::int32_t>(0, pas::list_count(aGalaxy::Galaxy->Planets) - 1); cpp_range_17.next(I); ) {
-+                srhd_awa::platform::e2e3_generation_state::Work(4, I, pas::list_count(aGalaxy::Galaxy->Planets));
++                srhd_awa::platform::galaxy_generation_state::Work(4, I, pas::list_count(aGalaxy::Galaxy->Planets));
                  Planet = pas::list_at<aPlanet::TPlanet>(aGalaxy::Galaxy->Planets, I);
                  if ((Planet->IsCoalitionOwned || Planet->OwnerId == aGalaxyStruct::oiPirate) && Planet->CurrentStar->Status.ControlFaction == aGalaxyStruct::sfDominators) {
                      Planet->OwnerId = aGalaxyStruct::oiDominator;
@@ -891,7 +889,7 @@
              }
              Stage = 14;
 -            fIntroduction::NewGameGenerationStage = 5;
-+            srhd_awa::platform::e2e3_generation_state::SetStage(5);
++            srhd_awa::platform::galaxy_generation_state::SetStage(5);
              {
                  aGalaxy::TStar* currentStar = aPlayer::GetPlayer()->CurrentStar;
                  aRuins::TRuins* cpp_arg_2 = pas::construct_call<aRuins::TRuins>(aRuins::TRuins_Create);
@@ -900,14 +898,14 @@
              aGalaxy::TGalaxy::RunConfigOnStartHandlers();
              aGalaxy::TGalaxy::AppendIntegritySnapshot();
 -            fIntroduction::NewGameGenerationStage = 6;
-+            srhd_awa::platform::e2e3_generation_state::SetStage(6);
-+            srhd_awa::platform::e2e3_generation_state::Work(6, 0, aGalaxyStruct::GalaxyWarmupTurns);
++            srhd_awa::platform::galaxy_generation_state::SetStage(6);
++            srhd_awa::platform::galaxy_generation_state::Work(6, 0, aGalaxyStruct::GalaxyWarmupTurns);
              Stage = 17;
-+            srhd_awa::platform::e2e_stage::Log("generation warmup initial-galaxy-turn begin");
++            srhd_awa::platform::stage_log::Log("generation warmup initial-galaxy-turn begin");
              aCalc::CalculateGalaxyTurnAndWait();
-+            srhd_awa::platform::e2e_stage::Log("generation warmup initial-galaxy-turn done");
++            srhd_awa::platform::stage_log::Log("generation warmup initial-galaxy-turn done");
 +#if defined(E2E5_HOST_SDL_WINDOW)
-+            srhd_awa::platform::e2e_generation_probe_host::Checkpoint(aGalaxy::Galaxy, 0);
++            srhd_awa::platform::galaxy_generation_probe_host::Checkpoint(aGalaxy::Galaxy, 0);
 +#endif
              if (GR_Main::ExitScreenLoop) {
                  return;
@@ -919,7 +917,7 @@
 +                    char detail[96]{};
 +                    std::snprintf(detail, sizeof(detail), "generation warmup turn=%d/%d begin",
 +                        I, aGalaxyStruct::GalaxyWarmupTurns);
-+                    srhd_awa::platform::e2e_stage::Log(detail);
++                    srhd_awa::platform::stage_log::Log(detail);
 +                }
                  if (I % 20 == 0) {
                      SysUtilsImports::Sleep(1u);
@@ -935,18 +933,18 @@
                  aCalc::CalculateGalaxyTurnAndWait();
 +                e2e_galaxy_turn_us += std::chrono::duration_cast<std::chrono::microseconds>(
 +                    std::chrono::steady_clock::now() - e2e_galaxy_turn_begin).count();
-+                srhd_awa::platform::e2e3_generation_state::Work(6, I, aGalaxyStruct::GalaxyWarmupTurns);
++                srhd_awa::platform::galaxy_generation_state::Work(6, I, aGalaxyStruct::GalaxyWarmupTurns);
                  if (GR_Main::ExitScreenLoop) {
                      return;
 +                }
 +#if defined(E2E5_HOST_SDL_WINDOW)
-+                srhd_awa::platform::e2e_generation_probe_host::Checkpoint(aGalaxy::Galaxy, I);
++                srhd_awa::platform::galaxy_generation_probe_host::Checkpoint(aGalaxy::Galaxy, I);
 +#endif
 +                if (I == 1 || I % 25 == 0) {
 +                    char detail[96]{};
 +                    std::snprintf(detail, sizeof(detail), "generation warmup turn=%d/%d done",
 +                        I, aGalaxyStruct::GalaxyWarmupTurns);
-+                    srhd_awa::platform::e2e_stage::Log(detail);
++                    srhd_awa::platform::stage_log::Log(detail);
 +                }
 +                if (I % 25 == 0) {
 +                    char detail[128]{};
@@ -954,7 +952,7 @@
 +                        "generation warmup segment=%d player_us=%llu galaxy_us=%llu",
 +                        I / 25, static_cast<unsigned long long>(e2e_player_turn_us),
 +                        static_cast<unsigned long long>(e2e_galaxy_turn_us));
-+                    srhd_awa::platform::e2e_stage::Log(detail);
++                    srhd_awa::platform::stage_log::Log(detail);
 +                    e2e_player_turn_us = e2e_galaxy_turn_us = 0;
                  }
              }
@@ -973,9 +971,9 @@
              aPlayer::GetPlayer()->RefreshStorageBubbles();
              aScript::RunGlobalScriptsForContext(aPlayer::GetPlayer()->CurrentStar, 0);
 -            fIntroduction::NewGameGenerationStage = 8;
-+            srhd_awa::platform::e2e3_generation_state::SetStage(8);
++            srhd_awa::platform::galaxy_generation_state::SetStage(8);
 +#if defined(E2E5_HOST_SDL_WINDOW)
-+            srhd_awa::platform::e2e_generation_probe_host::Final(aGalaxy::Galaxy);
++            srhd_awa::platform::galaxy_generation_probe_host::Final(aGalaxy::Galaxy);
 +#endif
          } catch (...) {
              auto cpp_exception = pas::caught_object();
@@ -988,26 +986,27 @@
 -            }
 +                GR_Main::AppendLogLineThreadSafe("Galaxy create exception, non-game exception"_a);
 +            }
-+            srhd_awa::platform::e2e3_generation_state::Fail(Stage);
++            srhd_awa::platform::galaxy_generation_state::Fail(Stage);
          }
      }
  
 --- a/fGameSettings2.cpp
 +++ b/fGameSettings2.cpp
-@@ -1,3 +1,4 @@
-+#include "e2e3_generation_state.hpp"
+@@ -1,3 +1,5 @@
++#include "galaxy_generation_state.hpp"
++#include "stage_log.hpp"
  #include "layout/fGameSettings2.hpp"
  #include "types/EC_BlockPar.hpp"
  #include "types/GI_Edit.hpp"
-@@ -297,6 +298,7 @@
+@@ -297,6 +299,7 @@
      }
  
      void TfGameSettings2::OnOpen() {
-+        srhd_awa::platform::e2e_stage::LogE2E3("game_settings status=open");
++        srhd_awa::platform::stage_log::LogCampaignTrace("game_settings status=open");
          std::int32_t I{};
          std::int32_t Value{};
          pas::WideString Text{};
-@@ -1159,13 +1161,14 @@
+@@ -1159,13 +1162,14 @@
                  cpp_with_2->MouseLeaveCallback = pas::bind_static_method<&TfGameSettings2::IronWillMouseLeave>(this);
                  cpp_with_2->HelpCallback = pas::bind_method<&TfGameSettings2::ShowControlHelp>(this);
              }
@@ -1024,7 +1023,7 @@
          }
          IronWill = static_cast<std::uint8_t>(IronWill ^ 1);
          if (IronWill) {
-@@ -1190,7 +1193,8 @@
+@@ -1190,7 +1194,8 @@
  
      void TfGameSettings2::IronWillMouseEnter(GI_MessageLoop::TObjectGI* Sender) {
          if (!(pas::class_cast_if<GI_Image::TImageGI*>(Sender) != nullptr)) {
@@ -1034,7 +1033,7 @@
          }
          if (([&] {
              pas::WideString cpp_string = pas::checked_cast<GI_Image::TImageGI*>(Sender)->GetImagePath();
-@@ -1205,7 +1209,8 @@
+@@ -1205,7 +1210,8 @@
  
      void TfGameSettings2::IronWillMouseLeave(GI_MessageLoop::TObjectGI* Sender) {
          if (!(pas::class_cast_if<GI_Image::TImageGI*>(Sender) != nullptr)) {
@@ -1044,7 +1043,7 @@
          }
          if (([&] {
              pas::WideString cpp_string = pas::checked_cast<GI_Image::TImageGI*>(Sender)->GetImagePath();
-@@ -1258,7 +1263,7 @@
+@@ -1258,7 +1264,7 @@
          GI_Main::BreakUiMessage();
      }
  
@@ -1053,25 +1052,25 @@
          std::int32_t Level{};
          std::int32_t I{};
          if (pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"LevelOpen"sv))->Active) {
-@@ -1643,7 +1648,9 @@
+@@ -1643,7 +1649,9 @@
          for (I = 0; I <= 1; ++I) {
              Globals::NewGameGenerationThread->StartingSkills[I] = StartingSkills[I];
          }
-+        srhd_awa::platform::e2e3_generation_state::Reset();
++        srhd_awa::platform::galaxy_generation_state::Reset();
          Globals::NewGameGenerationThread->Start();
-+        srhd_awa::platform::e2e_stage::LogE2E3("generation worker=start-requested");
++        srhd_awa::platform::stage_log::LogCampaignTrace("generation worker=start-requested");
      }
  
      void TfGameSettings2::ApplyClicked(GI_MessageLoop::TObjectGI* Sender) {
-@@ -1750,6 +1757,7 @@
+@@ -1750,6 +1758,7 @@
                  }
                  GR_DX::ReleaseAllTextureSurfaces();
                  GR_Main::NewGameSettingsConfig->SaveTextFile(FileName.pchar(), true, false);
-+                srhd_awa::platform::e2e_stage::LogE2E3("game_settings action=apply settings=saved");
++                srhd_awa::platform::stage_log::LogCampaignTrace("game_settings action=apply settings=saved");
                  if (Globals::NewGameGenerationThread != nullptr) {
                      pas::free(Globals::NewGameGenerationThread);
                      Globals::NewGameGenerationThread = nullptr;
-@@ -2073,12 +2081,13 @@
+@@ -2073,12 +2082,13 @@
          CaptionLabel->SetSize(ClassesImports::Point(CaptionLabel->ClientSize.X - ChoiceImage->ClientSize.X - 10, std::max<std::int32_t>(CaptionLabel->ClientSize.Y, ChoiceImage->ClientSize.Y)));
          ChoiceImage->SetPosition(ClassesImports::Point(ChoiceImage->LocalPosition.X, ChoiceImage->LocalPosition.Y + (std::max<std::int32_t>(CaptionLabel->ClientSize.Y, ChoiceImage->ClientSize.Y) - CaptionLabel->ClientSize.Y) / 2));
          ExtendedGroupNextY[BuildExtendedGroup] = ExtendedGroupNextY[BuildExtendedGroup] + CaptionLabel->ClientSize.Y + GR_Main::GiScalePixels(5);
@@ -1087,7 +1086,7 @@
          }
          GI_MessageLoop::TObjectGI* Control = ExtendedGroupPanels[ActiveExtendedGroup]->FirstChild;
          while (Control != nullptr) {
-@@ -2136,7 +2145,7 @@
+@@ -2136,7 +2146,7 @@
          Slider->SetRange(Minimum, Maximum);
          Slider->SetPositionInternal(Position);
          Slider->SetName(CurrentExtendedOption);
@@ -1096,7 +1095,7 @@
          ExtendedGroupNextY[BuildExtendedGroup] = ExtendedGroupNextY[BuildExtendedGroup] + Slider->ClientSize.Y + GR_Main::GiScalePixels(6);
          Callback(Slider);
      }
-@@ -2180,16 +2189,18 @@
+@@ -2180,16 +2190,18 @@
      }
  
      void TfGameSettings2::FormatExtendedInteger(GI_MessageLoop::TObjectGI* Sender) {
@@ -1119,7 +1118,7 @@
              Value = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              if (Value == 0) {
                  const pas::WideString& cpp_arg = pas::concat_wide({cpp_with->HelpText, aMyFunction::TextHighlightColorTag, u" ", aConst::LocalizedText(u"FormGameSet2.Extended.HelpAuto"_wref.get()), aMyFunction::EndColorTag});
-@@ -2205,8 +2216,9 @@
+@@ -2205,8 +2217,9 @@
  
      void TfGameSettings2::FormatExtendedDifficultyPercent(GI_MessageLoop::TObjectGI* Sender) {
          std::int32_t Value{};
@@ -1131,7 +1130,7 @@
              Value = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              cpp_with->SetText(pas::concat_wide({cpp_with->HelpText, aMyFunction::TextHighlightColorTag, u" ", pas::wide_int_to_str(50 + System::Round(Value * 6.25L)), u"%", aMyFunction::EndColorTag}));
          }
-@@ -2214,8 +2226,9 @@
+@@ -2214,8 +2227,9 @@
  
      void TfGameSettings2::FormatExtendedPercent(GI_MessageLoop::TObjectGI* Sender) {
          std::int32_t Value{};
@@ -1200,16 +1199,17 @@
  
 --- a/fIntroduction.cpp
 +++ b/fIntroduction.cpp
-@@ -1,3 +1,8 @@
+@@ -1,3 +1,9 @@
 +#include <array>
 +#include <cstdlib>
-+#include "e2e3_generation_state.hpp"
++#include "galaxy_generation_state.hpp"
++#include "stage_log.hpp"
 +#include "renderer_platform.hpp"
 +#include "units/MMSystem.hpp"
  #include "layout/fIntroduction.hpp"
  #include "types/EC_Thread.hpp"
  #include "types/GI_GraphBuf.hpp"
-@@ -25,6 +30,35 @@
+@@ -25,6 +31,35 @@
  #include "units/fIntroduction.hpp"
  
  namespace fIntroduction {
@@ -1245,7 +1245,7 @@
      std::int32_t IntroductionPulseCounter = 0;
  
      // Shared with TThreadCreateNewGame; stage 8 means generation completed.
-@@ -100,6 +134,33 @@
+@@ -100,6 +135,33 @@
      }
  
      void TfIntroduction::OnOpen() {
@@ -1268,18 +1268,18 @@
 +                        "HOST label-bounds stage=%d state=%d width=%d height=%d control_width=%d control_height=%d fits=%u",
 +                        i + 1, state, size.X, size.Y, label->ClientSize.X, label->ClientSize.Y,
 +                        static_cast<unsigned>(size.X + 4 <= label->ClientSize.X && size.Y <= label->ClientSize.Y));
-+                    srhd_awa::platform::e2e_stage::Log(detail);
++                    srhd_awa::platform::stage_log::Log(detail);
 +                }
 +                label->SetText(e2e_progress_labels[i]);
 +                label->SetSize(e2e_progress_sizes[i]);
 +            }
 +#endif
 +        }
-+        srhd_awa::platform::e2e_stage::LogE2E3("introduction status=open");
++        srhd_awa::platform::stage_log::LogCampaignTrace("introduction status=open");
          std::int32_t I{};
          pas::WideString Text{};
          DisplayedGenerationStage = 0;
-@@ -164,7 +225,7 @@
+@@ -164,7 +226,7 @@
              BackgroundTimer = nullptr;
          }
          if (GlobalsV::AnimMainFon) {
@@ -1288,7 +1288,7 @@
          }
          IntroductionPulseRed = 20;
          IntroductionPulseGreen = 30;
-@@ -174,6 +235,18 @@
+@@ -174,6 +236,18 @@
      }
  
      void TfIntroduction::OnClose() {
@@ -1307,15 +1307,15 @@
          if (ContinueBlinkTimer != nullptr) {
              CancelCallbackTimer(ContinueBlinkTimer);
              ContinueBlinkTimer = nullptr;
-@@ -200,7 +273,14 @@
+@@ -200,7 +274,14 @@
          }
      }
  
 -    void TfIntroduction::UpdateGenerationProgress(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
 +    void TfIntroduction::UpdateGenerationProgress(GI_MessageLoop::PCallbackTimerGI Timer, std::intptr_t UserData) {
 +        if (Globals::NewGameGenerationThread != nullptr &&
-+            srhd_awa::platform::e2e3_generation_state::Failed()) {
-+            srhd_awa::platform::e2e_stage::LogE2E3("generation status=failed return=new_game_settings");
++            srhd_awa::platform::galaxy_generation_state::Failed()) {
++            srhd_awa::platform::stage_log::LogCampaignTrace("generation status=failed return=new_game_settings");
 +            GlobalsV::RequestedScreenId = GlobalsV::screenNewGame;
 +            RequestClose(1);
 +            return;
@@ -1323,12 +1323,12 @@
          std::int32_t Delta{};
          float Amount{};
          if (IntroductionPulseCounter > 50) {
-@@ -217,10 +297,27 @@
+@@ -217,10 +298,27 @@
              IntroductionPulseGreen = 30;
              IntroductionPulseBlue = 50;
          }
 +        for (int work_stage = 0; work_stage < 8; ++work_stage) {
-+            const auto state = srhd_awa::platform::e2e3_generation_state::Progress(work_stage);
++            const auto state = srhd_awa::platform::galaxy_generation_state::Progress(work_stage);
 +            if (state == 0 || state == e2e_progress_states[work_stage]) continue;
 +            auto* label = pas::checked_cast<GI_Label::TLabelGI*>(GetByName(pas::view(
 +                static_cast<pas::WideString>(pas::concat_ansi({"MCW", SysUtils::IntToStr(work_stage + 1)})))));
@@ -1341,25 +1341,25 @@
 +            std::snprintf(progress_detail, sizeof(progress_detail),
 +                "HOST generation label=%d state=%d content_width=%d control_width=%d",
 +                work_stage + 1, state, content.X, label->ClientSize.X);
-+            srhd_awa::platform::e2e_stage::Log(progress_detail);
++            srhd_awa::platform::stage_log::Log(progress_detail);
 +#endif
 +        }
          ProgressPulsePhase = ProgressPulsePhase + 0.05L;
          if (ProgressPulsePhase >= 1.0L) {
              ProgressPulsePhase = 0.0f;
 -            if (DisplayedGenerationStage < NewGameGenerationStage) {
-+            if (DisplayedGenerationStage < srhd_awa::platform::e2e3_generation_state::Stage()) {
++            if (DisplayedGenerationStage < srhd_awa::platform::galaxy_generation_state::Stage()) {
                  ++DisplayedGenerationStage;
                  if (DisplayedGenerationStage + 0 >= 1 && DisplayedGenerationStage + 0 <= 8) {
                      GetByName(pas::view(static_cast<pas::WideString>(pas::concat_ansi({"ICW", SysUtils::IntToStr(DisplayedGenerationStage)}))))->SetActive(true);
-@@ -249,9 +346,28 @@
+@@ -249,9 +347,28 @@
                  GI_GraphButton::TGraphButtonGI* Ok = pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"Ok"sv));
                  Ok->SetHovered(false);
                  Ok->SetDisabled(false);
 +#if defined(E2E5_HOST_SDL_WINDOW)
-+                srhd_awa::platform::e2e3_generation_state::g_host_continue_ready.store(true);
++                srhd_awa::platform::galaxy_generation_state::g_host_continue_ready.store(true);
 +                if (std::getenv("E2E511_HOST_MUSIC_OOM")) {
-+                    srhd_awa::platform::e2e_stage::Log("HOST post-generation optional music request");
++                    srhd_awa::platform::stage_log::Log("HOST post-generation optional music request");
 +                    GR_Main::MusicManager->PlayFile(u"music/logo.dat"_w);
 +                }
 +#endif
@@ -1370,18 +1370,18 @@
 +                    Ok->HitTestBounds.Right, Ok->HitTestBounds.Bottom,
 +                    static_cast<unsigned>(Ok->Active), static_cast<unsigned>(Ok->Disabled),
 +                    static_cast<unsigned>(Ok->HitKind),
-+                    srhd_awa::platform::e2e3_generation_state::Stage(),
++                    srhd_awa::platform::galaxy_generation_state::Stage(),
 +                    static_cast<unsigned>(Globals::NewGameGenerationThread && Globals::NewGameGenerationThread->IsRunning()));
-+                srhd_awa::platform::e2e_stage::LogE2E3(detail);
++                srhd_awa::platform::stage_log::LogCampaignTrace(detail);
              }
              if (Globals::NewGameGenerationThread != nullptr) {
-+                srhd_awa::platform::e2e_stage::LogE2E3("introduction worker_release=begin post_generation_pending=1");
++                srhd_awa::platform::stage_log::LogCampaignTrace("introduction worker_release=begin post_generation_pending=1");
                  pas::free(Globals::NewGameGenerationThread);
-+                srhd_awa::platform::e2e_stage::LogE2E3("introduction worker_release=end");
++                srhd_awa::platform::stage_log::LogCampaignTrace("introduction worker_release=end");
                  Globals::NewGameGenerationThread = nullptr;
              }
              RootUiObject->ProcessMouseMove(0u, ClassesImports::Point(-1, -1));
-@@ -261,10 +377,32 @@
+@@ -261,10 +378,32 @@
                  ContinueBlinkTimer = nullptr;
              }
              ContinueBlinkTimer = ScheduleCallbackTimer(200, 200, pas::bind_method<&TfIntroduction::BlinkContinueButton>(this), 0);
@@ -1389,7 +1389,7 @@
 -    }
 -
 -    void TfIntroduction::BlinkContinueButton(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {
-+            srhd_awa::platform::e2e_stage::LogE2E3("introduction post_generation_pending=0 ready=1");
++            srhd_awa::platform::stage_log::LogCampaignTrace("introduction post_generation_pending=0 ready=1");
 +        }
 +    }
 +
@@ -1402,7 +1402,7 @@
 +            char detail[320]{};
 +            std::snprintf(detail, sizeof(detail),
 +                "introduction ui_snapshot stage=%d worker_present=%u memory_snapshot=%u exit_code=%d root_active=%u cursor_active=%u cursor=%d,%d ok_active=%u ok_disabled=%u presentations=%llu rgb565_hash=%016llx",
-+                srhd_awa::platform::e2e3_generation_state::Stage(),
++                srhd_awa::platform::galaxy_generation_state::Stage(),
 +                static_cast<unsigned>(Globals::NewGameGenerationThread != nullptr),
 +                static_cast<unsigned>(GlobalsV::MemorySnapshotActive), ExitCode,
 +                static_cast<unsigned>(RootUiObject && RootUiObject->Active),
@@ -1412,13 +1412,13 @@
 +                static_cast<unsigned>(ok->Active), static_cast<unsigned>(ok->Disabled),
 +                static_cast<unsigned long long>(srhd_awa::platform::renderer_platform::PresentationCount()),
 +                static_cast<unsigned long long>(srhd_awa::platform::renderer_platform::LastPresentationHash()));
-+            srhd_awa::platform::e2e_stage::LogE2E3(detail);
++            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
 +        }
 +
          pas::WideString Enter{};
          pas::WideString Leave{};
          {
-@@ -279,7 +417,7 @@
+@@ -279,7 +418,7 @@
          }
      }
  
@@ -1427,7 +1427,7 @@
          float Limit{};
          {
              GI_GraphBuf::TGraphBufGI* GBText = pas::checked_cast<GI_GraphBuf::TGraphBufGI*>(GetByName(u"GBText"sv));
-@@ -294,9 +432,19 @@
+@@ -294,9 +433,19 @@
          }
      }
  
@@ -1449,15 +1449,15 @@
          {
              GI_MessageLoop::TObjectGI* ImageFon1 = GetByName(u"ImageFon1"sv);
              Offset = pas::imod(BackgroundScrollOffset, ImageFon1->ClientSize.X);
-@@ -316,6 +464,7 @@
+@@ -316,6 +465,7 @@
      }
  
      void TfIntroduction::ContinueClicked(GI_MessageLoop::TObjectGI* Sender) {
-+        srhd_awa::platform::e2e_stage::LogE2E3("introduction continue_callback_invoked=1");
++        srhd_awa::platform::stage_log::LogCampaignTrace("introduction continue_callback_invoked=1");
          GR_DX::ReleaseAllTextureSurfaces();
          if (aPlayer::GetPlayer()->DockedTo != nullptr) {
              GlobalsV::RequestedScreenId = GlobalsV::screenRuinsTalk;
-@@ -326,6 +475,12 @@
+@@ -326,6 +476,12 @@
          } else {
              GlobalsV::RequestedScreenId = GlobalsV::screenPlanet;
          }
@@ -1465,7 +1465,7 @@
 +            char detail[80]{};
 +            std::snprintf(detail, sizeof(detail), "introduction action=continue requested=%u",
 +                          static_cast<unsigned>(GlobalsV::RequestedScreenId));
-+            srhd_awa::platform::e2e_stage::LogE2E3(detail);
++            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
 +        }
          RequestClose(1);
      }
@@ -1505,7 +1505,7 @@
 +#include <atomic>
 +#include "win32_compat_sync.hpp"
 +#include "clock.hpp"
-+#include "e2e5_failure_diagnostics.hpp"
++#include "failure_diagnostics.hpp"
  #include "layout/fLoad.hpp"
  #include "types/EC_BlockPar.hpp"
  #include "types/EC_Cache.hpp"
@@ -1522,7 +1522,7 @@
                      pas::free(Second);
                      pas::list_delete(PendingLoads, J);
                  } else {
-@@ -194,20 +194,38 @@
+@@ -194,20 +194,42 @@
          EC_Cache::TCacheControlEC* Control{};
          if (Self->PendingLoads != nullptr) {
              Count = pas::list_count(Self->PendingLoads);
@@ -1537,14 +1537,15 @@
                      SysUtilsImports::Sleep(100u);
                  }
                  Control = pas::list_at<EC_Cache::TCacheControlEC>(Self->PendingLoads, I);
-+                char e2e_key[160]{};
-+                const auto e2e_view = pas::view(Control->CacheKey);
-+                for (std::size_t j = 0; j < e2e_view.size() && j + 1 < sizeof(e2e_key); ++j)
-+                    e2e_key[j] = e2e_view[j] < 128 ? static_cast<char>(e2e_view[j]) : '?';
-+                char e2e_detail[256]{};
-+                std::snprintf(e2e_detail, sizeof(e2e_detail), "loader begin index=%d total=%d key=%s", I, Count, e2e_key);
-+                srhd_awa::platform::e2e5_failure_diagnostics::Write(e2e_detail);
-+                const auto e2e_started = srhd_awa::platform::clock::Microseconds();
++                std::array<char, 160> key{};
++                std::uint64_t started{};
++                if constexpr (srhd_awa::platform::failure_diagnostics::ResourceDetails) {
++                    srhd_awa::platform::failure_diagnostics::CacheKey(key, pas::view(Control->CacheKey));
++                    char detail[256]{};
++                    std::snprintf(detail, sizeof(detail), "loader begin index=%d total=%d key=%s", I, Count, key.data());
++                    srhd_awa::platform::failure_diagnostics::ResourceTrace("loader_begin", detail);
++                    started = srhd_awa::platform::clock::Microseconds();
++                }
                  if (static_cast<std::uint8_t>(GR_Main::ExitScreenLoop ^ 1) && static_cast<std::uint8_t>(Self->IsStopRequested() ^ 1)) {
                      Control->AcquireData();
                      Control->Release();
@@ -1556,16 +1557,19 @@
 -            pas::free(Self->PendingLoads);
 -            Self->PendingLoads = nullptr;
 +                std::atomic_ref<std::int32_t>(Self->CompletedLoadCount).fetch_add(1);
-+                std::snprintf(e2e_detail, sizeof(e2e_detail), "loader end completed=%d total=%d elapsed_us=%llu key=%s",
-+                    std::atomic_ref<std::int32_t>(Self->CompletedLoadCount).load(), Count,
-+                    static_cast<unsigned long long>(srhd_awa::platform::clock::Microseconds() - e2e_started), e2e_key);
-+                srhd_awa::platform::e2e5_failure_diagnostics::Write(e2e_detail);
++                if constexpr (srhd_awa::platform::failure_diagnostics::ResourceDetails) {
++                    char detail[256]{};
++                    std::snprintf(detail, sizeof(detail), "loader end completed=%d total=%d elapsed_us=%llu key=%s",
++                        std::atomic_ref<std::int32_t>(Self->CompletedLoadCount).load(), Count,
++                        static_cast<unsigned long long>(srhd_awa::platform::clock::Microseconds() - started), key.data());
++                    srhd_awa::platform::failure_diagnostics::ResourceTrace("loader_end", detail);
++                }
 +            }
 +
          }
      }
  
-@@ -217,9 +235,14 @@
+@@ -217,9 +239,14 @@
              WaitForIdle(WindowsSdk::INFINITE);
          }
          PendingLoads = Loads;
@@ -1576,12 +1580,12 @@
 +        // Resource decoding otherwise competes with the UI on its default core
 +        // at priority 46. Use the same allowed non-UI core as the idle calculator.
 +        const bool e2e_loader_core = srhd_awa::platform::win32_compat::PreferCalculationCore(ThreadHandle);
-+        srhd_awa::platform::e2e5_failure_diagnostics::Write(e2e_loader_core ?
++        srhd_awa::platform::failure_diagnostics::Write(e2e_loader_core ?
 +            "cache-loader affinity applied=1" : "cache-loader affinity applied=0");
          if (StartImmediately) {
              Start();
          }
-@@ -263,7 +286,11 @@
+@@ -263,7 +290,11 @@
          if (Globals::SkipIntro) {
              IntroFinished = true;
          }
@@ -1594,7 +1598,7 @@
              GR_Main::MusicManager->RequestFadeOut();
          }
          LoadProgress = 0.0f;
-@@ -362,10 +389,10 @@
+@@ -362,10 +393,10 @@
          GlobalsV::PostLoadScreenId = GlobalsV::screenNone;
      }
  
@@ -1607,7 +1611,7 @@
              } else {
                  LoadingFinished = true;
                  LoadProgress = 1.0f;
-@@ -485,7 +512,7 @@
+@@ -485,7 +516,7 @@
          IntroTimer = ScheduleCallbackTimer(5, 5, pas::bind_method<&TfLoad::UpdateIntro>(this), 0);
      }
  
@@ -1624,7 +1628,7 @@
 +#include "menu_shortcut_suffix.hpp"
 +#include "types/GI_Label.hpp"
 +#endif
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
 +#include "win32_compat_messages.hpp"
 +#include <cstdio>
  #include "layout/fMainForm.hpp"
@@ -1678,7 +1682,7 @@
 +                button->SetCaption(pas::WideString(trimmed));
 +        }
 +#endif
-+        srhd_awa::platform::e2e_stage::LogE2E3("main_menu status=open");
++        srhd_awa::platform::stage_log::LogCampaignTrace("main_menu status=open");
          std::int32_t I{};
          GR_Main::SuppressModRetryPrompt = true;
          LoadPanel->OnOpen();
@@ -1695,7 +1699,7 @@
 +                button->HitTestBounds.Left, button->HitTestBounds.Top,
 +                button->HitTestBounds.Right, button->HitTestBounds.Bottom,
 +                static_cast<unsigned>(button->Active));
-+            srhd_awa::platform::e2e_stage::LogE2E3(detail);
++            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
 +        }
 +#endif
          pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"Load"sv))->UpCallback = pas::bind_method<&TfMainForm::LoadGameClicked>(this);
@@ -1708,7 +1712,7 @@
 +                button->HitTestBounds.Left, button->HitTestBounds.Top,
 +                button->HitTestBounds.Right, button->HitTestBounds.Bottom,
 +                static_cast<unsigned>(button->Active));
-+            srhd_awa::platform::e2e_stage::LogE2E3(detail);
++            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
 +        }
 +#endif
          pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"Settings"sv))->UpCallback = pas::bind_method<&TfMainForm::SettingsClicked>(this);
@@ -1723,7 +1727,7 @@
 +            std::snprintf(detail, sizeof(detail),
 +                "menu_action=New press_id=%llu result=accepted requested=new_game",
 +                static_cast<unsigned long long>(srhd_awa::platform::win32_compat::CurrentPressId()));
-+            srhd_awa::platform::e2e_stage::LogE2E3(detail);
++            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
 +        }
          RequestClose(1);
      }
@@ -1732,7 +1736,7 @@
              }
          } else if (Key == 'N' || Key == WindowsSdk::VK_RETURN) {
              reinterpret_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"New"sv))->ExecuteOnPressCode();
-+            srhd_awa::platform::e2e_stage::LogE2E3("menu_action=New source=keyboard key=Enter");
++            srhd_awa::platform::stage_log::LogCampaignTrace("menu_action=New source=keyboard key=Enter");
              NewGameClicked(nullptr);
          } else if (Key == 'C') {
              reinterpret_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"Settings"sv))->ExecuteOnPressCode();
@@ -1877,7 +1881,7 @@
 --- a/fPanelMain.cpp
 +++ b/fPanelMain.cpp
 @@ -1,3 +1,4 @@
-+#include "e2e59_turn_profile.hpp"
++#include "campaign_profiling.hpp"
  #include "layout/fPanelMain.hpp"
  #include "types/GI_GraphBuf.hpp"
  #include "types/GI_Image.hpp"
@@ -1907,7 +1911,7 @@
      }
  
      void TfPanelMain::EndTurnClicked(GI_MessageLoop::TObjectGI* Sender) {
-+        srhd_awa::platform::TurnProfile e2e_turn_profile("end-turn-ui");
++        srhd_awa::platform::TurnProfile turn_profile("end-turn-ui");
          aGalaxyEvent::TGalaxyEvent* Event{};
          if (fPanelLoad::ActiveLoadPanel != nullptr && fPanelLoad::ActiveLoadPanel->IsAnimatingShutters()) {
              return;
@@ -2293,9 +2297,9 @@
 --- a/fRuinsTalk.cpp
 +++ b/fRuinsTalk.cpp
 @@ -1,3 +1,10 @@
-+#include "e2e5_pointer_payload.hpp"
++#include "pointer_payload.hpp"
 +#if defined(E2E5_HOST_SDL_WINDOW)
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
 +#include <algorithm>
 +#include <cstdio>
 +#include <exception>
@@ -2307,7 +2311,7 @@
          StationBridgeMode = 0;
          Globals::ScriptDialogIndex = -1;
          ClearChoices();
-+        srhd_awa::platform::e2e5_pointer_payload::ReleaseOwner(this);
++        srhd_awa::platform::pointer_payload::ReleaseOwner(this);
          MainPanel->OnClose();
          fPanelRuins::TfPanelRuins::OnClose();
          ResearchItemVisited.set_length(0);
@@ -2316,8 +2320,8 @@
              while (Child != nullptr) {
                  Stage = 2;
 -                pas::free(reinterpret_cast<pas::Object*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Child->UserValue))));
-+                pas::free(srhd_awa::platform::e2e5_pointer_payload::Resolve<pas::Object*>(this, Child->UserValue));
-+            srhd_awa::platform::e2e5_pointer_payload::Release(this, Child->UserValue);
++                pas::free(srhd_awa::platform::pointer_payload::Resolve<pas::Object*>(this, Child->UserValue));
++            srhd_awa::platform::pointer_payload::Release(this, Child->UserValue);
                  Stage = 3;
                  Child = Child->NextSibling;
                  Stage = 4;
@@ -2326,7 +2330,7 @@
          }
          GI_Panel::TPanelGI* Row = pas::construct_call<GI_Panel::TPanelGI>(GI_Panel::TPanelGI_Create, Panel);
 -        Row->UserValue = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Choice));
-+        Row->UserValue = srhd_awa::platform::e2e5_pointer_payload::Register(this, Choice);
++        Row->UserValue = srhd_awa::platform::pointer_payload::Register(this, Choice);
          Row->SetPosition(ClassesImports::Point(0, ChoiceHeight));
          Row->SetSize(ClassesImports::Point(Panel->ClientSize.X, 20));
          Row->SetPositionModeW(true);
@@ -2335,11 +2339,11 @@
          }
          aGalaxy::Galaxy->CheckIntegrityChecksum(184);
 -        fTalk::TfTalkA* Choice = reinterpret_cast<fTalk::TfTalkA*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Sender->UserValue)));
-+        fTalk::TfTalkA* Choice = srhd_awa::platform::e2e5_pointer_payload::Resolve<fTalk::TfTalkA*>(this, Sender->UserValue);
++        fTalk::TfTalkA* Choice = srhd_awa::platform::pointer_payload::Resolve<fTalk::TfTalkA*>(this, Sender->UserValue);
          if (pas::assigned(Choice->Callback)) {
              Choice->Callback(Choice->Value);
 +#if defined(E2E5_HOST_SDL_WINDOW)
-+            srhd_awa::platform::e2e_stage::LogE2E3("dialog choice callback complete");
++            srhd_awa::platform::stage_log::LogCampaignTrace("dialog choice callback complete");
 +#endif
          } else if (pas::assigned(Choice->FallbackCallback)) {
              Choice->FallbackCallback(Choice->FallbackText);
@@ -2362,7 +2366,7 @@
 +                if (row->UserValue >= 0) continue;
 +                fTalk::TfTalkA* choice = nullptr;
 +                try {
-+                    choice = srhd_awa::platform::e2e5_pointer_payload::Resolve<fTalk::TfTalkA*>(this, row->UserValue);
++                    choice = srhd_awa::platform::pointer_payload::Resolve<fTalk::TfTalkA*>(this, row->UserValue);
 +                } catch (const std::exception&) {
 +                    continue;
 +                }
@@ -2375,7 +2379,7 @@
 +                char detail[100]{};
 +                std::snprintf(detail, sizeof(detail), "dialog choice ready x=%d y=%d",
 +                              left + (right - left) / 2, top + (bottom - top) / 2);
-+                srhd_awa::platform::e2e_stage::LogE2E3(detail);
++                srhd_awa::platform::stage_log::LogCampaignTrace(detail);
 +                break;
 +            }
 +#endif
@@ -2396,7 +2400,7 @@
                      } else {
                          Stage = 22;
 -                        SelectScriptDialog(static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Script)));
-+                        SelectScriptDialog(srhd_awa::platform::e2e5_pointer_payload::Register(this, Script));
++                        SelectScriptDialog(srhd_awa::platform::pointer_payload::Register(this, Script));
                      }
                  } else {
                      Stage = 23;
@@ -2405,10 +2409,10 @@
                                  AddChoice(Text, 0, fTalk::ScriptDialogBlockCallback);
                              } else if (Prefix == u"snap") {
 -                                AddChoice(Text, static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(pas::list_get(aScript::ScriptDialogInjections, I))), pas::bind_method<&TfRuinsTalk::RunInjectedDialogKeepingScroll>(this));
-+                                AddChoice(Text, srhd_awa::platform::e2e5_pointer_payload::Register(this, pas::list_get(aScript::ScriptDialogInjections, I)), pas::bind_method<&TfRuinsTalk::RunInjectedDialogKeepingScroll>(this));
++                                AddChoice(Text, srhd_awa::platform::pointer_payload::Register(this, pas::list_get(aScript::ScriptDialogInjections, I)), pas::bind_method<&TfRuinsTalk::RunInjectedDialogKeepingScroll>(this));
                              } else {
 -                                std::int32_t cpp_arg_2 = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(pas::list_get(aScript::ScriptDialogInjections, I)));
-+                                std::int32_t cpp_arg_2 = srhd_awa::platform::e2e5_pointer_payload::Register(this, pas::list_get(aScript::ScriptDialogInjections, I));
++                                std::int32_t cpp_arg_2 = srhd_awa::platform::pointer_payload::Register(this, pas::list_get(aScript::ScriptDialogInjections, I));
                                  pas::WideString answer = pas::list_at<aScript::TDialogInject>(aScript::ScriptDialogInjections, I)->Answer;
                                  AddChoice(std::move(answer), cpp_arg_2, pas::bind_method<&TfRuinsTalk::RunInjectedDialog>(this));
                              }
@@ -2417,13 +2421,13 @@
                      GI_MessageLoop::TDialogChoiceEventGI cpp_arg_3 = pas::bind_method<&TfRuinsTalk::SelectScriptDialog>(this);
                      pas::WideString cpp_arg_4 = pas::concat_wide({u"- ", aConst::LocalizedColorText(u"FormRuins.I_Continue"_wref.get())});
 -                    std::int32_t script = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Script));
-+                    std::int32_t script = srhd_awa::platform::e2e5_pointer_payload::Register(this, Script);
++                    std::int32_t script = srhd_awa::platform::pointer_payload::Register(this, Script);
                      TfRuinsTalk* self = this;
                      self->AddChoice(std::move(cpp_arg_4), script, cpp_arg_3);
                  } else {
                      Script->SkipGreeting = false;
 -                    SelectScriptDialog(static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Script)));
-+                    SelectScriptDialog(srhd_awa::platform::e2e5_pointer_payload::Register(this, Script));
++                    SelectScriptDialog(srhd_awa::platform::pointer_payload::Register(this, Script));
                  }
              }
          } catch (...) {
@@ -2432,7 +2436,7 @@
                          aMyFunction::ReplaceTextToken(Text, u"<Ship>"_w, std::move(fullName), textHighlightColorTag.get());
                      }
 -                    AddChoice(pas::concat_wide({u"- ", Text}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Ship)), pas::bind_method<&TfRuinsTalk::RecallInterceptorsFromTarget>(this));
-+                    AddChoice(pas::concat_wide({u"- ", Text}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Ship), pas::bind_method<&TfRuinsTalk::RecallInterceptorsFromTarget>(this));
++                    AddChoice(pas::concat_wide({u"- ", Text}), srhd_awa::platform::pointer_payload::Register(this, Ship), pas::bind_method<&TfRuinsTalk::RecallInterceptorsFromTarget>(this));
                  }
              }
          }
@@ -2441,7 +2445,7 @@
  
      void TfRuinsTalk::RecallInterceptorsFromTarget(std::int32_t Action) {
 -        reinterpret_cast<aShip::TShip*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)))->ClearIncomingInterceptors();
-+        srhd_awa::platform::e2e5_pointer_payload::Resolve<aShip::TShip*>(this, Action)->ClearIncomingInterceptors();
++        srhd_awa::platform::pointer_payload::Resolve<aShip::TShip*>(this, Action)->ClearIncomingInterceptors();
          if (aPlayer::GetPlayer()->CountActiveInterceptorTargets() > 0) {
              ShowActiveInterceptors(0);
          } else {
@@ -2450,7 +2454,7 @@
                      aMyFunction::ReplaceTextToken(Text, u"<Ship>"_w, std::move(fullName), textHighlightColorTag.get());
                  }
 -                AddChoice(pas::concat_wide({u"- ", Text}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Ship)), pas::bind_method<&TfRuinsTalk::SelectInterceptorTarget>(this));
-+                AddChoice(pas::concat_wide({u"- ", Text}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Ship), pas::bind_method<&TfRuinsTalk::SelectInterceptorTarget>(this));
++                AddChoice(pas::concat_wide({u"- ", Text}), srhd_awa::platform::pointer_payload::Register(this, Ship), pas::bind_method<&TfRuinsTalk::SelectInterceptorTarget>(this));
              }
          }
          AddChoice(pas::concat_wide({u"- ", aConst::LocalizedColorText(u"FormRuins.Bridge.BridgeInterceptorsTargetCancel"_wref.get())}), 0, pas::bind_method<&TfRuinsTalk::ShowInterceptorDialog>(this));
@@ -2458,7 +2462,7 @@
  
      void TfRuinsTalk::SelectInterceptorTarget(std::int32_t Action) {
 -        aPlayer::GetPlayer()->GetHull()->InterceptorTarget = reinterpret_cast<void*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+        aPlayer::GetPlayer()->GetHull()->InterceptorTarget = srhd_awa::platform::e2e5_pointer_payload::Resolve<void*>(this, Action);
++        aPlayer::GetPlayer()->GetHull()->InterceptorTarget = srhd_awa::platform::pointer_payload::Resolve<void*>(this, Action);
          ShowInterceptorDialog(0);
      }
  
@@ -2467,7 +2471,7 @@
      void TfRuinsTalk::SelectScriptDialog(std::int32_t ScriptValue) {
          ClearChoices();
 -        aScript::CurrentScript = reinterpret_cast<aScript::TScript*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(ScriptValue)));
-+        aScript::CurrentScript = srhd_awa::platform::e2e5_pointer_payload::Resolve<aScript::TScript*>(this, ScriptValue);
++        aScript::CurrentScript = srhd_awa::platform::pointer_payload::Resolve<aScript::TScript*>(this, ScriptValue);
          aScript::CurrentScript->CallDialogMessage(Globals::ScriptDialogIndex);
      }
  
@@ -2476,7 +2480,7 @@
                          GI_MessageLoop::TDialogChoiceEventGI cpp_arg = pas::bind_method<&TfRuinsTalk::ShowScienceBaseImprovementQuote>(this);
                          pas::WideString cpp_arg_2 = pas::concat_wide({u"- ", aMyFunction::NormalizeTextHighlightColors(EC_Str::RemoveTextTagsW(Item->GetDisplayName()))});
 -                        std::int32_t item = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Item));
-+                        std::int32_t item = srhd_awa::platform::e2e5_pointer_payload::Register(this, Item);
++                        std::int32_t item = srhd_awa::platform::pointer_payload::Register(this, Item);
                          TfRuinsTalk* self = this;
                          self->AddChoice(std::move(cpp_arg_2), item, cpp_arg);
                      }
@@ -2485,7 +2489,7 @@
                          GI_MessageLoop::TDialogChoiceEventGI cpp_arg_3 = pas::bind_method<&TfRuinsTalk::ShowScienceBaseImprovementQuote>(this);
                          pas::WideString cpp_arg_4 = pas::concat_wide({u"- ", aMyFunction::NormalizeTextHighlightColors(EC_Str::RemoveTextTagsW(Artefact->GetDisplayName()))});
 -                        std::int32_t item_2 = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Item));
-+                        std::int32_t item_2 = srhd_awa::platform::e2e5_pointer_payload::Register(this, Item);
++                        std::int32_t item_2 = srhd_awa::platform::pointer_payload::Register(this, Item);
                          TfRuinsTalk* self_2 = this;
                          self_2->AddChoice(std::move(cpp_arg_4), item_2, cpp_arg_3);
                      }
@@ -2494,7 +2498,7 @@
          aItem::TEquipment* Item{};
          std::int32_t Nodes{};
 -        Item = reinterpret_cast<aItem::TEquipment*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+        Item = srhd_awa::platform::e2e5_pointer_payload::Resolve<aItem::TEquipment*>(this, Action);
++        Item = srhd_awa::platform::pointer_payload::Resolve<aItem::TEquipment*>(this, Action);
          StationImprovementItem = Item;
          if (Item->OwnerId == aGalaxyStruct::oiDominator) {
              DialogText = aConst::LocalizedColorText(u"FormRuins.SB.Improvement.SBNeedCostImprovementNodes"_wref.get());
@@ -2503,7 +2507,7 @@
      void TfRuinsTalk::RunInjectedDialog(std::int32_t Action) {
          pas::WideString Text{};
 -        aScript::PScriptDialogInjection Injection = reinterpret_cast<aScript::PScriptDialogInjection>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+        aScript::PScriptDialogInjection Injection = srhd_awa::platform::e2e5_pointer_payload::Resolve<aScript::PScriptDialogInjection>(this, Action);
++        aScript::PScriptDialogInjection Injection = srhd_awa::platform::pointer_payload::Resolve<aScript::PScriptDialogInjection>(this, Action);
          if (Injection->ActionCode != u"") {
              aScript::CurrentScript = Injection->ActionScript;
              aScript::ExecuteScriptText(Injection->ActionCode, aScript::CurrentScript->InitCode->LocalVar);
@@ -2512,7 +2516,7 @@
                          AddChoice(pas::concat_wide({u"- ", Text}), 0, fTalk::ScriptDialogBlockCallback);
                      } else {
 -                        AddChoice(pas::concat_wide({u"- ", Text}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Item)), pas::bind_method<&TfRuinsTalk::SelectConstructionHeldItem>(this));
-+                        AddChoice(pas::concat_wide({u"- ", Text}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Item), pas::bind_method<&TfRuinsTalk::SelectConstructionHeldItem>(this));
++                        AddChoice(pas::concat_wide({u"- ", Text}), srhd_awa::platform::pointer_payload::Register(this, Item), pas::bind_method<&TfRuinsTalk::SelectConstructionHeldItem>(this));
                      }
                      ++Count;
                  }
@@ -2521,7 +2525,7 @@
                              AddChoice(pas::concat_wide({u"- ", Text}), 0, fTalk::ScriptDialogBlockCallback);
                          } else {
 -                            AddChoice(pas::concat_wide({u"- ", Text}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Item)), pas::bind_method<&TfRuinsTalk::SelectConstructionStoredItem>(this));
-+                            AddChoice(pas::concat_wide({u"- ", Text}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Item), pas::bind_method<&TfRuinsTalk::SelectConstructionStoredItem>(this));
++                            AddChoice(pas::concat_wide({u"- ", Text}), srhd_awa::platform::pointer_payload::Register(this, Item), pas::bind_method<&TfRuinsTalk::SelectConstructionStoredItem>(this));
                          }
                          ++Count;
                      }
@@ -2530,7 +2534,7 @@
                              AddChoice(pas::concat_wide({u"- ", Text}), 0, fTalk::ScriptDialogBlockCallback);
                          } else {
 -                            AddChoice(pas::concat_wide({u"- ", Text}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Item)), pas::bind_method<&TfRuinsTalk::SelectConstructionShopItem>(this));
-+                            AddChoice(pas::concat_wide({u"- ", Text}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Item), pas::bind_method<&TfRuinsTalk::SelectConstructionShopItem>(this));
++                            AddChoice(pas::concat_wide({u"- ", Text}), srhd_awa::platform::pointer_payload::Register(this, Item), pas::bind_method<&TfRuinsTalk::SelectConstructionShopItem>(this));
                          }
                          ++Count;
                      }
@@ -2540,22 +2544,22 @@
      void TfRuinsTalk::SelectConstructionHeldItem(std::int32_t Action) {
 -        fRuinsTalk::SelectConstructionItem(reinterpret_cast<aItem::TEquipment*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action))), 0);
 -        ContinueDominionConstruction(EC_Str::RemoveTextTagsW(reinterpret_cast<aItem::TEquipment*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)))->GetDisplayName()));
-+        fRuinsTalk::SelectConstructionItem(srhd_awa::platform::e2e5_pointer_payload::Resolve<aItem::TEquipment*>(this, Action), 0);
-+        ContinueDominionConstruction(EC_Str::RemoveTextTagsW(srhd_awa::platform::e2e5_pointer_payload::Resolve<aItem::TEquipment*>(this, Action)->GetDisplayName()));
++        fRuinsTalk::SelectConstructionItem(srhd_awa::platform::pointer_payload::Resolve<aItem::TEquipment*>(this, Action), 0);
++        ContinueDominionConstruction(EC_Str::RemoveTextTagsW(srhd_awa::platform::pointer_payload::Resolve<aItem::TEquipment*>(this, Action)->GetDisplayName()));
      }
  
      void TfRuinsTalk::SelectConstructionStoredItem(std::int32_t Action) {
 -        fRuinsTalk::SelectConstructionItem(reinterpret_cast<aItem::TEquipment*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action))), 1);
 -        ContinueDominionConstruction(EC_Str::RemoveTextTagsW(reinterpret_cast<aItem::TEquipment*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)))->GetDisplayName()));
-+        fRuinsTalk::SelectConstructionItem(srhd_awa::platform::e2e5_pointer_payload::Resolve<aItem::TEquipment*>(this, Action), 1);
-+        ContinueDominionConstruction(EC_Str::RemoveTextTagsW(srhd_awa::platform::e2e5_pointer_payload::Resolve<aItem::TEquipment*>(this, Action)->GetDisplayName()));
++        fRuinsTalk::SelectConstructionItem(srhd_awa::platform::pointer_payload::Resolve<aItem::TEquipment*>(this, Action), 1);
++        ContinueDominionConstruction(EC_Str::RemoveTextTagsW(srhd_awa::platform::pointer_payload::Resolve<aItem::TEquipment*>(this, Action)->GetDisplayName()));
      }
  
      void TfRuinsTalk::SelectConstructionShopItem(std::int32_t Action) {
 -        fRuinsTalk::SelectConstructionItem(reinterpret_cast<aItem::TEquipment*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action))), 2);
 -        ContinueDominionConstruction(EC_Str::RemoveTextTagsW(reinterpret_cast<aItem::TEquipment*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)))->GetDisplayName()));
-+        fRuinsTalk::SelectConstructionItem(srhd_awa::platform::e2e5_pointer_payload::Resolve<aItem::TEquipment*>(this, Action), 2);
-+        ContinueDominionConstruction(EC_Str::RemoveTextTagsW(srhd_awa::platform::e2e5_pointer_payload::Resolve<aItem::TEquipment*>(this, Action)->GetDisplayName()));
++        fRuinsTalk::SelectConstructionItem(srhd_awa::platform::pointer_payload::Resolve<aItem::TEquipment*>(this, Action), 2);
++        ContinueDominionConstruction(EC_Str::RemoveTextTagsW(srhd_awa::platform::pointer_payload::Resolve<aItem::TEquipment*>(this, Action)->GetDisplayName()));
      }
  
      void TfRuinsTalk::SkipConstructionItem(std::int32_t Action) {
@@ -2564,7 +2568,7 @@
                          GI_MessageLoop::TDialogChoiceEventGI cpp_arg = pas::bind_method<&TfRuinsTalk::ShowDominionImprovementQuote>(this);
                          pas::WideString cpp_arg_2 = pas::concat_wide({u"- ", aMyFunction::NormalizeTextHighlightColors(EC_Str::RemoveTextTagsW(Item->GetDisplayName()))});
 -                        std::int32_t item = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Item));
-+                        std::int32_t item = srhd_awa::platform::e2e5_pointer_payload::Register(this, Item);
++                        std::int32_t item = srhd_awa::platform::pointer_payload::Register(this, Item);
                          TfRuinsTalk* self = this;
                          self->AddChoice(std::move(cpp_arg_2), item, cpp_arg);
                      }
@@ -2573,7 +2577,7 @@
                          GI_MessageLoop::TDialogChoiceEventGI cpp_arg_3 = pas::bind_method<&TfRuinsTalk::ShowDominionImprovementQuote>(this);
                          pas::WideString cpp_arg_4 = pas::concat_wide({u"- ", aMyFunction::NormalizeTextHighlightColors(EC_Str::RemoveTextTagsW(Artefact->GetDisplayName()))});
 -                        std::int32_t item_2 = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Item));
-+                        std::int32_t item_2 = srhd_awa::platform::e2e5_pointer_payload::Register(this, Item);
++                        std::int32_t item_2 = srhd_awa::platform::pointer_payload::Register(this, Item);
                          TfRuinsTalk* self_2 = this;
                          self_2->AddChoice(std::move(cpp_arg_4), item_2, cpp_arg_3);
                      }
@@ -2582,7 +2586,7 @@
          pas::WideString Text{};
          std::uint8_t Discount = aPlayer::GetPlayer()->GetPirateServiceDiscount();
 -        Item = reinterpret_cast<aItem::TEquipment*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+        Item = srhd_awa::platform::e2e5_pointer_payload::Resolve<aItem::TEquipment*>(this, Action);
++        Item = srhd_awa::platform::pointer_payload::Resolve<aItem::TEquipment*>(this, Action);
          std::int32_t NodeCost = 0;
          if (Item->OwnerId == aGalaxyStruct::oiDominator) {
              Text = aConst::LocalizedColorText(u"FormRuins.CB.Improvement.CBNeedCostImprovementNodes"_wref.get());
@@ -2591,7 +2595,7 @@
          std::int32_t Nodes{};
          std::uint8_t Discount = aPlayer::GetPlayer()->GetPirateServiceDiscount();
 -        Item = reinterpret_cast<aItem::TEquipment*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+        Item = srhd_awa::platform::e2e5_pointer_payload::Resolve<aItem::TEquipment*>(this, Action);
++        Item = srhd_awa::platform::pointer_payload::Resolve<aItem::TEquipment*>(this, Action);
          std::int32_t Cost = Item->CalculateImprovementCost(aItem::ikMajor);
          if (Item->OwnerId == aGalaxyStruct::oiDominator) {
              Nodes = System::Round(pas::real_divide(Cost * 0.01L * 1.5L * (100 - Discount), 1.0E+2L));
@@ -2600,7 +2604,7 @@
                                  pas::WideString textHighlightColorTag_2 = aMyFunction::TextHighlightColorTag;
                                  return aMyFunction::FormatText2(std::move(localizedColorText_2), std::move(textHighlightColorTag_2), u"<ToStar>"_w, name_2.get(), u"<Cost>"_w, std::move(intToStr_2));
 -                            }())}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Star)), pas::bind_method<&TfRuinsTalk::AcceptDominionRelocation>(this));
-+                            }())}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Star), pas::bind_method<&TfRuinsTalk::AcceptDominionRelocation>(this));
++                            }())}), srhd_awa::platform::pointer_payload::Register(this, Star), pas::bind_method<&TfRuinsTalk::AcceptDominionRelocation>(this));
                          }
                          // Native disabled choice uses the shared quote and <Money>, unlike the enabled choice.
                          pas::list_add(Constellations, reinterpret_cast<void*>(Star->Constellation));
@@ -2609,7 +2613,7 @@
      void TfRuinsTalk::AcceptDominionRelocation(std::int32_t Action) {
          DialogText = aConst::LocalizedColorText(u"FormRuins.CB.WarPlans.Relocate.CBAfterConfirm"_wref.get());
 -        aGalaxy::TStar* Star = reinterpret_cast<aGalaxy::TStar*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+        aGalaxy::TStar* Star = srhd_awa::platform::e2e5_pointer_payload::Resolve<aGalaxy::TStar*>(this, Action);
++        aGalaxy::TStar* Star = srhd_awa::platform::pointer_payload::Resolve<aGalaxy::TStar*>(this, Action);
          aMyFunction::ReplaceTextToken(DialogText, u"<ToStar>"_w, Star->Name, aMyFunction::TextHighlightColorTag);
          {
              std::int32_t cpp_right = fRuinsTalk::GetDominionRelocationCost(Star);
@@ -2618,7 +2622,7 @@
              pas::WideString cpp_arg_2 = pas::concat_wide({u"- ", aConst::LocalizedColorText(u"FormRuins.CB.WarPlans.Ambush.Confirm"_wref.get())});
              TfRuinsTalk* self_2 = this;
 -            self_2->AddChoice(std::move(cpp_arg_2), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Target)), cpp_arg);
-+            self_2->AddChoice(std::move(cpp_arg_2), srhd_awa::platform::e2e5_pointer_payload::Register(this, Target), cpp_arg);
++            self_2->AddChoice(std::move(cpp_arg_2), srhd_awa::platform::pointer_payload::Register(this, Target), cpp_arg);
          } else {
              GI_MessageLoop::TDialogChoiceEventGI scriptDialogBlockCallback = fTalk::ScriptDialogBlockCallback;
              pas::WideString cpp_arg_3 = pas::concat_wide({u"- ", aConst::LocalizedColorText(u"FormRuins.CB.WarPlans.Ambush.Confirm"_wref.get())});
@@ -2627,7 +2631,7 @@
  
      void TfRuinsTalk::AcceptDominionAmbush(std::int32_t Action) {
 -        aGalaxy::TStar* Star = reinterpret_cast<aGalaxy::TStar*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+        aGalaxy::TStar* Star = srhd_awa::platform::e2e5_pointer_payload::Resolve<aGalaxy::TStar*>(this, Action);
++        aGalaxy::TStar* Star = srhd_awa::platform::pointer_payload::Resolve<aGalaxy::TStar*>(this, Action);
          DialogText = aConst::LocalizedColorText(u"FormRuins.CB.WarPlans.Ambush.CBAfterOk"_wref.get());
          aMyFunction::ReplaceTextToken(DialogText, u"<ToStar>"_w, Star->Name, aMyFunction::TextHighlightColorTag);
          StationServiceQuoteCost = fRuinsTalk::ApplyRecentDominionOrderSurcharge(fRuinsTalk::GetDominionRelocationCost(Star) * 1.5L);
@@ -2636,7 +2640,7 @@
                                  pas::WideString textHighlightColorTag_2 = aMyFunction::TextHighlightColorTag;
                                  return aMyFunction::FormatText2(std::move(localizedColorText_2), std::move(textHighlightColorTag_2), u"<ToStar>"_w, name_2.get(), u"<Cost>"_w, std::move(intToStr_2));
 -                            }())}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Star)), pas::bind_method<&TfRuinsTalk::AcceptDominionAssault>(this));
-+                            }())}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Star), pas::bind_method<&TfRuinsTalk::AcceptDominionAssault>(this));
++                            }())}), srhd_awa::platform::pointer_payload::Register(this, Star), pas::bind_method<&TfRuinsTalk::AcceptDominionAssault>(this));
                          }
                          // Native disabled choice uses the shared quote and <Money>, unlike the enabled choice.
                          pas::list_add(Constellations, reinterpret_cast<void*>(Star->Constellation));
@@ -2645,7 +2649,7 @@
      void TfRuinsTalk::AcceptDominionAssault(std::int32_t Action) {
          DialogText = aConst::LocalizedColorText(u"FormRuins.CB.WarPlans.Assault.CBAfterConfirm"_wref.get());
 -        aGalaxy::TStar* Star = reinterpret_cast<aGalaxy::TStar*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+        aGalaxy::TStar* Star = srhd_awa::platform::e2e5_pointer_payload::Resolve<aGalaxy::TStar*>(this, Action);
++        aGalaxy::TStar* Star = srhd_awa::platform::pointer_payload::Resolve<aGalaxy::TStar*>(this, Action);
          aMyFunction::ReplaceTextToken(DialogText, u"<ToStar>"_w, Star->Name, aMyFunction::TextHighlightColorTag);
          {
              std::int32_t cpp_right = fRuinsTalk::ApplyRecentDominionOrderSurcharge(fRuinsTalk::GetDominionRelocationCost(Star) * 2.5L);
@@ -2750,7 +2754,7 @@
 --- a/fShip2.cpp
 +++ b/fShip2.cpp
 @@ -1,3 +1,4 @@
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
  #include "layout/fShip2.hpp"
  #include "types/Achievements.hpp"
  #include "types/EC_BlockPar.hpp"
@@ -2758,9 +2762,9 @@
          ParentLoop->DrawQueuedUpdateRects();
          Globals::ShipScreen->ParentLoop = ParentLoop;
          ParentLoop->ChildLoop = Globals::ShipScreen;
-+        srhd_awa::platform::e2e_stage::LogE2E3("ship_equipment_open");
++        srhd_awa::platform::stage_log::LogCampaignTrace("ship_equipment_open");
          std::uint8_t Result = Globals::ShipScreen->Run() == 1;
-+        srhd_awa::platform::e2e_stage::LogE2E3("ship_equipment_closed");
++        srhd_awa::platform::stage_log::LogCampaignTrace("ship_equipment_closed");
          Globals::ShipScreen->ParentLoop = nullptr;
          ParentLoop->ChildLoop = nullptr;
          ParentLoop->InvalidateViewport();
@@ -2957,7 +2961,7 @@
 --- a/fTalk.cpp
 +++ b/fTalk.cpp
 @@ -1,3 +1,4 @@
-+#include "e2e5_pointer_payload.hpp"
++#include "pointer_payload.hpp"
  #include "layout/fTalk.hpp"
  #include "types/BreakMessageGIException.hpp"
  #include "types/EC_CacheFont.hpp"
@@ -2965,7 +2969,7 @@
          if (ModalTransition == tmtNone) {
              RequestedMapCenter = nullptr;
              ClearChoices(false);
-+            srhd_awa::platform::e2e5_pointer_payload::ReleaseOwner(this);
++            srhd_awa::platform::pointer_payload::ReleaseOwner(this);
              Count = aPlayer::GetPlayer()->ProgramCounts[aGalaxyStruct::prgIntercom];
              if (Globals::TalkShip != nullptr && Globals::TalkShip->TypeId == aGalaxyStruct::stKling && Count > 0 && aPlayer::GetPlayer()->CanResolveObjectWithScanner(Globals::TalkShip)) {
                  --Count;
@@ -2974,8 +2978,8 @@
          GI_MessageLoop::TObjectGI* Child = Panel->FirstChild;
          while (Child != nullptr) {
 -            pas::free(reinterpret_cast<pas::Object*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Child->UserValue))));
-+            pas::free(srhd_awa::platform::e2e5_pointer_payload::Resolve<pas::Object*>(this, Child->UserValue));
-+            srhd_awa::platform::e2e5_pointer_payload::Release(this, Child->UserValue);
++            pas::free(srhd_awa::platform::pointer_payload::Resolve<pas::Object*>(this, Child->UserValue));
++            srhd_awa::platform::pointer_payload::Release(this, Child->UserValue);
              Child = Child->NextSibling;
          }
          Panel->FreeOwnedChildren();
@@ -2984,7 +2988,7 @@
          }
          GI_Panel::TPanelGI* Row = pas::construct_call<GI_Panel::TPanelGI>(GI_Panel::TPanelGI_Create, Panel);
 -        Row->UserValue = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Choice));
-+        Row->UserValue = srhd_awa::platform::e2e5_pointer_payload::Register(this, Choice);
++        Row->UserValue = srhd_awa::platform::pointer_payload::Register(this, Choice);
          Row->SetPosition(ClassesImports::Point(0, ChoiceHeight));
          Row->SetSize(ClassesImports::Point(Panel->ClientSize.X, 20));
          Row->SetPositionModeW(true);
@@ -3002,7 +3006,7 @@
          }
          ChoiceMousePressed = false;
 -        TfTalkA* Choice = reinterpret_cast<TfTalkA*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Sender->UserValue)));
-+        TfTalkA* Choice = srhd_awa::platform::e2e5_pointer_payload::Resolve<TfTalkA*>(this, Sender->UserValue);
++        TfTalkA* Choice = srhd_awa::platform::pointer_payload::Resolve<TfTalkA*>(this, Sender->UserValue);
          if (pas::assigned(Choice->Callback)) {
              Choice->Callback(Choice->Value);
          } else if (pas::assigned(Choice->FallbackCallback)) {
@@ -3047,10 +3051,10 @@
                          AddChoice(Text, 0, ScriptDialogBlockCallback, 0);
                      } else if (Mode == u"snap") {
 -                        AddChoice(Text, static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(pas::list_get(aScript::ScriptDialogInjections, I))), pas::bind_method<&TfTalk::RunInjectedAnswerKeepingScroll>(this), 0);
-+                        AddChoice(Text, srhd_awa::platform::e2e5_pointer_payload::Register(this, pas::list_get(aScript::ScriptDialogInjections, I)), pas::bind_method<&TfTalk::RunInjectedAnswerKeepingScroll>(this), 0);
++                        AddChoice(Text, srhd_awa::platform::pointer_payload::Register(this, pas::list_get(aScript::ScriptDialogInjections, I)), pas::bind_method<&TfTalk::RunInjectedAnswerKeepingScroll>(this), 0);
                      } else {
 -                        std::int32_t cpp_arg = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(pas::list_get(aScript::ScriptDialogInjections, I)));
-+                        std::int32_t cpp_arg = srhd_awa::platform::e2e5_pointer_payload::Register(this, pas::list_get(aScript::ScriptDialogInjections, I));
++                        std::int32_t cpp_arg = srhd_awa::platform::pointer_payload::Register(this, pas::list_get(aScript::ScriptDialogInjections, I));
                          pas::WideString answer = pas::list_at<aScript::TDialogInject>(aScript::ScriptDialogInjections, I)->Answer;
                          AddChoice(std::move(answer), cpp_arg, pas::bind_method<&TfTalk::RunInjectedAnswer>(this), 0);
                      }
@@ -3059,7 +3063,7 @@
                  Ship = pas::list_at<aShip::TShip>(aPlayer::GetPlayer()->CurrentStar->Ships, I);
                  if (Globals::TalkShip->OrderTarget != Ship && aPlayer::GetPlayer() != Ship && Ship != Globals::TalkShip && aPlayer::GetPlayer() != Ship->PartnerShip && Ship->InNormalSpace() && static_cast<long double>(RadarRangeSquared) > aMyFunction::PointDistanceSquared(aPlayer::GetPlayer()->Position, Ship->Position) && static_cast<std::uint8_t>(pas::in_range(Ship->TypeId, static_cast<std::int32_t>(aGalaxyStruct::rstRangerCenter), static_cast<std::int32_t>(aGalaxyStruct::rstCustomStation)) ^ 1) && aPlayer::GetPlayer()->CanSelectShipTarget(Ship) && static_cast<std::uint8_t>(pas::in_set<1, 2>(Ship->TargetingRestriction) ^ 1)) {
 -                    AddChoice(pas::concat_wide({u"- ", Ship->GetFullName(u" "_wref.get()), aGalaxy::GetLocalObjectLink(Ship, false)}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Ship)), pas::bind_method<&TfTalk::RequestAttackTarget>(this), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Ship)));
-+                    AddChoice(pas::concat_wide({u"- ", Ship->GetFullName(u" "_wref.get()), aGalaxy::GetLocalObjectLink(Ship, false)}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Ship), pas::bind_method<&TfTalk::RequestAttackTarget>(this), srhd_awa::platform::e2e5_pointer_payload::Register(this, Ship));
++                    AddChoice(pas::concat_wide({u"- ", Ship->GetFullName(u" "_wref.get()), aGalaxy::GetLocalObjectLink(Ship, false)}), srhd_awa::platform::pointer_payload::Register(this, Ship), pas::bind_method<&TfTalk::RequestAttackTarget>(this), srhd_awa::platform::pointer_payload::Register(this, Ship));
                  }
              }
          };
@@ -3068,7 +3072,7 @@
                      return aMyFunction::FormatText1(std::move(lookupTalkText), std::move(textHighlightColorTag), u"<Target>"_w, std::move(cpp_arg));
                  }());
 -                AddChoice(pas::concat_wide({u"- ", aShip::TShip_LookupTalkText(aPlayer::GetPlayer(), u"Talk.Attack.PlayerOk"_wref.get())}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Ship)), pas::bind_method<&TfTalk::AcceptJointAttack>(this), 0);
-+                AddChoice(pas::concat_wide({u"- ", aShip::TShip_LookupTalkText(aPlayer::GetPlayer(), u"Talk.Attack.PlayerOk"_wref.get())}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Ship), pas::bind_method<&TfTalk::AcceptJointAttack>(this), 0);
++                AddChoice(pas::concat_wide({u"- ", aShip::TShip_LookupTalkText(aPlayer::GetPlayer(), u"Talk.Attack.PlayerOk"_wref.get())}), srhd_awa::platform::pointer_payload::Register(this, Ship), pas::bind_method<&TfTalk::AcceptJointAttack>(this), 0);
                  AllowTargets = true;
              } else {
                  DialogText = aShip::TShip_LookupTalkText(Globals::TalkShip, pas::concat_wide({u"Talk.Attack.", Globals::TalkShip->GetTypeNameKey(), u"HaveBusiness"}));
@@ -3077,7 +3081,7 @@
      void TfTalk::RequestAttackTarget(std::int32_t Action) {
          aGalaxyEvent::TGalaxyEvent* Event{};
 -        aShip::TShip* Target = reinterpret_cast<aShip::TShip*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+        aShip::TShip* Target = srhd_awa::platform::e2e5_pointer_payload::Resolve<aShip::TShip*>(this, Action);
++        aShip::TShip* Target = srhd_awa::platform::pointer_payload::Resolve<aShip::TShip*>(this, Action);
          if (Globals::TalkShip->virtual_TShip_RecomputeFearState() && Globals::TalkShip->OrderTarget != Target && aPlayer::GetPlayer() != Globals::TalkShip->PartnerShip) {
              DialogText = aShip::TShip_LookupTalkText(Globals::TalkShip, u"Talk.Attack.ComputerInFear"_wref.get());
              ClearChoices(false);
@@ -3086,7 +3090,7 @@
  
      void TfTalk::AcceptJointAttack(std::int32_t Action) {
 -        aShip::TShip* Target = reinterpret_cast<aShip::TShip*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+        aShip::TShip* Target = srhd_awa::platform::e2e5_pointer_payload::Resolve<aShip::TShip*>(this, Action);
++        aShip::TShip* Target = srhd_awa::platform::pointer_payload::Resolve<aShip::TShip*>(this, Action);
          Globals::TalkShip->SetJointAttackTarget(aPlayer::GetPlayer(), Target);
          if (aPlayer::GetPlayer() == Globals::TalkShip->PartnerShip) {
              if (aPlayer::GetPlayer()->CountPartnersInNormalSpace() > 1) {
@@ -3095,7 +3099,7 @@
              if ((Globals::TalkShip->OrderTarget != Ship || Globals::TalkShip->Order != aShip::soFollowShip || Globals::TalkShip->OrderStateData == FollowMode) && aPlayer::GetPlayer() != Ship && Globals::TalkShip != Ship && aPlayer::GetPlayer() != Ship->PartnerShip && Ship->InNormalSpace()) {
                  if (static_cast<long double>(RadarRangeSquared) > aMyFunction::PointDistanceSquared(aPlayer::GetPlayer()->Position, Ship->Position) && static_cast<std::uint8_t>(pas::in_range(Ship->TypeId, static_cast<std::int32_t>(aGalaxyStruct::rstRangerCenter), static_cast<std::int32_t>(aGalaxyStruct::rstCustomStation)) ^ 1) && (Ship->OwnerId != aGalaxyStruct::oiDominator || Globals::TalkShip->OwnerId == aGalaxyStruct::oiPirate && aGalaxy::Galaxy->CoalitionDefeatedTurn != 0)) {
 -                    AddChoice(pas::concat_wide({u"- ", Ship->GetFullName(u" "_wref.get()), aGalaxy::GetLocalObjectLink(Ship, false)}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Ship)), pas::bind_method<&TfTalk::OrderPiratePartnerAttack>(this), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Ship)));
-+                    AddChoice(pas::concat_wide({u"- ", Ship->GetFullName(u" "_wref.get()), aGalaxy::GetLocalObjectLink(Ship, false)}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Ship), pas::bind_method<&TfTalk::OrderPiratePartnerAttack>(this), srhd_awa::platform::e2e5_pointer_payload::Register(this, Ship));
++                    AddChoice(pas::concat_wide({u"- ", Ship->GetFullName(u" "_wref.get()), aGalaxy::GetLocalObjectLink(Ship, false)}), srhd_awa::platform::pointer_payload::Register(this, Ship), pas::bind_method<&TfTalk::OrderPiratePartnerAttack>(this), srhd_awa::platform::pointer_payload::Register(this, Ship));
                  }
              }
          }
@@ -3104,7 +3108,7 @@
  
      void TfTalk::OrderPiratePartnerAttack(std::int32_t Action) {
 -        aShip::TShip* Target = reinterpret_cast<aShip::TShip*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+        aShip::TShip* Target = srhd_awa::platform::e2e5_pointer_payload::Resolve<aShip::TShip*>(this, Action);
++        aShip::TShip* Target = srhd_awa::platform::pointer_payload::Resolve<aShip::TShip*>(this, Action);
          Globals::TalkShip->SetJointAttackTarget(Globals::TalkShip, Target);
          DialogText = ([&] {
              pas::WideString fullName = Target->GetFullName(u" "_wref.get());
@@ -3113,7 +3117,7 @@
                              pas::WideString lookupTalkText = aShip::TShip_LookupTalkText(aPlayer::GetPlayer(), u"Talk.Attack.PlayerSend"_wref.get());
                              return aMyFunction::ReplaceColoredToken(std::move(lookupTalkText), u"<Target>"_w, std::move(fullName), pas::WideString());
 -                        }()), aGalaxy::GetLocalObjectLink(Ship, false)}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Ship)), pas::bind_method<&TfTalk::RequestAttackTarget>(this), 0);
-+                        }()), aGalaxy::GetLocalObjectLink(Ship, false)}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Ship), pas::bind_method<&TfTalk::RequestAttackTarget>(this), 0);
++                        }()), aGalaxy::GetLocalObjectLink(Ship, false)}), srhd_awa::platform::pointer_payload::Register(this, Ship), pas::bind_method<&TfTalk::RequestAttackTarget>(this), 0);
                          Result = true;
                      } else if (aRanger::PendingPlayerFollowTarget == Ship) {
                          AddChoice(pas::concat_wide({u"- ", ([&] {
@@ -3121,7 +3125,7 @@
                              pas::WideString lookupTalkText_2 = aShip::TShip_LookupTalkText(aPlayer::GetPlayer(), u"Talk.Attack.PlayerSend"_wref.get());
                              return aMyFunction::ReplaceColoredToken(std::move(lookupTalkText_2), u"<Target>"_w, std::move(fullName_2), pas::WideString());
 -                        }()), aGalaxy::GetLocalObjectLink(Ship, false)}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Ship)), pas::bind_method<&TfTalk::RequestAttackTarget>(this), 0);
-+                        }()), aGalaxy::GetLocalObjectLink(Ship, false)}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Ship), pas::bind_method<&TfTalk::RequestAttackTarget>(this), 0);
++                        }()), aGalaxy::GetLocalObjectLink(Ship, false)}), srhd_awa::platform::pointer_payload::Register(this, Ship), pas::bind_method<&TfTalk::RequestAttackTarget>(this), 0);
                          Result = true;
                      } else {
                          const std::int32_t cpp_last = static_cast<std::int32_t>(aPlayer::GetPlayer()->WeaponCount);
@@ -3130,7 +3134,7 @@
                                          pas::WideString lookupTalkText_3 = aShip::TShip_LookupTalkText(aPlayer::GetPlayer(), u"Talk.Attack.PlayerSend"_wref.get());
                                          return aMyFunction::ReplaceColoredToken(std::move(lookupTalkText_3), u"<Target>"_w, std::move(fullName_3), pas::WideString());
 -                                    }()), aGalaxy::GetLocalObjectLink(Ship, false)}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Ship)), pas::bind_method<&TfTalk::RequestAttackTarget>(this), 0);
-+                                    }()), aGalaxy::GetLocalObjectLink(Ship, false)}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Ship), pas::bind_method<&TfTalk::RequestAttackTarget>(this), 0);
++                                    }()), aGalaxy::GetLocalObjectLink(Ship, false)}), srhd_awa::platform::pointer_payload::Register(this, Ship), pas::bind_method<&TfTalk::RequestAttackTarget>(this), 0);
                                      Result = true;
                                      break;
                                  }
@@ -3139,7 +3143,7 @@
          pas::WideString Text{};
          std::int32_t PartCount{};
 -        aScript::PScriptDialogInjection Injection = reinterpret_cast<aScript::PScriptDialogInjection>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+        aScript::PScriptDialogInjection Injection = srhd_awa::platform::e2e5_pointer_payload::Resolve<aScript::PScriptDialogInjection>(this, Action);
++        aScript::PScriptDialogInjection Injection = srhd_awa::platform::pointer_payload::Resolve<aScript::PScriptDialogInjection>(this, Action);
          if (Injection->ActionCode != u"") {
              aScript::CurrentScript = Injection->ActionScript;
              aScript::ExecuteScriptText(Injection->ActionCode, aScript::CurrentScript->InitCode->LocalVar);
@@ -3148,7 +3152,7 @@
          pas::WideString BonusCaption{};
          if (Action != 0) {
 -            Item = reinterpret_cast<aItem::TEquipment*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(Action)));
-+            Item = srhd_awa::platform::e2e5_pointer_payload::Resolve<aItem::TEquipment*>(this, Action);
++            Item = srhd_awa::platform::pointer_payload::Resolve<aItem::TEquipment*>(this, Action);
              I = pas::list_indexof(aPlayer::GetPlayer()->Inventory, reinterpret_cast<void*>(Item));
              if (I >= 0) {
                  pas::list_delete(aPlayer::GetPlayer()->Inventory, I);
@@ -3157,7 +3161,7 @@
                      Caption = pas::concat_wide({Caption, BonusCaption});
                  }
 -                AddChoice(pas::concat_wide({u"- ", Caption}), static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Item)), pas::bind_method<&TfTalk::SellIndividualMilitaryRemains>(this), 0);
-+                AddChoice(pas::concat_wide({u"- ", Caption}), srhd_awa::platform::e2e5_pointer_payload::Register(this, Item), pas::bind_method<&TfTalk::SellIndividualMilitaryRemains>(this), 0);
++                AddChoice(pas::concat_wide({u"- ", Caption}), srhd_awa::platform::pointer_payload::Register(this, Item), pas::bind_method<&TfTalk::SellIndividualMilitaryRemains>(this), 0);
                  DialogText = pas::concat_wide({DialogText, u"\r\n", pas::wide_int_to_str(Count), u") ", Caption});
              }
          }

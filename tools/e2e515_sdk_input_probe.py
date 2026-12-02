@@ -56,8 +56,8 @@ def main():
             raise RuntimeError(f'Native focus hook missing or duplicated: {hook}')
     if 'controller_text_entry::Open(this);' not in edit.read_text():
         raise RuntimeError('Generic TEditGI keyboard is not in the effective source')
-    for hook in ('e2e515_save_checkpoint::Observe(this, "save");',
-                 'e2e515_save_checkpoint::Observe(Self, "load");'):
+    for hook in ('save_checkpoint::Observe(this, "save");',
+                 'save_checkpoint::Observe(Self, "load");'):
         if galaxy.read_text().count(hook) != 1:
             raise RuntimeError('Real save/load checkpoint missing from effective galaxy: ' + hook)
     results = []
@@ -77,12 +77,12 @@ def main():
         print(f'{source.name}: SDK COMPILE PASS', flush=True)
     headers = {name: digest(ROOT / 'port/switch/platform' / name) for name in
                ('controller_actions.hpp', 'controller_screen_context.hpp',
-                'input_platform.hpp', 'win32_compat_messages.hpp', 'e2e5_text_input.hpp',
+                'input_platform.hpp', 'win32_compat_messages.hpp', 'campaign_text_entry.hpp',
                 'controller_text_input.hpp', 'controller_text_entry.hpp',
                 'controller_profiles.hpp', 'controller_focus.hpp',
-                'controller_messages.hpp', 'controller_ui.hpp', 'e2e515_save_checkpoint.hpp',
-                'renderer_platform.hpp', 'e2e515_host_galaxy_snapshot.hpp',
-                'e2e515_item_references.hpp', 'e2e5_save_inventory.hpp', 'e2e5_save_refs.hpp')}
+                'controller_messages.hpp', 'controller_ui.hpp', 'save_checkpoint.hpp', 'save_checkpoint_impl.hpp',
+                'renderer_platform.hpp', 'galaxy_snapshot_probe_host.hpp',
+                'item_references.hpp', 'save_script_inventory.hpp', 'save_object_references.hpp')}
     report.write_text(json.dumps({'status': 'COMPILE PASS', 'linked': False, 'hardware_executed': False,
                                  'compiler': config['compiler'], 'flags': flags,
                                  'headers_sha256': headers, 'objects': results}, indent=2) + '\n')

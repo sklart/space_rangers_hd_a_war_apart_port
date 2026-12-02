@@ -56,6 +56,7 @@ struct TMusicControl {
 };
 }
 namespace srhd_awa::platform::e2e4_game_audio {bool IsStreamPrimed(void*){return true;}}
+namespace srhd_awa::platform { namespace rangers_audio = e2e4_game_audio; }
 namespace GR_Music { CONTROL }
 void Unlocked(std::recursive_mutex& m) {
  bool ok=false;std::thread other([&]{ok=m.try_lock();if(ok)m.unlock();});other.join();assert(ok);

@@ -4,7 +4,13 @@
 
 Для сборки нужны Python 3.11 или новее, CMake 3.20+, Ninja, devkitPro с devkitA64 и portlibs Switch, а также закреплённые подмодули из `.gitmodules`. Сборщик ищет SDK по `DEVKITPRO`, затем в стандартном каталоге системы. Явный путь задаётся через `--sdk`. Если CMake и Ninja недоступны через PATH, укажите абсолютные пути в `--cmake` и `--ninja`.
 
-Генератору MatrixGame нужны пять входных файлов шрифтов. Создайте их один раз средствами `tools/matrixgame_font_checks.py windows` и `tools/matrixgame_text_checks.py windows --output <каталог>` на машине с доступными Windows D3DX и исходными шрифтами. Первый инструмент выдаёт `original-font.bin`, второй создаёт `font0.bin`–`font3.bin`. Эти файлы разрешено повторно использовать как входные ресурсы. Компилятор заново собирает из них секции ELF.
+MatrixGame использует пять файлов шрифтов. Их можно заново получить на Windows с MSVC x86, D3D9, установленными MS Sans Serif и Verdana и извлечённым пакетом `Microsoft.DXSDK.D3DX` 9.29.952.8. Шрифт `Rangers.ttf` берётся из закреплённого подмодуля MatrixGame.
+
+```powershell
+python tools/export_switch_fonts.py --d3dx-root path/to/extracted/D3DX --output build/assets/switch-fonts
+```
+
+Команда создаёт `original-font.bin` и `text/font0.bin`–`text/font3.bin` в новом каталоге и сохраняет SHA-256 входов и результатов в `manifest.json`. Эти файлы можно использовать повторно. Компилятор заново собирает из них секции ELF.
 
 Контрольные SHA-256 входов, использованных при сверке:
 
@@ -18,7 +24,7 @@
 
 ```powershell
 python tools/build.py --target switch --profile release --sdk C:/devkitPro `
-  --debug-font path/to/original-font.bin --text-fonts path/to/text-fonts `
+  --debug-font build/assets/switch-fonts/original-font.bin --text-fonts build/assets/switch-fonts/text `
   --build-dir build/switch/release --jobs 6
 ```
 
@@ -32,9 +38,15 @@ python tools/build.py --target switch --profile release --sdk C:/devkitPro `
 
 Цель `make -C port/switch switch` вызывает тот же сборщик. Укажите `SWITCH_DEBUG_FONT`, `SWITCH_TEXT_FONTS` и, при необходимости, `SWITCH_PROFILE` и `SWITCH_VERSION`. Относительные пути к ресурсам отсчитываются от корня репозитория.
 
-ELF имеет постоянное имя `space-rangers-hd.elf`. Release использует текущий набор оптимизаций. Debug собирается с отладочными настройками. Benchmark по умолчанию использует рендер Release и читает `profiles/testing/gpu-baseline.txt` при запуске. Строка `reference` включает набор флагов v43, а первый символ `1` выбирает прежний контрольный набор v62. Release пишет журналы в `logs/`, Debug и Benchmark — в `profiles/testing/logs/`. [Развёртывание и перенос сохранений](DEPLOYMENT.md) · [Сравнение профилей](PERFORMANCE.md)
+ELF имеет постоянное имя `space-rangers-hd.elf`. Release использует текущий набор оптимизаций. Debug собирается с отладочными настройками. Benchmark по умолчанию использует рендер Release и читает `profiles/testing/gpu-baseline.txt` при запуске. Строка `reference` включает фактическую маску v43 после применения 24-битного ограничения. Первый символ `1` выбирает контрольный набор v62. Release пишет журналы в `logs/`, Debug и Benchmark — в `profiles/testing/logs/`. [Развёртывание и перенос сохранений](DEPLOYMENT.md) · [Сравнение профилей](PERFORMANCE.md)
 
-Штатные профили Switch исключают старый фоновый регистратор кампании и аркады на этапе компиляции. Benchmark собирает показатели MatrixGame через профилировщик рендерера. Хостовая кампания сохраняет поток диагностики и отдельный управляющий журнал для автоматических сценариев.
+Штатные профили Switch исключают старый фоновый регистратор кампании и аркады на этапе компиляции. Release также исключает таймеры хода и выборку при генерации галактики. Benchmark и Debug пишут эти показатели в общий журнал категории `PERFORMANCE`. Benchmark дополнительно собирает метрики MatrixGame через профилировщик рендерера. Хостовая кампания сохраняет поток диагностики и отдельный управляющий журнал для автоматических сценариев.
+
+Debug дополнительно журналирует время загрузки отдельных ресурсов, статистику кэша проекций в аркаде и снимки кучи. Эти замеры исключены из Release и Benchmark. Все три профиля журналируют ошибки загрузки ресурсов и результат освобождения кэша после сбоя выделения памяти.
+
+Событие `galaxy_generation` в категории `RANGERS` фиксирует запуск, переходы между этапами, их длительность, завершение и ошибки создания галактики.
+
+Release и Benchmark записывают итог проверки ссылок сохранения и подробности обнаруженных ошибок. Debug и хостовая кампания дополнительно записывают все проверенные записи.
 
 Контрольная упаковка проверяет ELF, встроенную иконку, версию NACP, путь вызова оригинального `ProgramMain` до установки Robot и совпадение Build ID в ELF и NRO. Идентификатор также читается приложением для стартового журнала. Дополнительный диагностический пакет размещайте в каталоге сборки.
 

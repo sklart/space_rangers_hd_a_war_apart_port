@@ -1,7 +1,7 @@
 #include "win32_compat_process.hpp"
 
 #include "clock.hpp"
-#include "e2e_stage.hpp"
+#include "stage_log.hpp"
 #include "win32_handles.hpp"
 #include "types/Windows_group.hpp"
 #include "types/GR_Main.hpp"
@@ -54,7 +54,7 @@ std::uint32_t ModuleFileName(std::uint32_t module, std::uint8_t* buffer,
   SetLastError(kErrorPathNotFound);
   return 0;
 #else
-  const std::string name = std::string(e2e_stage::kRoot) + "/game/Rangers.exe";
+  const std::string name = std::string(stage_log::kRoot) + "/game/Rangers.exe";
   const auto count = std::min<std::size_t>(name.size(), capacity - 1);
   std::memcpy(buffer, name.data(), count);
   buffer[count] = 0;
@@ -142,7 +142,7 @@ bool Memory(std::uint64_t* total, std::uint64_t* free) {
                   static_cast<unsigned long long>(heap_size >> 20),
                   static_cast<unsigned long long>(heap_used >> 20),
                   static_cast<unsigned long long>(*free >> 20));
-    e2e_stage::Log(detail);
+    stage_log::Log(detail);
   }
   return true;
 #else

@@ -12,11 +12,12 @@ overlay = prepare_runtime_overlay(root / 'upstream/cpp/runtime', out / 'overlay'
 for compiler, name, runner, flags in [
     ('g++', 'host', [], ['-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']),
     ('aarch64-linux-gnu-g++', 'arm64', ['qemu-aarch64', '-L', '/usr/aarch64-linux-gnu'], [])]:
-    for fixture in ['heap_reserve', 'generation_progress']:
+    for fixture, source in [('heap_reserve', 'test_heap_reserve.cpp'),
+                            ('generation_progress', 'test_galaxy_generation_progress.cpp')]:
         binary = out / (name + '-' + fixture)
         common = ['-std=c++20', '-O1', *flags, '-pthread', '-Iport/switch/platform',
             '-I' + str(overlay), '-Iupstream/cpp/runtime',
-            'tests/test_e2e510_' + fixture + '.cpp']
+            'tests/' + source]
         if fixture == 'heap_reserve':
             common += ['-Wl,--wrap=malloc,--wrap=realloc']
         subprocess.run([compiler, *common, '-o', str(binary)], check=True)

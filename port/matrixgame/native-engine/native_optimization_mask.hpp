@@ -76,7 +76,8 @@ inline constexpr OptimizationBits BenchmarkControlOptions = BattleCoreOptions |
     CompactResidentGeometry | ReuseGeometryCacheSlot;
 inline constexpr OptimizationBits ReleaseBattleOptions = BenchmarkControlOptions |
     CompactImageDescriptors | SplitStencilCommands | ReusePreparedFog;
-inline constexpr OptimizationBits BenchmarkReferenceOptions = BattleCoreOptions | AssociativeGeometry;
+// Older device builds masked requests to the lowest 24 bits on entry to a battle.
+inline constexpr OptimizationBits BenchmarkReferenceOptions = BattleCoreOptions;
 
 enum class RendererProfile { Release, BenchmarkControl, BenchmarkReference };
 constexpr OptimizationBits BattleOptions(RendererProfile profile) noexcept {

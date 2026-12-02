@@ -8,7 +8,7 @@
 #include "types/aMyFunction.hpp"
 #include "units/EC_Buf.hpp"
 #include "units/EC_Expression.hpp"
-#include "e2e5_save_refs.hpp"
+#include "save_object_references.hpp"
 #include <cassert>
 #include <cstdio>
 using namespace srhd_awa::platform;
@@ -37,8 +37,8 @@ int main() {
     cell->SetDword(address);
     bool serialized = true;
     try {
-        e2e5_save_refs::SaveScope scope(&galaxy);
-        e2e5_save_refs::WriteScriptDword(buffer, nullptr, cell);
+        save_object_references::SaveScope scope(&galaxy);
+        save_object_references::WriteScriptDword(buffer, nullptr, cell);
     } catch (...) { serialized = false; }
     if (!serialized) {
         std::puts("SHIP_REFERENCE live_unbound_galaxy_ship=REJECTED");
@@ -46,21 +46,21 @@ int main() {
     }
     const auto* bytes = static_cast<const unsigned char*>(buffer->Data);
     const auto offset = (cell->Name.length() + 1) * 2;
-    assert(buffer->DataSize == offset + 5 && bytes[offset] == e2e5_save_refs::kShip);
+    assert(buffer->DataSize == offset + 5 && bytes[offset] == save_object_references::kShip);
     assert(bytes[offset + 1] == 0xc8 && bytes[offset + 2] == 0x01 && bytes[offset + 3] == 0 && bytes[offset + 4] == 0);
     assert(cell->GetDword() == address);
-    e2e5_save_refs::SetLoadFormat(true);
+    save_object_references::SetLoadFormat(true);
     cell->SetDword(456);
-    e2e5_save_refs::QueueLoadedPointer(cell, e2e5_save_refs::kShip, 456);
-    e2e5_save_refs::RebindPending(&galaxy);
+    save_object_references::QueueLoadedPointer(cell, save_object_references::kShip, 456);
+    save_object_references::RebindPending(&galaxy);
     assert(cell->GetDword() == address);
-    e2e5_save_refs::SetLoadFormat(false);
+    save_object_references::SetLoadFormat(false);
     auto rejected = [&]() {
         auto* scratch = pas::construct_call<EC_Buf::TBufEC>(EC_Buf::TBufEC_Create);
         bool failed = false;
         try {
-            e2e5_save_refs::SaveScope scope(&galaxy);
-            e2e5_save_refs::WriteScriptDword(scratch, nullptr, cell);
+            save_object_references::SaveScope scope(&galaxy);
+            save_object_references::WriteScriptDword(scratch, nullptr, cell);
         } catch (...) { failed = true; }
         pas::free(scratch);
         return failed;
@@ -81,17 +81,17 @@ int main() {
     cell->SetDword(address);
     auto* warrior_buffer = pas::construct_call<EC_Buf::TBufEC>(EC_Buf::TBufEC_Create);
     {
-        e2e5_save_refs::SaveScope scope(&galaxy);
-        e2e5_save_refs::WriteScriptDword(warrior_buffer, nullptr, cell);
+        save_object_references::SaveScope scope(&galaxy);
+        save_object_references::WriteScriptDword(warrior_buffer, nullptr, cell);
     }
     const auto* warrior_bytes = static_cast<const unsigned char*>(warrior_buffer->Data);
-    assert(warrior_bytes[offset] == e2e5_save_refs::kShip);
-    e2e5_save_refs::SetLoadFormat(true);
+    assert(warrior_bytes[offset] == save_object_references::kShip);
+    save_object_references::SetLoadFormat(true);
     cell->SetDword(456);
-    e2e5_save_refs::QueueLoadedPointer(cell, e2e5_save_refs::kShip, 456);
-    e2e5_save_refs::RebindPending(&galaxy);
+    save_object_references::QueueLoadedPointer(cell, save_object_references::kShip, 456);
+    save_object_references::RebindPending(&galaxy);
     assert(cell->GetDword() == address);
-    e2e5_save_refs::SetLoadFormat(false);
+    save_object_references::SetLoadFormat(false);
     pas::free(warrior_buffer); pas::list_clear(warriors); pas::free(warriors);
     pas::free(cell); pas::free(buffer);
     for (auto* entries : {stars, ships, constellations, planets, scripts, stored, star_planets}) {

@@ -37,7 +37,7 @@ try:
     source = (OLD / 'campaign_frun_dispatcher.cpp').read_text(encoding='utf-8')
     anchor = '#include "units/fGov.hpp"'
     assert source.count(anchor) >= 1
-    source = source.replace(anchor, anchor + '\n#include "types/fTalk.hpp"\n#include "types/GI_PanelScrollBar.hpp"\n#include "e2e5_pointer_payload.hpp"', 1)
+    source = source.replace(anchor, anchor + '\n#include "types/fTalk.hpp"\n#include "types/GI_PanelScrollBar.hpp"\n#include "pointer_payload.hpp"', 1)
     start = source.index('int map_index = -1;')
     end = source.index('RangersCallerPresentation caller_presentation', start)
     source = source[:start] + 'int map_id = -1;\n' + source[end:]

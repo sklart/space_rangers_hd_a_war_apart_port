@@ -312,7 +312,7 @@ class E2E5ToolTests(unittest.TestCase):
             generated = overrides.generated_source(source, Path(directory) / "GI_MessageLoop.cpp",
                                                    e2e5_profile=True)
             text = generated.read_text(encoding="utf-8")
-        self.assertIn("e2e5_stage_profiler::Window e2e_profile", text)
+        self.assertIn("legacy_stage_profiler::Window e2e_profile", text)
         self.assertGreater(text.count("e2e_profile.Enter("), 20)
         self.assertNotIn("e2e_profile", source.read_text(encoding="utf-8"))
 
@@ -336,10 +336,10 @@ class E2E5ToolTests(unittest.TestCase):
                     generated = overrides.generated_source(
                         source, Path(directory) / name, e2e5_profile=True)
                     text = generated.read_text(encoding="utf-8")
-                self.assertEqual(text.count("e2e5_pointer_payload::Register"), expected)
-                self.assertIn("e2e5_pointer_payload::Resolve", text)
+                self.assertEqual(text.count("pointer_payload::Register"), expected)
+                self.assertIn("pointer_payload::Resolve", text)
                 self.assertNotIn("static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(", text)
-                self.assertIn("e2e5_pointer_payload::ReleaseOwner(this)", text)
+                self.assertIn("pointer_payload::ReleaseOwner(this)", text)
 
     def test_hangar_mirror_keeps_full_framebuffer_address_in_experiment(self):
         overrides = module("e2e_source_overrides")

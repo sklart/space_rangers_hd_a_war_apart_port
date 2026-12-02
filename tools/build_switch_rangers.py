@@ -20,19 +20,19 @@ UPSTREAM = ROOT / "upstream"
 GAME = UPSTREAM / "cpp"
 PLATFORM = ROOT / "port/switch/platform"
 PLATFORM_UNITS = """
-aft_font alpha_bitmap_cpu blockpar_test_support e2e4_game_audio_bridge
-e2e4_native_vorbis e2e4_sdl_audio e2e_calendar e2e_events e2e_file_match
-e2e_file_search threading ec_file_adapter filesystem font_cache_resolver
+aft_font alpha_bitmap_cpu rangers_audio_bridge
+vorbis_decoder sdl_audio_output win32_calendar win32_events win32_file_match
+win32_file_search threading ec_file_adapter filesystem font_cache_resolver
 font_renderer font_repository gai_cpu gai_frame_sequence_cpu gai_playback_cpu
 game_path gi_format0_cpu gi_format0_okgf_bridge gi_format2_cpu gi_image_cpu gi_object
 graph_buffer_cpu image_cpu image_layout image_object image_okgf_bridge input_platform
 okgf_bridge okgf_rle_bridge package presentation_scene quicksave_transaction
-renderer_platform runtime_loop_slice runtime_platform runtime_settings_slice
-scene_compositor simple_bitmap_cpu software_compositor startup_slice tagged_text
-trans_bitmap_cpu ui_cache_resolver ui_config ui_controls_checkpoint
-ui_controls_fingerprint ui_edit ui_gai ui_graph_buffer ui_graph_button ui_input
-ui_label ui_metadata_slice ui_object ui_panel_scroll_bar ui_scroll_bar
-ui_tree_fingerprint ui_tree_renderer ui_window ui_zone user_root win32_compat
+renderer_platform runtime_platform
+scene_compositor simple_bitmap_cpu software_compositor tagged_text
+trans_bitmap_cpu ui_cache_resolver ui_config
+ui_edit ui_gai ui_graph_buffer ui_graph_button ui_input
+ui_label ui_object ui_panel_scroll_bar ui_scroll_bar
+ui_tree_renderer ui_window ui_zone user_root win32_compat
 win32_compat_clipboard win32_compat_files win32_compat_filetime win32_compat_gdi
 win32_compat_heap win32_compat_messages win32_compat_modules win32_compat_okgf
 win32_compat_process win32_compat_registry win32_compat_sync win32_compat_text
@@ -45,8 +45,8 @@ def build_rangers(output: Path, profile: str, jobs: int, sdk: Path, cmake: str,
     output = output.resolve()
     if not output.is_relative_to(ROOT / "build") or output == ROOT / "build":
         raise ValueError("use a dedicated repository build subdirectory")
-    if profile not in ("release", "debug") or jobs < 1:
-        raise ValueError("select the release or debug profile and at least one compiler job")
+    if profile not in ("release", "benchmark", "debug") or jobs < 1:
+        raise ValueError("select a Switch profile and at least one compiler job")
     output.mkdir(parents=True, exist_ok=True)
     sdk = sdk.resolve()
     devkita64 = sdk / "devkitA64"
@@ -95,7 +95,7 @@ def build_rangers(output: Path, profile: str, jobs: int, sdk: Path, cmake: str,
         report["source_preparation"] = prepare_game(ROOT, overlay, pins["cpp"], git)
         report["runtime_source_preparation"] = prepare_runtime(ROOT, runtime, pins["cpp"], git)
         report["runtime_headers"] = runtime.relative_to(output).as_posix()
-        heap_header = PLATFORM / "e2e510_heap_reserve.hpp"
+        heap_header = PLATFORM / "heap_reserve.hpp"
         report["runtime_platform_headers_sha256"] = {
             heap_header.relative_to(ROOT).as_posix(): hashlib.sha256(heap_header.read_bytes()).hexdigest(),
         }
@@ -129,10 +129,13 @@ def build_rangers(output: Path, profile: str, jobs: int, sdk: Path, cmake: str,
         phase = "compiler configuration"
         flags = ["-std=gnu++20", "-D__SWITCH__", "-march=armv8-a+crc+crypto", "-mtune=cortex-a57",
                  "-mtp=soft", "-fPIE", "-ffunction-sections", "-fdata-sections", "-g1"]
-        flags += ["-O2", "-fno-strict-aliasing", "-DE2E_DIAGNOSTICS=0"] if profile == "release" else [
-            "-O0", "-DE2E_DIAGNOSTICS=1"]
+        flags += ["-O0", "-DE2E_DIAGNOSTICS=1"] if profile == "debug" else [
+            "-O2", "-fno-strict-aliasing", "-DE2E_DIAGNOSTICS=0"]
         flags += ["-DSRHD_STAGE_TRACE=0", "-DSRHD_RANGERS_DISABLE_LEGACY_PROFILING=1",
-                  "-DSRHD_QUICKSAVE=1", "-DSRHD_GAME_AUDIO=1"]
+                  "-DSRHD_QUICKSAVE=1", "-DSRHD_GAME_AUDIO=1",
+                  f"-DSRHD_SAVE_REFERENCE_DETAILS={int(profile == 'debug')}",
+                  f"-DSRHD_CAMPAIGN_PROFILING={int(profile != 'release')}",
+                  f"-DSRHD_RESOURCE_PROFILING={int(profile == 'debug')}"]
         roots = [sdk / "libnx/include", portlibs / "include", runtime, PLATFORM, overlay,
                  GAME / "src", GAME / "runtime", UPSTREAM / "okgf/include"]
         flags += ["-I" + str(path) for path in roots]
@@ -180,7 +183,8 @@ def build_rangers(output: Path, profile: str, jobs: int, sdk: Path, cmake: str,
                       link_objects=len(objects))
 
         phase = "OKGF library build"
-        okgf_library, softfloat = build_okgf_archives(okgf, output / "okgf", profile,
+        okgf_library, softfloat = build_okgf_archives(okgf, output / "okgf",
+            "debug" if profile == "debug" else "release",
             repository=ROOT, generated_root=output, devkita64=devkita64, portlibs=portlibs,
             cmake=cmake, ninja=ninja, native_ninja=True, normalize_make_paths=False,
             render_path=str, native_tool_path=str, run=run, stamp_name="configuration.json")

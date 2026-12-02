@@ -6,6 +6,7 @@
 #include "native_rangers_interface.hpp"
 #include "rangers_host_callbacks.hpp"
 #include "switch_services.hpp"
+#include "win32_compat_messages.hpp"
 #include "units/GR_Main.hpp"
 #include "units/Rangers.hpp"
 #include "units/Robot.hpp"
@@ -26,6 +27,20 @@ struct RobotBridge {
     ~RobotBridge() { active_robot = nullptr; }
     RobotBridge(const RobotBridge&) = delete;
     RobotBridge& operator=(const RobotBridge&) = delete;
+};
+
+struct CampaignAppletInput {
+    CampaignAppletInput() { appletHook(&cookie, OnApplet, nullptr); }
+    ~CampaignAppletInput() { appletUnhook(&cookie); }
+    CampaignAppletInput(const CampaignAppletInput&) = delete;
+    CampaignAppletInput& operator=(const CampaignAppletInput&) = delete;
+private:
+    static void OnApplet(AppletHookType type, void*) noexcept {
+        if (type == AppletHookType_OnResume ||
+            (type == AppletHookType_OnFocusState && appletGetFocusState() == AppletFocusState_InFocus))
+            srhd_awa::platform::win32_compat::NotifyInputResumed();
+    }
+    AppletHookCookie cookie{};
 };
 }
 
@@ -57,6 +72,7 @@ void RunOriginalGame(const StoragePaths& paths,
     matrixgame::native_loop::SwitchBackend backend(window, device, battle_options);
     matrixgame::native_loop::Scope battle_loop(backend);
     RobotBridge bridge(robot);
+    CampaignAppletInput applet_input;
     diagnostics::Event(diagnostics::Category::Rangers, diagnostics::Level::Info, "campaign_started");
     Rangers::ProgramMain();
     diagnostics::Event(diagnostics::Category::Rangers, diagnostics::Level::Info, "campaign_finished");

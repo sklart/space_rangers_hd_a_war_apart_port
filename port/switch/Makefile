@@ -22,8 +22,8 @@ host-e2e-time-test:
 .PHONY: host-e2e-events-test
 host-e2e-events-test:
 	@mkdir -p build/e2e-events
-	g++ -std=c++20 -O2 -pthread -Iplatform ../../tests/test_e2e_events.cpp platform/e2e_events.cpp -o build/e2e-events/test_e2e_events
-	build/e2e-events/test_e2e_events
+	g++ -std=c++20 -O2 -pthread -Iplatform ../../tests/test_win32_events.cpp platform/win32_events.cpp -o build/e2e-events/test_win32_events
+	build/e2e-events/test_win32_events
 
 .PHONY: host-e2e-threads-test
 host-e2e-threads-test:
@@ -42,8 +42,8 @@ host-e2e-file-search-test:
 .PHONY: host-e2e-calendar-test
 host-e2e-calendar-test:
 	@mkdir -p build/e2e-calendar
-	g++ -std=gnu++20 -O2 -pthread -include unistd.h -Iplatform -I../../upstream/cpp/src -I../../upstream/cpp/runtime ../../tests/test_e2e_calendar.cpp platform/e2e_calendar.cpp -o build/e2e-calendar/test_e2e_calendar
-	build/e2e-calendar/test_e2e_calendar
+	g++ -std=gnu++20 -O2 -pthread -include unistd.h -Iplatform -I../../upstream/cpp/src -I../../upstream/cpp/runtime ../../tests/test_win32_calendar.cpp platform/win32_calendar.cpp -o build/e2e-calendar/test_win32_calendar
+	build/e2e-calendar/test_win32_calendar
 
 .PHONY: host-e2e-win32-compat-test
 host-e2e-win32-compat-test:
@@ -53,34 +53,38 @@ host-e2e-win32-compat-test:
 host-e2e3-new-game-preflight-test:
 	$(PYTHON) ../../tests/test_e2e3_original_new_game.py
 	@mkdir -p build/e2e3
-	g++ -std=c++20 -O2 -pthread -Iplatform ../../tests/test_e2e3_generation_state.cpp -o build/e2e3/test_generation_state
+	g++ -std=c++20 -O2 -pthread -Iplatform ../../tests/test_galaxy_generation_state.cpp -o build/e2e3/test_generation_state
 	build/e2e3/test_generation_state
 
-.PHONY: host-e2e4-wav-test
-host-e2e4-wav-test:
+.PHONY: host-wav-test host-e2e4-wav-test
+host-e2e4-wav-test: host-wav-test
+host-wav-test:
 	@mkdir -p build/e2e4
-	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_e2e4_wav.cpp -o build/e2e4/test_wav
+	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_wav_pcm.cpp -o build/e2e4/test_wav
 	build/e2e4/test_wav
 
-.PHONY: host-e2e4-vorbis-read-test
-host-e2e4-vorbis-read-test:
+.PHONY: host-vorbis-read-test host-e2e4-vorbis-read-test
+host-e2e4-vorbis-read-test: host-vorbis-read-test
+host-vorbis-read-test:
 	@mkdir -p build/e2e4
-	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_e2e4_vorbis_read.cpp -o build/e2e4/test_vorbis_read
+	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_vorbis_read.cpp -o build/e2e4/test_vorbis_read
 	build/e2e4/test_vorbis_read
 
-.PHONY: host-e2e4-native-vorbis-test
-host-e2e4-native-vorbis-test:
+.PHONY: host-native-vorbis-test host-e2e4-native-vorbis-test
+host-e2e4-native-vorbis-test: host-native-vorbis-test
+host-native-vorbis-test:
 	@mkdir -p build/e2e4
-	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_e2e4_native_vorbis.cpp platform/e2e4_native_vorbis.cpp $$(pkg-config --cflags --libs vorbisfile) -o build/e2e4/test_native_vorbis
+	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_vorbis_decoder.cpp platform/vorbis_decoder.cpp $$(pkg-config --cflags --libs vorbisfile ogg) -o build/e2e4/test_native_vorbis
 	build/e2e4/test_native_vorbis ../../tests/fixtures/e2e4_sine_22050_stereo.ogg
 
-.PHONY: host-e2e4-protected-state-test
-host-e2e4-protected-state-test:
-	@mkdir -p build/e2e4
-	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_e2e4_protected_state.cpp -o build/e2e4/test_protected_state
-	build/e2e4/test_protected_state
-	g++ -std=gnu++20 -O2 -Wno-invalid-offsetof -I../../upstream/cpp/src -I../../upstream/cpp/runtime ../../tests/test_e2e4_galaxy_layout.cpp -o build/e2e4/test_galaxy_layout
-	build/e2e4/test_galaxy_layout
+.PHONY: host-protected-state-test host-e2e4-protected-state-test
+host-e2e4-protected-state-test: host-protected-state-test
+host-protected-state-test:
+	@mkdir -p build/contracts
+	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_protected_state.cpp -o build/contracts/test_protected_state
+	build/contracts/test_protected_state
+	g++ -std=gnu++20 -O2 -Wno-invalid-offsetof -I../../upstream/cpp/src -I../../upstream/cpp/runtime ../../tests/test_e2e4_galaxy_layout.cpp -o build/contracts/test_galaxy_layout
+	build/contracts/test_galaxy_layout
 
 .PHONY: host-e2e4-save-replace-test
 host-e2e4-save-replace-test:
@@ -93,45 +97,51 @@ host-e2e4-quicksave-transaction-test:
 	cd ../.. && cmake --preset host-fast && cmake --build --preset host-fast --target switch-quicksave-test
 	cd ../.. && ctest --preset host-fast -R '^switch-quicksave$$'
 
-.PHONY: host-e2e4-audio-mixer-test
-host-e2e4-audio-mixer-test:
+.PHONY: host-audio-mixer-test host-e2e4-audio-mixer-test
+host-e2e4-audio-mixer-test: host-audio-mixer-test
+host-audio-mixer-test:
 	@mkdir -p build/e2e4
-	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_e2e4_audio_mixer.cpp -o build/e2e4/test_audio_mixer
+	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_audio_mixer.cpp -o build/e2e4/test_audio_mixer
 	build/e2e4/test_audio_mixer
 
-.PHONY: host-e2e4-audio-stream-test
-host-e2e4-audio-stream-test:
+.PHONY: host-audio-stream-test host-e2e4-audio-stream-test
+host-e2e4-audio-stream-test: host-audio-stream-test
+host-audio-stream-test:
 	@mkdir -p build/e2e4
-	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_e2e4_audio_stream.cpp -o build/e2e4/test_audio_stream
+	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_audio_stream_buffer.cpp -o build/e2e4/test_audio_stream
 	build/e2e4/test_audio_stream
 
-.PHONY: host-e2e4-ui-cache-test
-host-e2e4-ui-cache-test:
-	@mkdir -p build/e2e4
-	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_e2e4_ui_cache_key.cpp -o build/e2e4/test_ui_cache_key
-	build/e2e4/test_ui_cache_key
+.PHONY: host-ui-cache-key-test host-e2e4-ui-cache-test
+host-e2e4-ui-cache-test: host-ui-cache-key-test
+host-ui-cache-key-test:
+	@mkdir -p build/contracts
+	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_ui_cache_key.cpp -o build/contracts/test_ui_cache_key
+	build/contracts/test_ui_cache_key
 
-.PHONY: host-e2e5-gai-bounds-test host-e2e5-gai-slots-test host-e2e5-ui-progress-test
-host-e2e5-gai-bounds-test:
-	@mkdir -p build/e2e5
-	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_e2e5_gai_bounds.cpp -o build/e2e5/test_gai_bounds
-	build/e2e5/test_gai_bounds
+.PHONY: host-gai-bounds-test host-gai-frame-slots-test host-e2e5-gai-bounds-test host-e2e5-gai-slots-test host-e2e5-ui-progress-test
+host-e2e5-gai-bounds-test: host-gai-bounds-test
+host-gai-bounds-test:
+	@mkdir -p build/contracts
+	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_gai_bounds.cpp -o build/contracts/test_gai_bounds
+	build/contracts/test_gai_bounds
 
-host-e2e5-gai-slots-test:
-	@mkdir -p build/e2e5
-	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_e2e5_gai_slots.cpp -o build/e2e5/test_gai_slots
-	build/e2e5/test_gai_slots
+host-e2e5-gai-slots-test: host-gai-frame-slots-test
+host-gai-frame-slots-test:
+	@mkdir -p build/contracts
+	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_gai_frame_slots.cpp -o build/contracts/test_gai_frame_slots
+	build/contracts/test_gai_frame_slots
 
 host-e2e5-ui-progress-test:
 	@mkdir -p build/e2e5
 	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -pthread -Iplatform ../../tests/test_e2e5_ui_progress.cpp -o build/e2e5/test_ui_progress
 	build/e2e5/test_ui_progress
 
-.PHONY: host-e2e4-script-value-test
-host-e2e4-script-value-test:
-	@mkdir -p build/e2e4
-	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_e2e4_script_value.cpp -o build/e2e4/test_script_value
-	build/e2e4/test_script_value
+.PHONY: host-script-value-test host-e2e4-script-value-test
+host-e2e4-script-value-test: host-script-value-test
+host-script-value-test:
+	@mkdir -p build/contracts
+	g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iplatform ../../tests/test_script_value.cpp -o build/contracts/test_script_value
+	build/contracts/test_script_value
 DEVKITA64 ?= $(DEVKITPRO)/devkitA64
 LIBNX ?= $(DEVKITPRO)/libnx
 PORTLIBS ?= $(DEVKITPRO)/portlibs/switch

@@ -6,7 +6,7 @@
 #include <utility>
 namespace srhd_awa::matrixgame::applet_window {
 enum class Focus {Foreground,Unfocused,Background};
-struct Event {Focus focus;bool exit{};};
+struct Event {Focus focus;bool exit{};bool resumed{};};
 struct ExitRequested:std::runtime_error {ExitRequested():runtime_error("native applet exit requested") {}};
 class Backend {
 public:
@@ -24,6 +24,7 @@ class Observer {
 public:
     virtual ~Observer()=default;
     virtual void FocusChanged(bool)=0;
+    virtual void Resumed(){}
     virtual void Exit()noexcept=0;
 };
 // Visibility has no libnx getter: the borrowing owner must supply its baseline.

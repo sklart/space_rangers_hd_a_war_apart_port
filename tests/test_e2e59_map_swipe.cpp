@@ -1,6 +1,6 @@
-#include "e2e59_map_swipe.hpp"
+#include "map_swipe.hpp"
 #include "input_platform.hpp"
-#include "e2e59_film_index.hpp"
+#include "film_history_index.hpp"
 #include <array>
 #include <stdexcept>
 #include <cassert>
@@ -35,6 +35,9 @@ int main() {
   assert(!swipe.owner && !swipe.dragging);
   swipe.Begin(screen, 100, 100, 500, 400, 1);
   assert(!swipe.Move(nullptr, 140, 100) && !swipe.dragging);
+  assert(!swipe.Move(screen, 89, 89));
+  assert(swipe.Move(screen, 100, 88));
+  assert(swipe.Move(screen, 100, 100));
   input_platform::State state;
   input_platform::RawInput raw{};
   auto input = input_platform::NormalizeAt(&state, raw, 1280, 720, 0);
@@ -47,4 +50,7 @@ int main() {
   raw.a = true;
   input = input_platform::NormalizeAt(&state, raw, 1280, 720, 3000);
   assert(input.left_down && !input.touch_message);
+  raw.touch = true; raw.touch_x = -8; raw.touch_y = 720;
+  input = input_platform::NormalizeAt(&state, raw, 1920, 1080, 4000);
+  assert(input.x == 0 && input.y == 1079);
 }

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include "controller_actions.hpp"
+#include "controller_connection.hpp"
 
 namespace srhd_awa::platform::input_platform {
 
@@ -15,7 +16,7 @@ struct Config {
   std::uint64_t stall_threshold_us{200000};
   bool invert_x{}, invert_y{}, pointer_acceleration{};
 };
-enum class ControllerStyle : std::uint8_t { Host, Handheld, JoyDual, FullKey, Unsupported };
+using platform::ControllerStyle;
 struct RawInput {
   std::int32_t stick_x{}, stick_y{};
   bool dpad_left{}, dpad_right{}, dpad_up{}, dpad_down{};
@@ -28,10 +29,12 @@ struct RawInput {
   std::int32_t right_stick_x{}, right_stick_y{};
   bool connected{true}; // Host injection defaults to one connected controller.
   ControllerStyle controller_style{ControllerStyle::Host};
+  std::uint8_t controller_ports_and_styles{};
 };
 struct Snapshot {
   controller_actions::Events actions{};
   ControllerStyle controller_style{ControllerStyle::Host};
+  std::uint8_t controller_ports_and_styles{};
   bool connected{true};
   bool touch_held{}, touch_message{}; // Provenance travels with the queued mouse event.
   std::uint16_t flight_keys{}; // movement/fire, main/secondary weapon cycle, autopilot, arcade only
@@ -75,7 +78,7 @@ struct State {
   std::uint64_t hid_source_key{};
   bool hid_history_ready{};
   bool touch_was_active{};
-  bool left_stick_blocked{}, right_stick_blocked{};
+  StickUntilNeutral left_stick, right_stick;
   std::uint64_t history_owner_token{};
   bool focus_initialized{}, ui_focus{}, last_l3{};
   bool ui_available{}, ui_preferred_focus{};

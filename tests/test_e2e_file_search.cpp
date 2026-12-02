@@ -1,6 +1,6 @@
 #include "units/SysUtilsImports.hpp"
 #include "units/SysUtils.hpp"
-#include "e2e_file_search.hpp"
+#include "win32_file_search.hpp"
 
 #include <cassert>
 #include <filesystem>
@@ -9,7 +9,7 @@
 #include <string>
 
 int main(int argc, char** argv) {
-  namespace search = srhd_awa::platform::e2e_file_search;
+  namespace search = srhd_awa::platform::win32_file_search;
   assert(argc == 2);
   const std::filesystem::path fixture(argv[1]);
   std::filesystem::create_directories(fixture);

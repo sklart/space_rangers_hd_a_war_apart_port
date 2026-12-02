@@ -9,7 +9,7 @@
 #include "units/fEquipmentShop.hpp"
 #include "units/EC_Buf.hpp"
 #include "units/EC_Expression.hpp"
-#include "e2e5_save_refs.hpp"
+#include "save_object_references.hpp"
 #include <cassert>
 #include <cstdio>
 using namespace srhd_awa::platform;
@@ -42,19 +42,19 @@ int main() {
         auto* buffer = pas::construct_call<EC_Buf::TBufEC>(EC_Buf::TBufEC_Create);
         bool ok = true;
         try {
-            e2e5_save_refs::SaveScope scope(&galaxy);
-            e2e5_save_refs::WriteScriptDword(buffer, nullptr, cell);
+            save_object_references::SaveScope scope(&galaxy);
+            save_object_references::WriteScriptDword(buffer, nullptr, cell);
         } catch (...) { ok = false; }
         if (!ok) { pas::free(buffer); return false; }
         const auto* bytes = static_cast<const unsigned char*>(buffer->Data);
         const auto offset = (cell->Name.length() + 1) * 2;
-        assert(buffer->DataSize == offset + 5 && bytes[offset] == e2e5_save_refs::kItem);
+        assert(buffer->DataSize == offset + 5 && bytes[offset] == save_object_references::kItem);
         assert(cell->GetDword() == address);
-        e2e5_save_refs::SetLoadFormat(true); cell->SetDword(765);
-        e2e5_save_refs::QueueLoadedPointer(cell, e2e5_save_refs::kItem, 765);
-        e2e5_save_refs::RebindPending(&galaxy);
+        save_object_references::SetLoadFormat(true); cell->SetDword(765);
+        save_object_references::QueueLoadedPointer(cell, save_object_references::kItem, 765);
+        save_object_references::RebindPending(&galaxy);
         assert(cell->GetDword() == address);
-        e2e5_save_refs::SetLoadFormat(false); pas::free(buffer); return true;
+        save_object_references::SetLoadFormat(false); pas::free(buffer); return true;
     };
     if (!roundtrip()) { std::puts("ITEM_ROOT temporary_shop=REJECTED"); return 1; }
     std::puts("ITEM_ROOT temporary_shop=PASS");

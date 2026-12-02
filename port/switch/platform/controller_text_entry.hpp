@@ -1,5 +1,5 @@
 #pragma once
-#include "e2e5_text_input.hpp"
+#include "campaign_text_entry.hpp"
 #include "types/GI_Edit.hpp"
 
 namespace srhd_awa::platform::controller_text_entry {
@@ -11,7 +11,7 @@ inline bool Open(GI_Edit::TEditGI* edit) {
   last_pointer_press = press;
   auto candidate = edit->Text;
   const bool player = edit->ControlName == u"PlayerName";
-  if (!e2e5_text_input::EditText(candidate, player ? 1 : 0,
+  if (!campaign_text_entry::EditText(candidate, player ? 1 : 0,
           static_cast<std::size_t>(edit->MaxLength), player ? "Имя персонажа" : "Введите текст")) return false;
   for (int i = 1; i <= candidate.length(); ++i) {
     const auto ch = candidate.read(i);

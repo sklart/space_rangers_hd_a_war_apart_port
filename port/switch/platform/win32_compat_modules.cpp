@@ -1,6 +1,6 @@
 #include "win32_compat_modules.hpp"
 
-#include "e2e_stage.hpp"
+#include "stage_log.hpp"
 #include "win32_compat_okgf.hpp"
 #include "win32_handles.hpp"
 
@@ -66,9 +66,9 @@ std::uint32_t Load(const char* name, bool acquire) {
   }
   if (!Builtin(dll)) {
     SetLastError(kErrorFileNotFound);
-    const auto detail = "UNMAPPED MODULE stage=" + e2e_stage::CurrentStage() +
+    const auto detail = "UNMAPPED MODULE stage=" + stage_log::CurrentStage() +
                         " dll=" + dll;
-    e2e_stage::LogWinApi(detail.c_str());
+    stage_log::LogWinApi(detail.c_str());
     throw std::runtime_error(detail);
   }
   std::lock_guard lock(g_mutex);
@@ -117,10 +117,10 @@ void* GetProc(std::uint32_t token, std::uint8_t* name) {
   if (!module || !name) { SetLastError(kErrorInvalidHandle); return nullptr; }
   if (reinterpret_cast<std::uintptr_t>(name) <= 0xffffu) {
     SetLastError(kErrorFileNotFound);
-    const auto detail = "UNMAPPED EXPORT ordinal stage=" + e2e_stage::CurrentStage() +
+    const auto detail = "UNMAPPED EXPORT ordinal stage=" + stage_log::CurrentStage() +
                         " dll=" + module->name + " number=" +
                         std::to_string(reinterpret_cast<std::uintptr_t>(name));
-    e2e_stage::LogWinApi(detail.c_str());
+    stage_log::LogWinApi(detail.c_str());
     return nullptr;
   }
   const auto symbol = std::string_view(reinterpret_cast<const char*>(name));
@@ -138,9 +138,9 @@ void* GetProc(std::uint32_t token, std::uint8_t* name) {
                                 reinterpret_cast<const char*>(name));
   if (!result) {
     SetLastError(kErrorFileNotFound);
-    const auto detail = "UNMAPPED EXPORT stage=" + e2e_stage::CurrentStage() +
+    const auto detail = "UNMAPPED EXPORT stage=" + stage_log::CurrentStage() +
                         " dll=" + module->name + " symbol=" + std::string(symbol);
-    e2e_stage::LogWinApi(detail.c_str());
+    stage_log::LogWinApi(detail.c_str());
     return nullptr;
   }
   SetLastError(kErrorSuccess);

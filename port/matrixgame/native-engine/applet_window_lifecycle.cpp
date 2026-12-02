@@ -18,6 +18,7 @@ void Lifecycle::Accept(Event event){
     if(event.exit){if(!exit_){exit_=true;observer_.Exit();}throw ExitRequested();}
     const bool value=event.focus==Focus::Foreground;
     if(!known_ || value!=foreground_){known_=true;foreground_=value;observer_.FocusChanged(value);}
+    else if(event.resumed && foreground_)observer_.Resumed();
 }
 void Lifecycle::Update(){
     if(!attached_)throw std::logic_error("native applet window not attached");

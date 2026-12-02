@@ -18,12 +18,12 @@ int main(int argc,char** argv){
    assert(player->CurrentPlanet || player->DockedTo);assert(player->Name==u"PortDiagnostic");
    assert(pas::list_count(player->StorageEntries)>=2);
    Reject([]{m::RangersCampaignSession duplicate;});assert(aPlayer::GetPlayer()==player);
-   std::printf("CAMPAIGN original_generation_complete=PASS stage=%d stars=%d planets=%d rangers=%d turn=%d storage=%d real_Player_Star_HomePlanet=PASS duplicate_owner=REJECTED no_save_load=PASS\n",srhd_awa::platform::e2e3_generation_state::Stage(),pas::list_count(world.Stars),pas::list_count(world.Planets),pas::list_count(world.Rangers),world.CurrentTurn,pas::list_count(player->StorageEntries));
+   std::printf("CAMPAIGN original_generation_complete=PASS stage=%d stars=%d planets=%d rangers=%d turn=%d storage=%d real_Player_Star_HomePlanet=PASS duplicate_owner=REJECTED no_save_load=PASS\n",srhd_awa::platform::galaxy_generation_state::Stage(),pas::list_count(world.Stars),pas::list_count(world.Planets),pas::list_count(world.Rangers),world.CurrentTurn,pas::list_count(player->StorageEntries));
   }
   assert(!aGalaxy::Galaxy && !aGalaxy::PlayerStar && !aPlayer::GetPlayer() && !Globals::NewGameGenerationThread && !aRanger::PlayerOldQuests);
   GlobalsV::CurrentScreenId=previous_screen;
   std::puts("CAMPAIGN original_world_worker_cleanup=PASS no_save_load=PASS victory_Gov_return=NOT_RUN");
  }
  Empty();assert(!GR_Main::MainDataConfig && !GR_Main::GlobalCache && !GR_Main::CurrentPixelFormat);
- }catch(const std::exception& e){std::fprintf(stderr,"CAMPAIGN FAILED stage=%d failure_stage=%d error=%s\n",srhd_awa::platform::e2e3_generation_state::Stage(),srhd_awa::platform::e2e3_generation_state::FailureStage(),e.what());return 2;}
+ }catch(const std::exception& e){std::fprintf(stderr,"CAMPAIGN FAILED stage=%d failure_stage=%d error=%s\n",srhd_awa::platform::galaxy_generation_state::Stage(),srhd_awa::platform::galaxy_generation_state::FailureStage(),e.what());return 2;}
 }

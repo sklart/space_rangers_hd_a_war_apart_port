@@ -1,5 +1,6 @@
 #pragma once
 
+#include "held_input.hpp"
 #include <array>
 #include <cstdint>
 #include <initializer_list>
@@ -53,20 +54,19 @@ struct Events {
 // A new owner must change epoch, even when it uses the same context enum.
 class Router {
 public:
-  void BlockUntilReleased(Mask buttons) { blocked_ |= buttons; }
+  void BlockUntilReleased(Mask buttons) { blocked_.Block(buttons); }
+  Mask UnblockedButtons(Mask buttons) const { return blocked_.Allowed(buttons); }
   Events Update(Mask buttons, Context context, std::uint64_t epoch,
                 std::uint64_t now_us, bool available = true,
                 bool enable_quicksave = false, std::uint64_t input_revision = 0) {
     const bool changed = initialized_ &&
         (context != context_ || epoch != epoch_ || available != available_ || input_revision != input_revision_);
     const auto previous = held_;
-    if (changed || !available) blocked_ |= buttons;
-    blocked_ &= buttons;
-    auto accepted = available ? buttons & ~blocked_ : 0;
-    Mask next{};
     const bool inactive = context == Context::ControllerDisconnected ||
         context == Context::SwitchAppletActive || context == Context::SuspendResume;
-    if (inactive) { blocked_ |= buttons; accepted = 0; }
+    if (changed || !available || inactive) blocked_.Block(buttons);
+    const auto accepted = blocked_.Filter(buttons);
+    Mask next{};
     auto bind = [&](Mask physical, Action action) {
       if (accepted & physical) next |= Bit(action);
     };
@@ -114,7 +114,8 @@ public:
     return result;
   }
 private:
-  Mask held_{}, blocked_{};
+  Mask held_{};
+  HeldUntilRelease<Mask> blocked_{};
   std::array<std::uint64_t, static_cast<unsigned>(Action::Count)> repeat_at_{};
   Context context_{Context::MainMenu};
   std::uint64_t epoch_{};

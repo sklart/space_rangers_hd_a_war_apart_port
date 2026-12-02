@@ -2,13 +2,13 @@
 #include "rgb565_presentation.hpp"
 #include "sdl_presentation_handoff.hpp"
 #include "clock.hpp"
-#include "e2e_stage.hpp"
-#include "e2e5_stage_profiler.hpp"
+#include "stage_log.hpp"
+#include "legacy_stage_profiler.hpp"
 #include "threading.hpp"
 #include "performance_diagnostics.hpp"
 #include "units/GI_MessageLoop.hpp"
 #if defined(E2E5_HOST_SDL_WINDOW)
-#include "e2e3_generation_state.hpp"
+#include "galaxy_generation_state.hpp"
 #include "e2e515_host_frame_capture.hpp"
 #include "e2e516_map_probe.hpp"
 #include <array>
@@ -125,7 +125,7 @@ void CaptureSceneSample(const void* pixels, int pitch, int width, int height) {
   const auto count = ++counts[id];
   if (count != 1 && count != 60) return;
   char path[256]{};
-  std::snprintf(path, sizeof(path), "%s/logs/scene-%u-%u.ppm", e2e_stage::kRoot, id, count);
+  std::snprintf(path, sizeof(path), "%s/logs/scene-%u-%u.ppm", stage_log::kRoot, id, count);
   FILE* file = std::fopen(path, "wb");
   if (!file) return;
   bool ok = std::fprintf(file, "P6\n320 180\n255\n") > 0;
@@ -144,7 +144,7 @@ void CaptureSceneSample(const void* pixels, int pitch, int width, int height) {
   if (std::fclose(file)) ok = false;
   char detail[320]{};
   std::snprintf(detail, sizeof(detail), "scene sample %s path=%s", ok ? "written" : "failed", path);
-  e2e_stage::Log(detail);
+  stage_log::Log(detail);
 }
 #endif
 
@@ -184,7 +184,7 @@ bool DrawInputCursor(const SDL_Rect& destination, std::int32_t width,
       SDL_RenderFillRect(g_sdl_renderer, &pointer_center) != 0)
     return false;
   if (!g_cursor_overlay_logged) {
-    e2e_stage::Log("controller cursor overlay active");
+    stage_log::Log("controller cursor overlay active");
     g_cursor_overlay_logged = true;
   }
   return true;
@@ -205,7 +205,7 @@ bool PresentationFailure(const char* reason) {
     char detail[384]{};
     std::snprintf(detail, sizeof(detail), "present failed reason=%s sdl=%s",
                   reason, SDL_GetError());
-    e2e_stage::Log(detail);
+    stage_log::Log(detail);
     g_presentation_failure_logged = true;
   }
 #else
@@ -284,7 +284,7 @@ void PreserveCapturedBackground() {
       static_cast<unsigned>(GlobalsV::CurrentScreenId), prepared->Width, prepared->Height,
       static_cast<unsigned long long>(source_hash),
       static_cast<unsigned long long>(HashRgb565(prepared->GetPixels(), prepared->PitchBytes, prepared->Width, prepared->Height)));
-  e2e_stage::Log(detail);
+  stage_log::Log(detail);
 }
 
 SceneCanvas::SceneCanvas(bool inherit_background, const void* scene)
@@ -344,7 +344,7 @@ SceneCanvas::SceneCanvas(bool inherit_background, const void* scene)
   std::snprintf(detail, sizeof(detail), "scene canvas id=%u inherit=%u nested=%u aux_width=%d aux_height=%d prepared=%u",
       static_cast<unsigned>(GlobalsV::CurrentScreenId), static_cast<unsigned>(inherit_background),
       static_cast<unsigned>(nested_), aux->Width, aux->Height, static_cast<unsigned>(use_prepared));
-  e2e_stage::Log(detail);
+  stage_log::Log(detail);
 }
 
 SceneCanvas::~SceneCanvas() {
@@ -475,7 +475,7 @@ bool InitializeSoftwareRenderer(const RendererConfig& config, std::string* error
         GR_Main::GameScreenWidth, GR_Main::GameScreenHeight,
         GR_Main::PresentationWidth, GR_Main::PresentationHeight,
         GR_Main::ExtraScreenWidth, GR_Main::ExtraScreenHeight);
-    e2e_stage::Log(detail);
+    stage_log::Log(detail);
   }
 #endif
   GR_Main::GameScreenRect = {0, 0, config.game_width, config.game_height};
@@ -558,9 +558,9 @@ bool ApplyVSyncSetting(bool enabled) {
 
 bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, std::int32_t height) {
   if (g_sdl_handoff.Suspended()) return PresentationFailure("SDL presentation suspended for battle");
-  using e2e5_stage_profiler::Window;
-  constexpr bool profile_enabled = e2e5_stage_profiler::Enabled;
-  e2e5_stage_profiler::SetScreen(GlobalsV::CurrentScreenId);
+  using legacy_stage_profiler::Window;
+  constexpr bool profile_enabled = legacy_stage_profiler::Enabled;
+  legacy_stage_profiler::SetScreen(GlobalsV::CurrentScreenId);
   static Window presentation_profile{"present"};
   static std::int32_t last_screen = -1;
   static std::uint64_t previous_present_us{};
@@ -584,7 +584,7 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
         "runtime applet_type=%u game_core=%d cpu_hz=%u clock_result=%u",
         static_cast<unsigned>(appletGetAppletType()), svcGetCurrentProcessorNumber(),
         cpu_hz, clock_read);
-    e2e_stage::Log(detail);
+    stage_log::Log(detail);
   }
 #endif
   const auto present_start_us = profile_enabled ? clock::Microseconds() : 0;
@@ -680,7 +680,7 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
   static bool intro_captured = false;
   if (!intro_captured && GlobalsV::CurrentScreenId == 3 &&
       std::getenv("E2E511_HOST_CAPTURE_INTRO") &&
-      e2e3_generation_state::g_host_continue_ready.load()) {
+      galaxy_generation_state::g_host_continue_ready.load()) {
     // Capture the actual original UI framebuffer in this isolated host run.
     // No resource files are altered and no image is included in CI artifacts.
     if (FILE* output = std::fopen("intro-ready.ppm", "wb")) {
@@ -699,7 +699,7 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
       const bool ok = !std::ferror(output);
       std::fclose(output);
       intro_captured = ok;
-      e2e_stage::Log(ok ? "HOST introduction framebuffer captured intro-ready.ppm" :
+      stage_log::Log(ok ? "HOST introduction framebuffer captured intro-ready.ppm" :
                          "HOST introduction framebuffer capture FAILED");
     }
   }
@@ -789,7 +789,7 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
 #if defined(__SWITCH__) && defined(SRHD_STAGE_TRACE) && SRHD_STAGE_TRACE
   CaptureSceneSample(pixels, pitch, width, height);
 #endif
-  e2e5_stage_profiler::PresentFrame(width, height);
+  legacy_stage_profiler::PresentFrame(width, height);
   if constexpr (profile_enabled) {
     const auto completed_us = clock::Microseconds();
     presentation_profile.Measure(44, completed_us - present_start_us);
@@ -803,7 +803,7 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
         "screen first presented id=%d presentations=%llu width=%d height=%d rgb565_hash=%016llx",
         GlobalsV::CurrentScreenId, static_cast<unsigned long long>(g_presentation_count),
         width, height, static_cast<unsigned long long>(g_last_presentation_hash));
-    e2e_stage::Log(detail);
+    stage_log::Log(detail);
     last_screen = GlobalsV::CurrentScreenId;
   }
 #if defined(E2E5_HOST_SDL_WINDOW)
@@ -813,7 +813,7 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
                   "HOST first software frame width=%d height=%d rgb565_hash=%016llx",
                   width, height,
                   static_cast<unsigned long long>(g_last_presentation_hash));
-    e2e_stage::Log(detail);
+    stage_log::Log(detail);
   }
 #endif
 #if defined(__SWITCH__) && !defined(SRHD_RANGERS_DISABLE_LEGACY_PROFILING)
@@ -835,7 +835,7 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
                   static_cast<unsigned long long>(frames ? g_present_us_sum / frames : 0),
                   static_cast<unsigned long long>(g_present_us_max), GlobalsV::CurrentScreenId,
                   static_cast<unsigned long long>(g_last_presentation_hash));
-    e2e_stage::Log(detail);
+    stage_log::Log(detail);
     g_rate_start_tick = now;
     g_rate_start_count = g_presentation_count;
     g_present_us_sum = 0;

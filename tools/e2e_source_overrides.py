@@ -51,7 +51,7 @@ def replace_dialog_pointer_payloads(text: str, source_name: str) -> str:
             raise RuntimeError(f"dialog pointer cast changed in {source_name}")
         expression = text[expression_start:end - 1]
         replacement = (
-            "srhd_awa::platform::e2e5_pointer_payload::Register(this, " +
+            "srhd_awa::platform::pointer_payload::Register(this, " +
             expression + ")"
         )
         text = text[:start] + replacement + text[end + 1:]
@@ -71,36 +71,36 @@ def replace_dialog_pointer_payloads(text: str, source_name: str) -> str:
                 "RequestedMapCenter = " in text[text.rfind("\n", 0, match.start()) + 1:match.start()]:
             # Inline markup carries a native address; choice callbacks use tokens.
             return "reinterpret_cast<" + match.group(1) + ">(static_cast<std::uintptr_t>(Sender->UserValue))"
-        return ("srhd_awa::platform::e2e5_pointer_payload::Resolve<" +
+        return ("srhd_awa::platform::pointer_payload::Resolve<" +
                 match.group(1) + ">(this, " + match.group(2) + ")")
     text = decode.sub(decode_pointer, text)
     if source_name == "fGov.cpp":
         text = _replace_exact(text, "        ClearDialogChoices();\n        MainPanel->OnClose();",
             "        ClearDialogChoices();\n"
-            "        srhd_awa::platform::e2e5_pointer_payload::ReleaseOwner(this);\n"
+            "        srhd_awa::platform::pointer_payload::ReleaseOwner(this);\n"
             "        MainPanel->OnClose();", 1, source_name)
-        return '#include "e2e5_pointer_payload.hpp"\n' + text
+        return '#include "pointer_payload.hpp"\n' + text
 
     # The decoder above also rewrites this expression; release only the row's
     # choice token after its managed object has been freed.
-    new_free = "pas::free(srhd_awa::platform::e2e5_pointer_payload::Resolve<pas::Object*>(this, Child->UserValue));"
+    new_free = "pas::free(srhd_awa::platform::pointer_payload::Resolve<pas::Object*>(this, Child->UserValue));"
     if text.count(new_free) != 1:
         raise RuntimeError(f"{source_name} row cleanup boundary changed")
     text = text.replace(new_free, new_free +
-        "\n            srhd_awa::platform::e2e5_pointer_payload::Release(this, Child->UserValue);", 1)
+        "\n            srhd_awa::platform::pointer_payload::Release(this, Child->UserValue);", 1)
     if source_name == "fRuinsTalk.cpp":
         close = "        ClearChoices();\n        MainPanel->OnClose();"
         if text.count(close) != 1:
             raise RuntimeError("RuinsTalk close boundary changed")
         text = text.replace(close, "        ClearChoices();\n"
-            "        srhd_awa::platform::e2e5_pointer_payload::ReleaseOwner(this);\n"
+            "        srhd_awa::platform::pointer_payload::ReleaseOwner(this);\n"
             "        MainPanel->OnClose();", 1)
         callback = "            Choice->Callback(Choice->Value);"
         if text.count(callback) != 1:
             raise RuntimeError("RuinsTalk choice callback boundary changed")
         text = text.replace(callback, callback + '''
 #if defined(E2E5_HOST_SDL_WINDOW)
-            srhd_awa::platform::e2e_stage::LogE2E3("dialog choice callback complete");
+            srhd_awa::platform::stage_log::LogCampaignTrace("dialog choice callback complete");
 #endif''', 1)
         ready = "            Choices->UpdateScrollRanges();"
         if text.count(ready) != 1:
@@ -111,7 +111,7 @@ def replace_dialog_pointer_payloads(text: str, source_name: str) -> str:
                 if (row->UserValue >= 0) continue;
                 fTalk::TfTalkA* choice = nullptr;
                 try {
-                    choice = srhd_awa::platform::e2e5_pointer_payload::Resolve<fTalk::TfTalkA*>(this, row->UserValue);
+                    choice = srhd_awa::platform::pointer_payload::Resolve<fTalk::TfTalkA*>(this, row->UserValue);
                 } catch (const std::exception&) {
                     continue;
                 }
@@ -124,19 +124,19 @@ def replace_dialog_pointer_payloads(text: str, source_name: str) -> str:
                 char detail[100]{};
                 std::snprintf(detail, sizeof(detail), "dialog choice ready x=%d y=%d",
                               left + (right - left) / 2, top + (bottom - top) / 2);
-                srhd_awa::platform::e2e_stage::LogE2E3(detail);
+                srhd_awa::platform::stage_log::LogCampaignTrace(detail);
                 break;
             }
 #endif''', 1)
-        text = '#if defined(E2E5_HOST_SDL_WINDOW)\n#include "e2e_stage.hpp"\n#include <algorithm>\n#include <cstdio>\n#include <exception>\n#endif\n' + text
+        text = '#if defined(E2E5_HOST_SDL_WINDOW)\n#include "stage_log.hpp"\n#include <algorithm>\n#include <cstdio>\n#include <exception>\n#endif\n' + text
     else:
         close = "            ClearChoices(false);\n            Count = "
         if text.count(close) != 1:
             raise RuntimeError("Talk close boundary changed")
         text = text.replace(close, "            ClearChoices(false);\n"
-            "            srhd_awa::platform::e2e5_pointer_payload::ReleaseOwner(this);\n"
+            "            srhd_awa::platform::pointer_payload::ReleaseOwner(this);\n"
             "            Count = ", 1)
-    return '#include "e2e5_pointer_payload.hpp"\n' + text
+    return '#include "pointer_payload.hpp"\n' + text
 
 if __package__:
     from .e2e4_audio_on_overrides import AUDIO_ON_FUNCTIONS
@@ -161,10 +161,10 @@ FUNCTIONS: dict[str, dict[str, str]] = {
             GR_Main::RaiseWideMessage(u"WAVE format"_wref.get());
             return;
         }
-        const auto wave = srhd_awa::platform::e2e4_wav::Parse(
+        const auto wave = srhd_awa::platform::wav_pcm::Parse(
             SourceBuffer->Data, static_cast<std::size_t>(SourceBuffer->DataSize),
             static_cast<std::size_t>(SourceBuffer->Position),
-            srhd_awa::platform::e2e4_wav::RiffSizePolicy::LegacyTotalBytes);
+            srhd_awa::platform::wav_pcm::RiffSizePolicy::LegacyTotalBytes);
         if (!wave) {
             GR_Main::RaiseWideMessage(u"WAVE format"_wref.get());
             return;
@@ -206,7 +206,7 @@ FUNCTIONS: dict[str, dict[str, str]] = {
             pas::critical_leave(pas::load_unaligned<pas::CriticalSection*>(Decoder->Lock));
         };
         CloseVorbisStream(Decoder);
-        const auto opened = srhd_awa::platform::e2e4_native_vorbis::Open(
+        const auto opened = srhd_awa::platform::vorbis_decoder::Open(
             Stream, &ReadNativeVorbisSource);
         if (!opened) {
             GR_Main::AppendLogLineThreadSafe("[AUDIO] Vorbis open failed"_a);
@@ -215,7 +215,7 @@ FUNCTIONS: dict[str, dict[str, str]] = {
         try {
             StoreNativeVorbis(Decoder, opened.decoder);
         } catch (...) {
-            srhd_awa::platform::e2e4_native_vorbis::Close(opened.decoder);
+            srhd_awa::platform::vorbis_decoder::Close(opened.decoder);
             throw;
         }
         Format.FormatTag = MMSystemSdk::WAVE_FORMAT_PCM;
@@ -237,14 +237,14 @@ FUNCTIONS: dict[str, dict[str, str]] = {
             pas::critical_leave(pas::load_unaligned<pas::CriticalSection*>(Decoder->Lock));
         };
 #if defined(__SWITCH__)
-        const auto e2e_decode_begin = std::chrono::steady_clock::now();
+        const auto e2e_decode_begin = srhd_awa::platform::clock::Counter();
 #endif
-        const auto read = srhd_awa::platform::e2e4_native_vorbis::Read(
+        const auto read = srhd_awa::platform::vorbis_decoder::Read(
             NativeVorbis(Decoder), Buffer, requested);
 #if defined(__SWITCH__)
-        const auto e2e_decode_us = std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now() - e2e_decode_begin).count();
-        srhd_awa::platform::e2e_stage::audio_decode.Add(e2e_decode_us);
+        const auto e2e_decode_us = srhd_awa::platform::clock::CounterToMicroseconds(
+            srhd_awa::platform::clock::Counter() - e2e_decode_begin);
+        srhd_awa::platform::stage_log::audio_decode.Add(e2e_decode_us);
         const auto e2e_decode_ms = e2e_decode_us / 1000;
         static std::atomic<unsigned> e2e_slow_decode_logs{0};
         if (e2e_decode_ms >= 100 && e2e_slow_decode_logs.fetch_add(1) < 8) {
@@ -252,7 +252,7 @@ FUNCTIONS: dict[str, dict[str, str]] = {
             std::snprintf(detail, sizeof(detail),
                 "music decode slow ms=%lld requested=%d bytes=%d",
                 static_cast<long long>(e2e_decode_ms), requested, read.bytes);
-            srhd_awa::platform::e2e_stage::Log(detail);
+            srhd_awa::platform::stage_log::Log(detail);
         }
 #endif
         if (read.error != 0) {
@@ -342,7 +342,7 @@ STAGES = {
     "Globals::RunMainScreenStateLoop();": "entering RunMainScreenStateLoop",
 }
 
-PROGRAM_SOURCE = '''#include "e2e_stage.hpp"
+PROGRAM_SOURCE = '''#include "stage_log.hpp"
 #include "ec_file_adapter.hpp"
 #include "user_root.hpp"
 #include "win32_compat.hpp"
@@ -356,25 +356,25 @@ PROGRAM_SOURCE = '''#include "e2e_stage.hpp"
 
 int main() {
     namespace platform = srhd_awa::platform;
-    platform::user_root::SetRoot(platform::e2e_stage::kRoot);
-    platform::ec_file::SetGameRoot(std::string(platform::e2e_stage::kRoot) + "/game");
-    platform::ec_file::SetUserRoot(platform::e2e_stage::kRoot);
+    platform::user_root::SetRoot(platform::stage_log::kRoot);
+    platform::ec_file::SetGameRoot(std::string(platform::stage_log::kRoot) + "/game");
+    platform::ec_file::SetUserRoot(platform::stage_log::kRoot);
     if (!platform::user_root::EnsureLayout()) {
-        platform::e2e_stage::Log("FAIL stage=game-root user-layout");
+        platform::stage_log::Log("FAIL stage=game-root user-layout");
         return 1;
     }
     std::error_code error;
     std::filesystem::current_path(
-        std::filesystem::path(platform::e2e_stage::kRoot) / "game", error);
+        std::filesystem::path(platform::stage_log::kRoot) / "game", error);
     if (error) {
-        platform::e2e_stage::Log("FAIL stage=game-root current-directory");
+        platform::stage_log::Log("FAIL stage=game-root current-directory");
         return 1;
     }
-    platform::e2e_stage::Log("build_git=BUILD_GIT_PLACEHOLDER");
-    platform::e2e_stage::LogWinApi("manifest=MANIFEST_SHA_PLACEHOLDER");
-    platform::e2e_stage::LogWinApi("portable=PORTABLE_COUNT_PLACEHOLDER");
-    platform::e2e_stage::LogWinApi("optional=OPTIONAL_COUNT_PLACEHOLDER");
-    platform::e2e_stage::LogWinApi("unknown=UNKNOWN_COUNT_PLACEHOLDER");
+    platform::stage_log::Log("build_git=BUILD_GIT_PLACEHOLDER");
+    platform::stage_log::LogWinApi("manifest=MANIFEST_SHA_PLACEHOLDER");
+    platform::stage_log::LogWinApi("portable=PORTABLE_COUNT_PLACEHOLDER");
+    platform::stage_log::LogWinApi("optional=OPTIONAL_COUNT_PLACEHOLDER");
+    platform::stage_log::LogWinApi("unknown=UNKNOWN_COUNT_PLACEHOLDER");
     try {
         Rangers::ProgramMain();
     } catch (const pas::Raised& error) {
@@ -384,29 +384,29 @@ int main() {
         detail += " current=" + std::to_string(static_cast<unsigned>(GlobalsV::CurrentScreenId));
         detail += " requested=" + std::to_string(static_cast<unsigned>(GlobalsV::RequestedScreenId));
         detail += " post-load=" + std::to_string(static_cast<unsigned>(GlobalsV::PostLoadScreenId));
-        platform::e2e_stage::Log(detail.c_str());
+        platform::stage_log::Log(detail.c_str());
         platform::win32_compat::LogRuntimeStats();
-        platform::e2e_stage::LogBootFailed();
+        platform::stage_log::LogBootFailed();
         std::_Exit(1);
     } catch (const std::exception& error) {
         const std::string detail = std::string("FAIL stage=ProgramMain exception=") + error.what();
-        platform::e2e_stage::Log(detail.c_str());
+        platform::stage_log::Log(detail.c_str());
         platform::win32_compat::LogRuntimeStats();
-        platform::e2e_stage::LogBootFailed();
+        platform::stage_log::LogBootFailed();
         std::_Exit(1);
     } catch (...) {
-        platform::e2e_stage::Log("FAIL stage=ProgramMain unhandled-exception");
+        platform::stage_log::Log("FAIL stage=ProgramMain unhandled-exception");
         platform::win32_compat::LogRuntimeStats();
-        platform::e2e_stage::LogBootFailed();
+        platform::stage_log::LogBootFailed();
         std::_Exit(1);
     }
     platform::win32_compat::LogRuntimeStats();
-    if (!platform::e2e_stage::FirstFailure().empty()) {
-        platform::e2e_stage::LogBootFailed();
+    if (!platform::stage_log::FirstFailure().empty()) {
+        platform::stage_log::LogBootFailed();
         std::_Exit(1);
     }
-    if (!platform::e2e_stage::BootReady()) {
-        platform::e2e_stage::Log("BOOT RETURNED EARLY");
+    if (!platform::stage_log::BootReady()) {
+        platform::stage_log::Log("BOOT RETURNED EARLY");
         return 1;
     }
     return 0;
@@ -493,7 +493,7 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
         text = text.replace('Globals::CacheLoader->CompletedLoadCount,',
             'std::atomic_ref<std::int32_t>(Globals::CacheLoader->CompletedLoadCount).load(),')
     if source.name == "aModsInfo.cpp":
-        text = '#include <filesystem>\n#include <algorithm>\n#include "e2e_stage.hpp"\n#include "game_path.hpp"\n' + text
+        text = '#include <filesystem>\n#include <algorithm>\n#include "stage_log.hpp"\n#include "game_path.hpp"\n' + text
         text = _replace_exact(text, 'namespace aModsInfo {', '''namespace aModsInfo {
     bool E2EModFileExists(const pas::AnsiString& name) {
         std::string path(name.c_str());
@@ -525,9 +525,9 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
                             const pas::AnsiString e2e_name = static_cast<pas::AnsiString>(Info->Name);
                             char detail[256]{};
                             std::snprintf(detail, sizeof(detail), "mods discovered name=%.100s description_chars=%d", e2e_name.c_str(), Info->FullDescription.length());
-                            srhd_awa::platform::e2e_stage::Log(detail);''', 1, source.name)
+                            srhd_awa::platform::stage_log::Log(detail);''', 1, source.name)
     if source.name == "ab_MainForm.cpp":
-        text = '#include "controller_screen_context.hpp"\n#include <atomic>\n#include "input_platform.hpp"\n#include "e2e56_arcade_steering.hpp"\n#include "e2e5_stage_profiler.hpp"\n' + text
+        text = '#include "controller_screen_context.hpp"\n#include <atomic>\n#include "input_platform.hpp"\n#include "arcade_steering.hpp"\n#include "legacy_stage_profiler.hpp"\n' + text
         text = _replace_exact(text, '            SimulationPaused = static_cast<std::uint8_t>(SimulationPaused ^ 1);',
             '''            SimulationPaused = static_cast<std::uint8_t>(SimulationPaused ^ 1);
             srhd_awa::platform::controller_screen_context::Refresh(this);''', 1, source.name)
@@ -552,7 +552,7 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
                     const bool e2e_steering = e2e_stick.x || e2e_stick.y;
                     if (e2e_steering) {
                         auto* ship = ab_Ship::PlayerArcadeShip;
-                        const auto command = srhd_awa::platform::e2e56_arcade_steering::Steer(
+                        const auto command = srhd_awa::platform::arcade_steering::Steer(
                             ship->GetProjectedHeading(ship->GetProjectedPosition()), e2e_stick.x, e2e_stick.y);
                         ship->SetTurnInput(command.turn);
                         if (command.thrust) ship->StartThrust(); else ship->StopThrust();
@@ -567,7 +567,7 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
             a = body.index(f'            Stage = {first};')
             b = body.index(f'            Stage = {last};', a) if last else body.index('        } catch (...) {', a)
             block = body[a:b]
-            body = body[:a] + '            {\n                static srhd_awa::platform::e2e5_stage_profiler::Window e2e_ab_phases("arcade-phase");\n' + f'                srhd_awa::platform::e2e5_stage_profiler::Scope e2e_phase(e2e_ab_phases, {stage});\n' + block + '            }\n' + body[b:]
+            body = body[:a] + '            {\n                static srhd_awa::platform::legacy_stage_profiler::Window e2e_ab_phases("arcade-phase");\n' + f'                srhd_awa::platform::legacy_stage_profiler::Scope e2e_phase(e2e_ab_phases, {stage});\n' + block + '            }\n' + body[b:]
         text = text[:start] + body + text[end:]
         # Input ownership is scoped around the actual message loop, including
         # nested modals and exceptions; OnOpen/OnClose must not override it.
@@ -576,7 +576,7 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
             if script_width:
                 marker = marker.replace("std::int32_t UserData", "std::intptr_t UserData")
             text = _replace_exact(text, marker, marker +
-                f'\n        srhd_awa::platform::e2e5_stage_profiler::Scope e2e_ab_scope(srhd_awa::platform::e2e5_stage_profiler::detail_window, {stage});', 1, source.name)
+                f'\n        srhd_awa::platform::legacy_stage_profiler::Scope e2e_ab_scope(srhd_awa::platform::legacy_stage_profiler::detail_window, {stage});', 1, source.name)
     if source.name == "GI_Edit.cpp":
         text = '#include "controller_text_entry.hpp"\n' + text
         text = _replace_exact(text,
@@ -586,13 +586,13 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
             if (ContainsPoint(Point)) srhd_awa::platform::controller_text_entry::Open(this);
 #endif''', 1, source.name)
     if source.name == "GI_MessageLoop.cpp":
-        text = '#include "controller_screen_context.hpp"\n#include "win32_compat_messages.hpp"\n#include "e2e5_failure_diagnostics.hpp"\n#include "e2e3_generation_state.hpp"\n' + text
+        text = '#include "controller_screen_context.hpp"\n#include "win32_compat_messages.hpp"\n#include "e2e5_failure_diagnostics.hpp"\n#include "galaxy_generation_state.hpp"\n' + text
         marker = "    void TMessageLoopGI::ProcessWindowMessage(std::uint32_t Message, std::uint32_t WParam, std::int32_t LParam) {"
         text = _replace_exact(text, marker, marker + '''
         static std::int32_t input_screen = -1;
         static unsigned input_moves = 0, input_buttons = 0;
         static int input_generation = -1;
-        const auto generation = srhd_awa::platform::e2e3_generation_state::Stage();
+        const auto generation = srhd_awa::platform::galaxy_generation_state::Stage();
         if (input_screen != GlobalsV::CurrentScreenId || input_generation != generation) {
             input_screen = GlobalsV::CurrentScreenId;
             input_generation = generation;
@@ -614,7 +614,7 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
                 static_cast<unsigned>(RootUiObject && RootUiObject->Active),
                 static_cast<unsigned>(CursorControl && CursorControl->Active),
                 static_cast<unsigned>(IgnoreWarpMouseMove));
-            srhd_awa::platform::e2e_stage::Log(detail);
+            srhd_awa::platform::stage_log::Log(detail);
         }
         pas::ScopeExit input_finished = [&]() noexcept {
             if (!trace_input) return;
@@ -698,7 +698,7 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
             Clear();
         }''', '''        } catch (...) {
             Clear();
-            if (e2e_attempt == 0 && srhd_awa::platform::e2e5_memory_recovery::Reclaim("resource-read", e2e_requested_bytes)) {
+            if (e2e_attempt == 0 && srhd_awa::platform::memory_recovery::Reclaim("resource-read", e2e_requested_bytes)) {
                 try {
                     SourceFile->SetPointer(e2e_initial_position, 0);
                 } catch (...) {
@@ -714,17 +714,17 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
                 std::snprintf(detail, sizeof(detail),
                     "FAIL stage=resource-read path=%.240s requested_bytes=%d remaining_bytes=%d",
                     e2e_path.c_str(), e2e_requested_bytes, ByteCount);
-                srhd_awa::platform::e2e_stage::Log(detail);
+                srhd_awa::platform::stage_log::Log(detail);
             } catch (...) {
                 // Formatting the path may itself allocate after an OOM.
-                srhd_awa::platform::e2e_stage::Log("FAIL stage=resource-read diagnostic-unavailable");
+                srhd_awa::platform::stage_log::Log("FAIL stage=resource-read diagnostic-unavailable");
             }
             SourceFile->ReleaseHandle();
             throw;
         }''', 1, source.name)
         body = _replace_exact(body, '        SourceFile->ReleaseHandle();\n        return;',
             '        break;\n        }\n        SourceFile->ReleaseHandle();\n        return;', 1, source.name)
-        text = '#include "e2e_stage.hpp"\n#include "e2e5_memory_recovery.hpp"\n#include <cstdio>\n' + text[:start] + body + text[end:]
+        text = '#include "stage_log.hpp"\n#include "memory_recovery.hpp"\n#include <cstdio>\n' + text[:start] + body + text[end:]
     if source.name == "EC_Mem.cpp":
         for operation in ("AllocEC", "AllocClearEC", "ReAllocREC"):
             start = text.index("    void* " + operation + "(")
@@ -734,11 +734,11 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
             body = _replace_exact(body, anchor, '''                char detail[128]{};
                 std::snprintf(detail, sizeof(detail),
                     "allocation failure operation=OP bytes=%d", ByteCount);
-                srhd_awa::platform::e2e_stage::Log(detail);
+                srhd_awa::platform::stage_log::Log(detail);
 '''.replace("operation=OP", "operation=" + operation) + anchor,
                 2 if operation == "ReAllocREC" else 1, source.name)
             text = text[:start] + body + text[end:]
-        text = '#include "e2e_stage.hpp"\n#include <cstdio>\n' + text
+        text = '#include "stage_log.hpp"\n#include <cstdio>\n' + text
     if source.name == "fAbout.cpp":
         text = '#include "units/MMSystem.hpp"\n' + text
         text = _replace_exact(text,
@@ -762,7 +762,7 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
             ViewportPanel->ClientSize.Y - static_cast<std::int32_t>(next)));''',
             1, source.name)
     if source.name == "EC_FileStream.cpp" and audio_on:
-        text = '#include "e2e3_generation_state.hpp"\n#include <atomic>\n#include <cstdlib>\n#include <new>\n' + text
+        text = '#include "galaxy_generation_state.hpp"\n#include <atomic>\n#include <cstdlib>\n#include <new>\n' + text
         marker = '    void TFileStreamEC_Execute(TFileStreamEC* Self) {'
         text = _replace_exact(text, marker, marker + '''
 #if defined(E2E5_HOST_SDL_WINDOW)
@@ -770,10 +770,10 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
         // This path is absent from the Switch binary and inactive by default.
         static std::atomic<bool> fault_fired{false};
         if (std::getenv("E2E511_HOST_MUSIC_OOM") &&
-            srhd_awa::platform::e2e3_generation_state::Stage() == 8 &&
+            srhd_awa::platform::galaxy_generation_state::Stage() == 8 &&
             pas::view(Self->SourceFile->FileName).starts_with(u"music") &&
             !fault_fired.exchange(true)) {
-            srhd_awa::platform::e2e_stage::Log("HOST music file worker injected bad_alloc generation_stage=8");
+            srhd_awa::platform::stage_log::Log("HOST music file worker injected bad_alloc generation_stage=8");
             throw std::bad_alloc();
         }
 #endif''', 1, source.name)
@@ -950,8 +950,8 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
     if overrides and source.name != "GR_GraphBuf.cpp":
         text = '#include "e2e_clock.hpp"\n' + text
     if audio_on and source.name == "GR_Sound.cpp":
-        text = '''#include "e2e4_game_audio_bridge.hpp"
-#include "e2e_stage.hpp"
+        text = '''#include "rangers_audio_bridge.hpp"
+#include "stage_log.hpp"
 #include "units/SysUtilsImports.hpp"
 #include <atomic>
 #include <algorithm>
@@ -960,7 +960,7 @@ def generated_source(source: Path, destination: Path, build_git: str = "",
 #include <vector>
 ''' + text
         helper = '''namespace {
-srhd_awa::platform::e2e4_game_audio::Format E2E4AudioFormat(
+srhd_awa::platform::rangers_audio::Format ToPcmFormat(
     const DirectSound::TSoundWaveFormat* wave) {
     return {wave->FormatTag, wave->Channels, wave->SamplesPerSecond,
             wave->AverageBytesPerSecond, wave->BlockAlign, wave->BitsPerSample};
@@ -973,10 +973,10 @@ srhd_awa::platform::e2e4_game_audio::Format E2E4AudioFormat(
             raise RuntimeError("original GR_Sound namespace boundary changed")
         text = text.replace(marker, helper + marker, 1)
     if source.name == "EC_CacheSound.cpp":
-        text = '#include "e2e4_wav.hpp"\n#include <cstring>\n' + text
+        text = '#include "wav_pcm.hpp"\n#include <cstring>\n' + text
     if source.name == "VorbisFile.cpp":
         native_helpers = '''namespace {
-    using NativeDecoder = srhd_awa::platform::e2e4_native_vorbis::Decoder;
+    using NativeDecoder = srhd_awa::platform::vorbis_decoder::Decoder;
     static_assert(sizeof(NativeDecoder*) <= sizeof(TOggWorker::VorbisState));
 
     NativeDecoder* NativeVorbis(TOggWorker* worker) {
@@ -1000,14 +1000,14 @@ srhd_awa::platform::e2e4_game_audio::Format E2E4AudioFormat(
         auto* stream = static_cast<EC_FileStream::TFileStreamEC*>(source);
         while (total < wanted) {
 #if defined(__SWITCH__)
-            const auto e2e_source_begin = std::chrono::steady_clock::now();
+            const auto e2e_source_begin = srhd_awa::platform::clock::Counter();
 #endif
             const auto bytes = stream->Read(static_cast<std::uint8_t*>(output) + total,
                 static_cast<std::int32_t>(wanted - total));
 #if defined(__SWITCH__)
-            const auto e2e_source_us = std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now() - e2e_source_begin).count();
-            srhd_awa::platform::e2e_stage::audio_source.Add(e2e_source_us);
+            const auto e2e_source_us = srhd_awa::platform::clock::CounterToMicroseconds(
+                srhd_awa::platform::clock::Counter() - e2e_source_begin);
+            srhd_awa::platform::stage_log::audio_source.Add(e2e_source_us);
             const auto e2e_source_ms = e2e_source_us / 1000;
             static std::atomic<unsigned> e2e_slow_source_logs{0};
             if (e2e_source_ms >= 100 && e2e_slow_source_logs.fetch_add(1) < 8) {
@@ -1015,7 +1015,7 @@ srhd_awa::platform::e2e4_game_audio::Format E2E4AudioFormat(
                 std::snprintf(detail, sizeof(detail),
                     "music source read slow ms=%lld wanted=%zu bytes=%d",
                     static_cast<long long>(e2e_source_ms), wanted - total, bytes);
-                srhd_awa::platform::e2e_stage::Log(detail);
+                srhd_awa::platform::stage_log::Log(detail);
             }
 #endif
             if (bytes < 0) throw std::runtime_error("Vorbis source read failed");
@@ -1030,7 +1030,7 @@ void CloseVorbisStream(TOggWorker* worker) {
     if (!worker) return;
     auto* native = NativeVorbis(worker);
     StoreNativeVorbis(worker, nullptr);
-    srhd_awa::platform::e2e4_native_vorbis::Close(native);
+    srhd_awa::platform::vorbis_decoder::Close(native);
 }
 
 '''
@@ -1038,8 +1038,8 @@ void CloseVorbisStream(TOggWorker* worker) {
         if text.count(marker) != 1:
             raise RuntimeError("native Vorbis namespace boundary changed")
         text = text.replace(marker, marker + native_helpers, 1)
-        text = ('#include "e2e4_native_vorbis.hpp"\n#include "e2e_stage.hpp"\n'
-                '#include <algorithm>\n#include <atomic>\n#include <chrono>\n'
+        text = ('#include "vorbis_decoder.hpp"\n#include "stage_log.hpp"\n#include "clock.hpp"\n'
+                '#include <algorithm>\n#include <atomic>\n'
                 '#include <climits>\n#include <cstdio>\n#include <cstring>\n'
                 '#include <stdexcept>\n' + text)
     if source.name == "GR_Music.cpp":
@@ -1063,8 +1063,8 @@ void CloseVorbisStream(TOggWorker* worker) {
                 char detail[96]{};
                 std::snprintf(detail, sizeof(detail),
                     "music file reader priority failed result=%u", static_cast<unsigned>(e2e_reader_priority));
-                srhd_awa::platform::e2e_stage::Log(detail);
-            } else srhd_awa::platform::e2e_stage::Log("music file reader priority=0x29");
+                srhd_awa::platform::stage_log::Log(detail);
+            } else srhd_awa::platform::stage_log::Log("music file reader priority=0x29");
 #endif''', 1)
         worker = "    void TMusicUnit_Execute(TMusicUnit* Self) {\n"
         if text.count(worker) != 1:
@@ -1079,8 +1079,8 @@ void CloseVorbisStream(TOggWorker* worker) {
             char detail[96]{};
             std::snprintf(detail, sizeof(detail),
                 "music worker priority failed result=%u", static_cast<unsigned>(e2e_music_priority));
-            srhd_awa::platform::e2e_stage::Log(detail);
-        } else srhd_awa::platform::e2e_stage::Log("music worker priority=0x29");
+            srhd_awa::platform::stage_log::Log(detail);
+        } else srhd_awa::platform::stage_log::Log("music worker priority=0x29");
 #endif
 ''', 1)
         priority_reset = '''                Self->SetPriority(EC_Thread::ThreadPriorityAboveNormal);'''
@@ -1099,8 +1099,8 @@ void CloseVorbisStream(TOggWorker* worker) {
                     char detail[96]{};
                     std::snprintf(detail, sizeof(detail),
                         "music playback priority failed result=%u", static_cast<unsigned>(e2e_playback_priority));
-                    srhd_awa::platform::e2e_stage::Log(detail);
-                } else srhd_awa::platform::e2e_stage::Log("music playback priority=0x29");
+                    srhd_awa::platform::stage_log::Log(detail);
+                } else srhd_awa::platform::stage_log::Log("music playback priority=0x29");
 #endif''', 1)
         text = text[:playback_begin] + playback + text[playback_end:]
         if audio_on:
@@ -1115,7 +1115,7 @@ void CloseVorbisStream(TOggWorker* worker) {
             control = control.replace(wait,
                 "            WindowsSdk::WaitForSingleObject(Self->CompletionEvent, 20u);", 1)
             control = control.replace(ready, '''            if (Self->Queued->IsRunning() &&
-                srhd_awa::platform::e2e4_game_audio::IsStreamPrimed(Self->Queued->Buffer)) {''', 1)
+                srhd_awa::platform::rangers_audio::IsStreamPrimed(Self->Queued->Buffer)) {''', 1)
             control = control.replace(swap, '''                // Keep the old track audible while the new track decodes its
                 // initial PCM ring. Request its fade only after priming.
                 if (Self->Current->IsRunning()) Self->Current->RequestStop();
@@ -1134,8 +1134,8 @@ void CloseVorbisStream(TOggWorker* worker) {
             play = play.replace(old_stop, '''            if (!Current->IsRunning())
                 WindowsSdk::SetEvent(CompletionEvent);''', 1)
             text = text[:play_begin] + play + text[play_end:]
-            text = '#include "e2e4_game_audio_bridge.hpp"\n' + text
-        text = '#if defined(__SWITCH__)\n#include <switch.h>\n#include <cstdio>\n#include "e2e_stage.hpp"\n#endif\n' + text
+            text = '#include "rangers_audio_bridge.hpp"\n' + text
+        text = '#if defined(__SWITCH__)\n#include <switch.h>\n#include <cstdio>\n#include "stage_log.hpp"\n#endif\n' + text
     if source.name == "aScript.cpp":
         finalize = '    void FinalizeScriptEngine() {'
         text = _replace_exact(text, finalize, finalize + '''
@@ -1152,10 +1152,10 @@ void CloseVorbisStream(TOggWorker* worker) {
         if text.count(key) != 1 or text.count(entry_key) != 3:
             raise RuntimeError("script UI cache pointer-key boundary changed")
         text = text.replace(key,
-            "        const std::uintptr_t Key = srhd_awa::platform::e2e4_ui_cache::Key(Block);", 1)
+            "        const std::uintptr_t Key = srhd_awa::platform::ui_cache_key::Key(Block);", 1)
         text = text.replace(entry_key,
-            "srhd_awa::platform::e2e4_ui_cache::Key(Entry->Block)")
-        text = '#include "e2e4_ui_cache_key.hpp"\n' + text
+            "srhd_awa::platform::ui_cache_key::Key(Entry->Block)")
+        text = '#include "ui_cache_key.hpp"\n' + text
     if source.name == "aGalaxy.cpp":
         if e2e5_profile:
             assignment_begin = text.index("    void TGalaxy::AssignTextQuestsToPlanets() {")
@@ -1204,7 +1204,7 @@ void CloseVorbisStream(TOggWorker* worker) {
             static_cast<unsigned long long>(e2e_acquire_us),
             static_cast<unsigned long long>(e2e_parse_us),
             static_cast<unsigned long long>(e2e_search_us));
-        srhd_awa::platform::e2e_stage::LogE2E3(e2e_quest_detail);
+        srhd_awa::platform::stage_log::LogCampaignTrace(e2e_quest_detail);
     }
 
 '''
@@ -1229,7 +1229,7 @@ void CloseVorbisStream(TOggWorker* worker) {
                 raise RuntimeError(f"ranger rating pointer boundary changed: {old}")
             rating = rating.replace(old, new)
         text = text[:rating_begin] + rating + text[rating_end:]
-        text = '#include "e2e4_protected_state.hpp"\n' + text
+        text = '#include "protected_state.hpp"\n' + text
         array_decl = "        pas::Array<std::uint32_t, 0, 10> Exclusions{};"
         if text.count(array_decl) != 1:
             raise RuntimeError("protected-state exclusion array changed")
@@ -1251,7 +1251,7 @@ void CloseVorbisStream(TOggWorker* worker) {
         auto XorObject = [&](pas::Object* Instance, const std::uintptr_t* excluded,
                              std::size_t count) -> void {
             const auto bytes = pas::instance_size(pas::class_type(Instance));
-            if (!srhd_awa::platform::e2e4_protected_state::TransformObject(
+            if (!srhd_awa::platform::protected_state::TransformObject(
                     Instance, static_cast<std::size_t>(bytes), excluded, count,
                     [&](std::uint8_t* data, std::size_t length) {
                         aGalaxy::XorStateBytes(data, static_cast<std::uint32_t>(length), Seed);
@@ -1339,17 +1339,17 @@ void CloseVorbisStream(TOggWorker* worker) {
         for call, stage in STAGES.items():
             if text.count(call) != 1:
                 raise RuntimeError(f"startup stage changed: {call}")
-            text = text.replace(call, f'srhd_awa::platform::e2e_stage::Log("{stage}");\n                                        {call}')
+            text = text.replace(call, f'srhd_awa::platform::stage_log::Log("{stage}");\n                                        {call}')
         script_done = "Globals::InitializeScriptHostRuntime();"
         text = text.replace(script_done, script_done + '\n                                        '
-            'srhd_awa::platform::e2e_stage::Log("script host ready");', 1)
+            'srhd_awa::platform::stage_log::Log("script host ready");', 1)
         startup_clock = "WindowsImports::GetSystemTime(StartupTime);"
         if text.count(startup_clock) != 1:
             raise RuntimeError("startup clock boundary changed")
         text = text.replace(startup_clock,
-            'srhd_awa::platform::e2e_stage::Log("startup clock");\n                                        '
+            'srhd_awa::platform::stage_log::Log("startup clock");\n                                        '
             + startup_clock, 1)
-        text = text.replace("void ProgramMain() {", "void ProgramMain() {\n        srhd_awa::platform::e2e_stage::Log(\"ProgramMain BEGIN\");", 1)
+        text = text.replace("void ProgramMain() {", "void ProgramMain() {\n        srhd_awa::platform::stage_log::Log(\"ProgramMain BEGIN\");", 1)
         screen_loop = "Globals::RunMainScreenStateLoop();"
         if text.count(screen_loop) != 1:
             raise RuntimeError("main screen loop boundary changed")
@@ -1367,10 +1367,10 @@ void CloseVorbisStream(TOggWorker* worker) {
                                                     static_cast<unsigned>(presentation.texture_ready),
                                                     static_cast<unsigned>(presentation.present_succeeded),
                                                     presentation.output_width, presentation.output_height);
-                                                srhd_awa::platform::e2e_stage::Log(detail);
+                                                srhd_awa::platform::stage_log::Log(detail);
                                             }''', 1)
         text = '#include "renderer_platform.hpp"\n' + text
-        text = '#include "e2e_stage.hpp"\n' + text
+        text = '#include "stage_log.hpp"\n' + text
     if source.name == "Globals.cpp":
         text = '#include "win32_compat_sync.hpp"\n' + text
         text = _replace_exact(text, '        TurnCalculationThread->SetPriority(2);',
@@ -1383,10 +1383,10 @@ void CloseVorbisStream(TOggWorker* worker) {
             if text.count(call) != 1:
                 raise RuntimeError(f"script-host stage changed: {call}")
             text = text.replace(call,
-                f'srhd_awa::platform::e2e_stage::Log("{stage}");\n        {call}', 1)
+                f'srhd_awa::platform::stage_log::Log("{stage}");\n        {call}', 1)
         engine_call = "aScript::InitializeScriptEngine();"
         text = text.replace(engine_call, engine_call + '\n        '
-            'srhd_awa::platform::e2e_stage::Log("script host engine ready");', 1)
+            'srhd_awa::platform::stage_log::Log("script host engine ready");', 1)
         start = text.index("    void RunMainScreenStateLoop() {")
         end = text.index("\n    }\n", start) + len("\n    }")
         loop = text[start:end]
@@ -1399,10 +1399,10 @@ void CloseVorbisStream(TOggWorker* worker) {
                     std::snprintf(detail, sizeof(detail), "screen dispatch id=%u postload=%u",
                         static_cast<unsigned>(GlobalsV::CurrentScreenId),
                         static_cast<unsigned>(GlobalsV::PostLoadScreenId));
-                    srhd_awa::platform::e2e_stage::Log(detail);
+                    srhd_awa::platform::stage_log::Log(detail);
                     if (GlobalsV::PreviousScreenId == GlobalsV::screenMainMenu &&
                         GlobalsV::CurrentScreenId == GlobalsV::screenNewGame)
-                        srhd_awa::platform::e2e_stage::LogE2E3("screen_transition from=main_menu to=new_game");
+                        srhd_awa::platform::stage_log::LogCampaignTrace("screen_transition from=main_menu to=new_game");
                 }''')
         for call in ("->RunContinuous();", "->Run();"):
             if loop.count(call) != 1:
@@ -1413,30 +1413,30 @@ void CloseVorbisStream(TOggWorker* worker) {
                     std::snprintf(detail, sizeof(detail), "screen returned id=%u requested=%u",
                         static_cast<unsigned>(GlobalsV::CurrentScreenId),
                         static_cast<unsigned>(GlobalsV::RequestedScreenId));
-                    srhd_awa::platform::e2e_stage::Log(detail);
+                    srhd_awa::platform::stage_log::Log(detail);
                 }''', 1)
         text = text[:start] + loop + text[end:]
-        text = '#include "e2e_stage.hpp"\n' + text
+        text = '#include "stage_log.hpp"\n' + text
     if source.name == "GI_MessageLoop.cpp":
         start = text.index("    std::int32_t TMessageLoopGI::Run() {")
         end = text.index("    std::int32_t TMessageLoopGI::RunContinuous() {", start)
         run = text[start:end]
         if run.count("            OnOpen();") != 1 or run.count("                    GR_Main::EndFramePresentation();") != 1:
             raise RuntimeError("screen Run open/presentation boundary changed")
-        run = run.replace("            OnOpen();", '''            srhd_awa::platform::e2e_stage::Log("screen Run OnOpen begin");
+        run = run.replace("            OnOpen();", '''            srhd_awa::platform::stage_log::Log("screen Run OnOpen begin");
             OnOpen();
-            srhd_awa::platform::e2e_stage::Log("screen Run OnOpen ready");''', 1)
+            srhd_awa::platform::stage_log::Log("screen Run OnOpen ready");''', 1)
         run = run.replace("                    GR_Main::EndFramePresentation();", '''                    GR_Main::EndFramePresentation();
                     ++e2e_frame_count;
                     if (!e2e_first_frame_logged) {
-                        srhd_awa::platform::e2e_stage::Log("screen Run first frame attempted");
+                        srhd_awa::platform::stage_log::Log("screen Run first frame attempted");
                         e2e_first_frame_logged = true;
                     } else if (e2e_frame_count == 2 || e2e_frame_count == 10 ||
                                e2e_frame_count == 60) {
                         char detail[96]{};
                         std::snprintf(detail, sizeof(detail), "screen Run frames=%u",
                             static_cast<unsigned>(e2e_frame_count));
-                        srhd_awa::platform::e2e_stage::Log(detail);
+                        srhd_awa::platform::stage_log::Log(detail);
                     }''', 1)
         run = run.replace("        std::int32_t Stage = 0;", "        std::int32_t Stage = 0;\n        bool e2e_first_frame_logged = false;\n        std::uint32_t e2e_frame_count = 0;\n        std::uint32_t e2e_draw_window = 0;\n        std::uint64_t e2e_draw_sum = 0;\n        std::uint32_t e2e_draw_max = 0;\n        std::uint32_t e2e_draw_count = 0;", 1)
         draw_start = "                    Stage = 13;\n                    if (GR_Main::OffscreenTexture != nullptr) {"
@@ -1457,7 +1457,7 @@ void CloseVorbisStream(TOggWorker* worker) {
                             e2e_draw_count,
                             static_cast<unsigned long long>(e2e_draw_count ? e2e_draw_sum / e2e_draw_count : 0),
                             e2e_draw_max);
-                        srhd_awa::platform::e2e_stage::Log(e2e_draw_detail);
+                        srhd_awa::platform::stage_log::Log(e2e_draw_detail);
                         e2e_draw_window = MMSystem::timeGetTime();
                         e2e_draw_sum = 0;
                         e2e_draw_max = 0;
@@ -1478,13 +1478,13 @@ void CloseVorbisStream(TOggWorker* worker) {
                 std::snprintf(e2e_error, sizeof(e2e_error),
                     "screen Run exception stage=%d non-standard", Stage);
             }
-            srhd_awa::platform::e2e_stage::Log(e2e_error);
+            srhd_awa::platform::stage_log::Log(e2e_error);
             auto cpp_exception_2 = pas::caught_object();''', 1)
         if e2e5_profile:
             anchor = "        std::int32_t Stage = 0;"
             if run.count(anchor) != 1:
                 raise RuntimeError("E2E-5 profiler stage initialization boundary changed")
-            run = run.replace(anchor, anchor + "\n        srhd_awa::platform::e2e5_stage_profiler::Window e2e_profile;\n        e2e_profile.Enter(0);", 1)
+            run = run.replace(anchor, anchor + "\n        srhd_awa::platform::legacy_stage_profiler::Window e2e_profile;\n        e2e_profile.Enter(0);", 1)
             run, switches = re.subn(r"(?m)^([ \t]*)Stage = (\d+);$",
                 lambda match: f"{match.group(1)}e2e_profile.Enter({match.group(2)});\n{match.group(0)}", run)
             if switches < 20:
@@ -1494,7 +1494,7 @@ void CloseVorbisStream(TOggWorker* worker) {
             raise RuntimeError("main menu ready boundary changed")
         run = run.replace(ready_anchor, '''                    if (GlobalsV::CurrentScreenId == GlobalsV::screenMainMenu &&
                         srhd_awa::platform::renderer_platform::LastPresentationDiagnostics().present_succeeded)
-                        srhd_awa::platform::e2e_stage::MarkBootReady();
+                        srhd_awa::platform::stage_log::MarkBootReady();
                     ++e2e_frame_count;''', 1)
         text = text[:start] + run + text[end:]
         continuous_start = text.index("    std::int32_t TMessageLoopGI::RunContinuous() {")
@@ -1552,20 +1552,20 @@ void CloseVorbisStream(TOggWorker* worker) {
                             static_cast<unsigned long long>(e2e_timer_debt.Pending()), e2e_delivered_ms,
                             MMSystem::timeGetTime() - ProcessingTime,
                             srhd_awa::platform::ContinuousTimerDebt::BatchBudgetMs);
-                        srhd_awa::platform::e2e_stage::Log(detail);
+                        srhd_awa::platform::stage_log::Log(detail);
                     }
                     Stage = 24;''', 1, source.name)
         continuous = continuous.replace("            Stage = 1;",
-            '            srhd_awa::platform::e2e_stage::Log("screen RunContinuous begin");\n            Stage = 1;', 1)
+            '            srhd_awa::platform::stage_log::Log("screen RunContinuous begin");\n            Stage = 1;', 1)
         continuous = continuous.replace("        std::int32_t Stage = 0;",
             "        std::int32_t Stage = 0;\n        std::uint32_t e2e_continuous_frames = 0;\n        std::uint32_t e2e_debt_log_tick = 0;\n        srhd_awa::platform::ContinuousTimerDebt e2e_timer_debt;", 1)
         continuous = continuous.replace("            Stage = 6;\n            OnOpen();", '''            Stage = 6;
-            srhd_awa::platform::e2e_stage::Log("screen RunContinuous OnOpen begin");
+            srhd_awa::platform::stage_log::Log("screen RunContinuous OnOpen begin");
 #if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
             GR_Main::FullFrameRedrawRequested = true;
 #endif
             OnOpen();
-            srhd_awa::platform::e2e_stage::Log("screen RunContinuous OnOpen ready");''', 1)
+            srhd_awa::platform::stage_log::Log("screen RunContinuous OnOpen ready");''', 1)
         continuous = continuous.replace("            if (ExitCode == 0) {\n                DrawFrame();\n            }", '''            if (ExitCode == 0) {
                 DrawFrame();
                 ++e2e_continuous_frames;
@@ -1575,7 +1575,7 @@ void CloseVorbisStream(TOggWorker* worker) {
                     e2e_continuous_frames,
                     static_cast<unsigned long long>(
                         srhd_awa::platform::renderer_platform::PresentationCount()));
-                srhd_awa::platform::e2e_stage::Log(e2e_frame);
+                srhd_awa::platform::stage_log::Log(e2e_frame);
             }''', 1)
         loop_drawn = "                    Stage = 19;\n                    SysUtilsImports::Sleep(1u);"
         if continuous.count(loop_drawn) != 1:
@@ -1590,7 +1590,7 @@ void CloseVorbisStream(TOggWorker* worker) {
                             e2e_continuous_frames,
                             static_cast<unsigned long long>(
                                 srhd_awa::platform::renderer_platform::PresentationCount()));
-                        srhd_awa::platform::e2e_stage::Log(e2e_frame);
+                        srhd_awa::platform::stage_log::Log(e2e_frame);
                     }
                     SysUtilsImports::Sleep(1u);''', 1)
         text = text[:continuous_start] + continuous + text[continuous_end:]
@@ -1640,7 +1640,7 @@ void CloseVorbisStream(TOggWorker* worker) {
             for entry in ("    std::int32_t TMessageLoopGI::Run() {",
                           "    std::int32_t TMessageLoopGI::RunContinuous() {"):
                 text = _replace_exact(text, entry, entry +
-                    "\n        srhd_awa::platform::e2e5_stage_profiler::SetScreen(GlobalsV::CurrentScreenId);",
+                    "\n        srhd_awa::platform::legacy_stage_profiler::SetScreen(GlobalsV::CurrentScreenId);",
                     1, source.name)
             object_draw_start = text.index("    void TObjectGI::Draw(WindowsSdk::TRect ClipRect) {")
             object_draw_end = text.index("    void TObjectGI::DrawUpdateRects(", object_draw_start)
@@ -1671,7 +1671,7 @@ void CloseVorbisStream(TOggWorker* worker) {
                         GlobalsV::CurrentScreenId, e2e_child_type.c_str(),
                         e2e_child_name.c_str(), static_cast<long long>(e2e_child_us),
                         Intersection.Left, Intersection.Top, Intersection.Right, Intersection.Bottom);
-                    srhd_awa::platform::e2e_stage::Log(e2e_detail);
+                    srhd_awa::platform::stage_log::Log(e2e_detail);
                     ++e2e_slow_child_logs;
                 }''', 1, source.name)
             text = text[:object_draw_start] + object_draw + text[object_draw_end:]
@@ -1681,7 +1681,7 @@ void CloseVorbisStream(TOggWorker* worker) {
             draw_updates = _replace_exact(draw_updates,
                 "    void TObjectGI::DrawUpdateRects(WindowsSdk::TRect ClipRect) {",
                 "    void TObjectGI::DrawUpdateRects(WindowsSdk::TRect ClipRect) {\n"
-                "        ++srhd_awa::platform::e2e5_stage_profiler::ui_work.control_visits;",
+                "        ++srhd_awa::platform::legacy_stage_profiler::ui_work.control_visits;",
                 1, source.name)
             text = text[:draw_updates_start] + draw_updates + text[draw_updates_end:]
             draw_start = text.index("    void TMessageLoopGI::DrawQueuedUpdateRects() {")
@@ -1690,7 +1690,7 @@ void CloseVorbisStream(TOggWorker* worker) {
             draw = _replace_exact(draw,
                 "    void TMessageLoopGI::DrawQueuedUpdateRects() {",
                 "    void TMessageLoopGI::DrawQueuedUpdateRects() {\n"
-                "        static srhd_awa::platform::e2e5_stage_profiler::Window e2e_dirty_profile{\"dirty\"};\n"
+                "        static srhd_awa::platform::legacy_stage_profiler::Window e2e_dirty_profile{\"dirty\"};\n"
                 "        e2e_dirty_profile.Enter(30);", 1, source.name)
             draw = _replace_exact(draw,
                 "        GR_Rect::TRectGR* RectNode = UpdateRects->FirstRect;",
@@ -1698,10 +1698,10 @@ void CloseVorbisStream(TOggWorker* worker) {
                 "        GR_Rect::TRectGR* RectNode = UpdateRects->FirstRect;", 1, source.name)
             draw = _replace_exact(draw,
                 "            RootUiObject->Draw(RectNode->Bounds);",
-                "            srhd_awa::platform::e2e5_stage_profiler::QueueRect(\n"
+                "            srhd_awa::platform::legacy_stage_profiler::QueueRect(\n"
                 "                RectNode->Bounds.Left, RectNode->Bounds.Top,\n"
                 "                RectNode->Bounds.Right, RectNode->Bounds.Bottom);\n"
-                "            ++srhd_awa::platform::e2e5_stage_profiler::ui_work.root_draw_calls;\n"
+                "            ++srhd_awa::platform::legacy_stage_profiler::ui_work.root_draw_calls;\n"
                 "            RootUiObject->Draw(RectNode->Bounds);", 1, source.name)
             draw = _replace_exact(draw,
                 "            RectNode = RectNode->Next;\n        }\n    }",
@@ -1727,7 +1727,7 @@ void CloseVorbisStream(TOggWorker* worker) {
         draw = draw.replace("RectNode->Bounds", "e2e_rect")
         draw = draw.replace(advance, "", 1)
         text = text[:draw_start] + draw + text[draw_end:]
-        text = ('#include "e2e5_stage_profiler.hpp"\n' if e2e5_profile else '') + '#include "continuous_time.hpp"\n#include "renderer_platform.hpp"\n#include "e2e_stage.hpp"\n#include <cstdio>\n#include <vector>\n' + text
+        text = ('#include "legacy_stage_profiler.hpp"\n' if e2e5_profile else '') + '#include "continuous_time.hpp"\n#include "renderer_platform.hpp"\n#include "stage_log.hpp"\n#include <cstdio>\n#include <vector>\n' + text
         text = _replace_exact(text, '''        std::int32_t Stage = 0;
         try {
             if (Message == MessagesSdk::WM_MOUSEMOVE) {''', '''        std::int32_t Stage = 0;
@@ -1741,7 +1741,7 @@ void CloseVorbisStream(TOggWorker* worker) {
         if text.count(gi_namespace) != 1:
             raise RuntimeError("GI message-loop namespace boundary changed")
         text = text.replace(gi_namespace, '''namespace {
-std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
+std::uint16_t CampaignScreenIdOrNone(const pas::Object* screen) {
     for (int id = 0; id < 42; ++id) {
         if (GlobalsV::RegisteredScreens[static_cast<GlobalsV::TGameScreenId>(id)] == screen)
             return static_cast<std::uint16_t>(id);
@@ -1762,7 +1762,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             end = text.index("\n    }", begin) + len("\n    }")
             body = text[begin:end]
             body = body.replace(signature, signature +
-                "\n        srhd_awa::platform::e2e_stage::UiProgressScope e2e_progress(E2E5ScreenIdOrNone(this), " + str(operation) + ");", 1)
+                "\n        srhd_awa::platform::stage_log::UiProgressScope e2e_progress(CampaignScreenIdOrNone(this), " + str(operation) + ");", 1)
             body = re.sub(r"(?m)^([ \t]*)Stage = (\d+);$",
                 lambda m: m.group(0) + "\n" + m.group(1) + "e2e_progress.Mark(" + m.group(2) + ");", body)
             if operation == 3:
@@ -1803,11 +1803,11 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 static_cast<unsigned>(IsOccludedAtPoint(Point)),
                 static_cast<unsigned>(Disabled), static_cast<unsigned>(Down),
                 static_cast<unsigned>(Kind), static_cast<unsigned>(pas::assigned(UpCallback)));
-            srhd_awa::platform::e2e_stage::LogE2E3(detail);
+            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
         }}
 #endif'''
             text = text[:begin] + original.replace(base, base + detail, 1) + text[end:]
-        text = '#include "e2e_stage.hpp"\n#include "win32_compat_messages.hpp"\n#include <cstdio>\n' + text
+        text = '#include "stage_log.hpp"\n#include "win32_compat_messages.hpp"\n#include <cstdio>\n' + text
     if source.name == "fMainForm.cpp":
         open_method = "    void TfMainForm::OnOpen() {"
         callback = "    void TfMainForm::NewGameClicked(GI_MessageLoop::TObjectGI* Sender) {"
@@ -1816,7 +1816,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         if any(text.count(value) != 1 for value in (open_method, callback, request, keyboard)):
             raise RuntimeError("original main menu new-game boundary changed")
         text = text.replace(open_method, open_method +
-            '\n        srhd_awa::platform::e2e_stage::LogE2E3("main_menu status=open");', 1)
+            '\n        srhd_awa::platform::stage_log::LogCampaignTrace("main_menu status=open");', 1)
         new_binding = '        pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"New"sv))->UpCallback = pas::bind_method<&TfMainForm::NewGameClicked>(this);'
         if text.count(new_binding) != 1:
             raise RuntimeError("original New button binding boundary changed")
@@ -1830,7 +1830,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 button->HitTestBounds.Left, button->HitTestBounds.Top,
                 button->HitTestBounds.Right, button->HitTestBounds.Bottom,
                 static_cast<unsigned>(button->Active));
-            srhd_awa::platform::e2e_stage::LogE2E3(detail);
+            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
         }
 #endif''', 1)
         load_binding = '        pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"Load"sv))->UpCallback = pas::bind_method<&TfMainForm::LoadGameClicked>(this);'
@@ -1846,7 +1846,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 button->HitTestBounds.Left, button->HitTestBounds.Top,
                 button->HitTestBounds.Right, button->HitTestBounds.Bottom,
                 static_cast<unsigned>(button->Active));
-            srhd_awa::platform::e2e_stage::LogE2E3(detail);
+            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
         }
 #endif''', 1)
         text = text.replace(request, request + '''
@@ -1855,11 +1855,11 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             std::snprintf(detail, sizeof(detail),
                 "menu_action=New press_id=%llu result=accepted requested=new_game",
                 static_cast<unsigned long long>(srhd_awa::platform::win32_compat::CurrentPressId()));
-            srhd_awa::platform::e2e_stage::LogE2E3(detail);
+            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
         }''', 1)
         text = text.replace(keyboard,
-            '            srhd_awa::platform::e2e_stage::LogE2E3("menu_action=New source=keyboard key=Enter");\n' + keyboard, 1)
-        text = '#include "e2e_stage.hpp"\n#include "win32_compat_messages.hpp"\n#include <cstdio>\n' + text
+            '            srhd_awa::platform::stage_log::LogCampaignTrace("menu_action=New source=keyboard key=Enter");\n' + keyboard, 1)
+        text = '#include "stage_log.hpp"\n#include "win32_compat_messages.hpp"\n#include <cstdio>\n' + text
     if source.name == "fPanelMain.cpp":
         menu_callback = '        MenuButton->UpCallback = pas::bind_method<&TfPanelMain::MenuClicked>(this);'
         text = _replace_exact(text, menu_callback, menu_callback + '''
@@ -1878,23 +1878,23 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
     }'''
         text = _replace_exact(text, help_body, '''    void TfGameMenu::HelpClicked(GI_MessageLoop::TObjectGI* Sender) {
 #if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
-        srhd_awa::platform::e2e_stage::Log("game help opened");
+        srhd_awa::platform::stage_log::Log("game help opened");
         GI_MessageBox::ShowMessageBoxGI(Globals::GameMenuScreen,
             u"Справка Nintendo Switch\\nКасание / A: выбор. Y: назад.\\n"
             u"Аркада: левый стик — полёт, правый — указатель.\\n"
             u"ZR/ZL — огонь, L/R — смена оружия.\\n"
             u"Вернуться в игру: кнопка «Продолжить» в этом меню."_w,
             GI_MessageBox::mbgOK, 0, 0, 0);
-        srhd_awa::platform::e2e_stage::Log("game help closed");
+        srhd_awa::platform::stage_log::Log("game help closed");
 #else
         pas::AnsiString cpp_text{};
         WindowsSdk::ShowWindow(GR_Main::MainWindowHandle, WindowsSdk::SW_MINIMIZE);
         ShellAPI::ShellExecuteA(0u, pas::literal_pointer("open"), (cpp_text = static_cast<pas::AnsiString>(aConst::LocalizedText(u"FormGameMenu.HelpFile"_wref.get())), cpp_text.pchar()), pas::literal_pointer(""), pas::literal_pointer(""), WindowsSdk::SW_SHOWNORMAL);
 #endif
     }''', 1, source.name)
-        text = '#include "e2e_stage.hpp"\n' + text
+        text = '#include "stage_log.hpp"\n' + text
     if source.name == "fSaveManager.cpp":
-        text = '#include "e2e5_text_input.hpp"\n#include "user_root.hpp"\n#include "pending_game_load.hpp"\n' + text
+        text = '#include "campaign_text_entry.hpp"\n#include "user_root.hpp"\n#include "pending_game_load.hpp"\n' + text
         pending_load = '                GlobalsV::PendingLoadFileName = static_cast<pas::AnsiString>(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName);'
         text = _replace_exact(text, pending_load, pending_load + '''
                 srhd_awa::platform::pending_game_load::Store(
@@ -1930,7 +1930,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         text = text.replace(unsafe_replace, '''            // The writer is asynchronous. Keep the previous slot intact until
             // a new, validated file has been committed under a unique name.
             // BuildUniqueSavePath below will choose a fresh suffix if needed.
-            srhd_awa::platform::e2e_stage::LogE2E3(
+            srhd_awa::platform::stage_log::LogCampaignTrace(
                 "manual save prior slot retained; writing unique generation");''', 1)
         save_error_close = '''                if (!Saved) {
                     const pas::WideString& paramByPathOrMarker = GR_Main::LanguageDataConfig->GetParamByPathOrMarker(u"FormSaveManager.SaveError"_wref.get());
@@ -1951,7 +1951,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             char detail[96]{};
             std::snprintf(detail, sizeof(detail), "save_scan slots=%d newest=%d",
                           pas::list_count(Slots), FindNewestSlot());
-            srhd_awa::platform::e2e_stage::LogE2E3(detail);
+            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
         }''', 1)
         save_controls_ready = '''        RebuildSlotControls();
         if (pas::list_count(Slots) <= 0) {'''
@@ -1967,13 +1967,13 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 "save_slot0_edit_bounds left=%d top=%d right=%d bottom=%d",
                 e2e_edit->HitTestBounds.Left, e2e_edit->HitTestBounds.Top,
                 e2e_edit->HitTestBounds.Right, e2e_edit->HitTestBounds.Bottom);
-            srhd_awa::platform::e2e_stage::LogE2E3(e2e_detail);
+            srhd_awa::platform::stage_log::LogCampaignTrace(e2e_detail);
             std::snprintf(e2e_detail, sizeof(e2e_detail),
                 "save_save_bounds left=%d top=%d right=%d bottom=%d active=%u",
                 e2e_save->HitTestBounds.Left, e2e_save->HitTestBounds.Top,
                 e2e_save->HitTestBounds.Right, e2e_save->HitTestBounds.Bottom,
                 static_cast<unsigned>(e2e_save->Active));
-            srhd_awa::platform::e2e_stage::LogE2E3(e2e_detail);
+            srhd_awa::platform::stage_log::LogCampaignTrace(e2e_detail);
         }
 #endif
         if (pas::list_count(Slots) <= 0) {''', 1)
@@ -1985,7 +1985,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             char detail[96]{};
             std::snprintf(detail, sizeof(detail), "save_load_clicked selected=%d slots=%d",
                           SelectedSlot, pas::list_count(Slots));
-            srhd_awa::platform::e2e_stage::LogE2E3(detail);
+            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
         }''', 1)
         scan_rejection = '''                            } catch (...) {
                                 pas::dispose(Slot);
@@ -1993,14 +1993,14 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         if text.count(scan_rejection) != 1:
             raise RuntimeError("original SaveManager scan rejection boundary changed")
         text = text.replace(scan_rejection, '''                            } catch (...) {
-                                srhd_awa::platform::e2e_stage::LogE2E3("save_scan slot_rejected");
+                                srhd_awa::platform::stage_log::LogCampaignTrace("save_scan slot_rejected");
                                 pas::dispose(Slot);
                             }''', 1)
         scan_search = '                Search = WindowsSdk::FindFirstFile(pas::literal_pointer("*.sav"), FindData);'
         if text.count(scan_search) != 1:
             raise RuntimeError("original SaveManager search boundary changed")
         text = text.replace(scan_search, scan_search + '''
-                srhd_awa::platform::e2e_stage::LogE2E3(
+                srhd_awa::platform::stage_log::LogCampaignTrace(
                     Search == WindowsImports::INVALID_HANDLE_VALUE ?
                     "save_scan search_empty" : "save_scan search_found");''', 1)
         # The generic WindowsSdk aliases are ANSI. Passing their UTF-8 byte
@@ -2025,19 +2025,19 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                     ButLoad->HitTestBounds.Left, ButLoad->HitTestBounds.Top,
                     ButLoad->HitTestBounds.Right, ButLoad->HitTestBounds.Bottom,
                     static_cast<unsigned>(ButLoad->Active));
-                srhd_awa::platform::e2e_stage::LogE2E3(detail);
+                srhd_awa::platform::stage_log::LogCampaignTrace(detail);
             }
 #endif''', 1)
-        text = '#include "e2e_stage.hpp"\n#include <cstdio>\n' + text
+        text = '#include "stage_log.hpp"\n#include <cstdio>\n' + text
     if source.name == "fShip2.cpp":
         ship_run = '        std::uint8_t Result = Globals::ShipScreen->Run() == 1;'
         if text.count(ship_run) != 1:
             raise RuntimeError("original ship equipment modal boundary changed")
         text = text.replace(ship_run,
-            '        srhd_awa::platform::e2e_stage::LogE2E3("ship_equipment_open");\n' +
+            '        srhd_awa::platform::stage_log::LogCampaignTrace("ship_equipment_open");\n' +
             ship_run + '\n' +
-            '        srhd_awa::platform::e2e_stage::LogE2E3("ship_equipment_closed");', 1)
-        text = '#include "e2e_stage.hpp"\n' + text
+            '        srhd_awa::platform::stage_log::LogCampaignTrace("ship_equipment_closed");', 1)
+        text = '#include "stage_log.hpp"\n' + text
     if source.name == "EC_CacheGAI.cpp":
         frame_start = "    GR_gi::TgiGR* TCGaiEC::LoadFrameGi(std::int32_t FrameIndex) {"
         if text.count(frame_start) != 1:
@@ -2046,9 +2046,9 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         const auto e2e_frame_begin_us = srhd_awa::platform::e2e_clock::Microseconds();
 ''', 1)
         if e2e5_profile:
-            text = '#include "e2e5_stage_profiler.hpp"\n' + text
+            text = '#include "legacy_stage_profiler.hpp"\n' + text
             text = text.replace(frame_start, frame_start +
-                '\n        srhd_awa::platform::e2e5_stage_profiler::Scope e2e_decode(srhd_awa::platform::e2e5_stage_profiler::detail_window, 38);', 1)
+                '\n        srhd_awa::platform::legacy_stage_profiler::Scope e2e_decode(srhd_awa::platform::legacy_stage_profiler::detail_window, 38);', 1)
         frame_end = '''        if (!DecodedFrameGi->IsEmpty()) {
             return DecodedFrameGi;
         }
@@ -2056,7 +2056,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
     }'''
         if text.count(frame_end) != 1:
             raise RuntimeError("GAI frame decoder return boundary changed")
-        text = text.replace(frame_end, '''        const bool e2e_boot_ready = srhd_awa::platform::e2e_stage::BootReady();
+        text = text.replace(frame_end, '''        const bool e2e_boot_ready = srhd_awa::platform::stage_log::BootReady();
         static std::uint32_t e2e_menu_frame_logs = 0;
         static std::uint32_t e2e_intro_frame_logs = 0;
         const bool e2e_menu_frame = e2e_boot_ready &&
@@ -2076,7 +2076,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 static_cast<unsigned long long>(srhd_awa::platform::e2e_clock::Microseconds() - e2e_frame_begin_us),
                 DecodedFrameGi->DataSize,
                 DecodedFrameGi->Header ? DecodedFrameGi->Header->Format : -1);
-            srhd_awa::platform::e2e_stage::Log(e2e_detail);
+            srhd_awa::platform::stage_log::Log(e2e_detail);
             if (e2e_intro_frame) ++e2e_intro_frame_logs;
             else ++e2e_menu_frame_logs;
         }
@@ -2102,7 +2102,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         if text.count(old) != 1:
             raise RuntimeError("GAI loading boundary changed")
         new = '''        if (SourceBuffer == nullptr) {
-            srhd_awa::platform::e2e_stage::Log("FAIL stage=gai source-buffer-null");
+            srhd_awa::platform::stage_log::Log("FAIL stage=gai source-buffer-null");
             pas::raise(pas::make_exception<pas::Exception>("GAI source buffer missing"_a));
         }
         TCGaiEC::ApplyAB2BackgroundFixup(SourceBuffer, CacheKey);
@@ -2111,31 +2111,31 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         const bool e2e_terminal_blank = CacheKey == u"Bm.Hits.05" &&
             SourceBuffer->DataSize == 31020;
         const char* e2e_gai_error = SourceBuffer->DataSize < 0 ? "negative size" :
-            srhd_awa::platform::e2e5_gai_bounds::Validate(
+            srhd_awa::platform::gai_bounds::Validate(
                 SourceBuffer->Data, static_cast<std::size_t>(SourceBuffer->DataSize),
                 e2e_terminal_blank);
         if (e2e_gai_error != nullptr) {
             std::snprintf(e2e_gai_detail, sizeof(e2e_gai_detail),
                 "FAIL stage=gai key=%s bytes=%d reason=%s",
                 e2e_gai_name.c_str(), SourceBuffer->DataSize, e2e_gai_error);
-            srhd_awa::platform::e2e_stage::Log(e2e_gai_detail);
+            srhd_awa::platform::stage_log::Log(e2e_gai_detail);
             pas::raise(pas::make_exception<pas::Exception>("GAI bounds invalid"_a));
         }
         if (e2e_terminal_blank)
-            srhd_awa::platform::e2e_stage::Log("gai terminal blank allowed key=Bm.Hits.05");
+            srhd_awa::platform::stage_log::Log("gai terminal blank allowed key=Bm.Hits.05");
         std::snprintf(e2e_gai_detail, sizeof(e2e_gai_detail),
             "gai load key=%s bytes=%d", e2e_gai_name.c_str(), SourceBuffer->DataSize);
-        srhd_awa::platform::e2e_stage::Log(e2e_gai_detail);
+        srhd_awa::platform::stage_log::Log(e2e_gai_detail);
         RawGaiData = EC_Mem::AllocEC(SourceBuffer->DataSize);
         Windows::CopyMemory(RawGaiData, SourceBuffer->Data, SourceBuffer->DataSize);
         ResidentBytes = SourceBuffer->DataSize;
         Header = static_cast<GR_gi::PGaiHeader>(RawGaiData);'''
         text = text.replace(old, new, 1)
-        text = '#include "e2e5_gai_bounds.hpp"\n#include "e2e_stage.hpp"\n#include "e2e_clock.hpp"\n#include <cstdio>\n#include <cstring>\n' + text
+        text = '#include "gai_bounds.hpp"\n#include "stage_log.hpp"\n#include "e2e_clock.hpp"\n#include <cstdio>\n#include <cstring>\n' + text
     if source.name == "GI_GAIFile.cpp":
         # FrameBuffers is allocated as an array of void*. The original
         # translation used 32-bit integer accessors for its pointer entries.
-        slot = "srhd_awa::platform::e2e5_gai_slots::At"
+        slot = "srhd_awa::platform::gai_frame_slots::At"
         for index, count in (("I", 2), ("FrameIndex", 2)):
             old = ("reinterpret_cast<void*>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>("
                    "EC_Mem::ReadDWordEC(EC_Mem::AddPointerOffset(FrameBuffers, " + index +
@@ -2164,19 +2164,19 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             if text.count(old) != 1:
                 raise RuntimeError("GAI file pointer write boundary changed: " + index)
             text = text.replace(old, slot + "(" + buffers + ", " + index + ") = " + new_value + ";", 1)
-        text = '#include "e2e5_gai_slots.hpp"\n' + text
+        text = '#include "gai_frame_slots.hpp"\n' + text
     if source.name == "GI_GAI.cpp":
         if e2e5_profile:
-            text = '#include "e2e5_stage_profiler.hpp"\n' + text
+            text = '#include "legacy_stage_profiler.hpp"\n' + text
             entry = '    void TgaiGI::Draw(WindowsSdk::TRect ClipRect) {'
             text = _replace_exact(text, entry, entry + '''
         const bool e2e_intro = ControlName == u"Intro" && !FirstFrameOnly && SequenceFrameCount > 1;
-        srhd_awa::platform::e2e5_stage_profiler::Scope e2e_composite(
-            srhd_awa::platform::e2e5_stage_profiler::detail_window, 46, e2e_intro);
+        srhd_awa::platform::legacy_stage_profiler::Scope e2e_composite(
+            srhd_awa::platform::legacy_stage_profiler::detail_window, 46, e2e_intro);
         if (e2e_intro) {
-            ++srhd_awa::platform::e2e5_stage_profiler::ui_work.intro_draws;
-            srhd_awa::platform::e2e5_stage_profiler::intro_position = SequenceFrame;
-            srhd_awa::platform::e2e5_stage_profiler::intro_pending = true;
+            ++srhd_awa::platform::legacy_stage_profiler::ui_work.intro_draws;
+            srhd_awa::platform::legacy_stage_profiler::intro_position = SequenceFrame;
+            srhd_awa::platform::legacy_stage_profiler::intro_pending = true;
         }''', 1, source.name)
             start = text.index(entry)
             end = text.index('\n    void TgaiGI::', start + len(entry))
@@ -2185,7 +2185,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             if draw.count(load) != 3:
                 raise RuntimeError('GAI playback composition boundaries changed')
             draw = draw.replace(load, load +
-                '\n                            if (e2e_intro) ++srhd_awa::platform::e2e5_stage_profiler::ui_work.intro_applied;')
+                '\n                            if (e2e_intro) ++srhd_awa::platform::legacy_stage_profiler::ui_work.intro_applied;')
             text = text[:start] + draw + text[end:]
         tiled_frame = '''                            Frame = Image->LoadFrameGi(GetSequenceFrameSourceIndex(SequenceFrame));
                             Frame->DrawToGraphBuf(Buffer, X + Frame->GetBoundsRect().Left - Bounds.Left, Y + Frame->GetBoundsRect().Top - Bounds.Top, Clip, 0, 255);'''
@@ -2221,10 +2221,10 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                                 GlobalsV::CurrentScreenId, e2e_gi_key.c_str(), Image->Image->Header->Format,
                                 static_cast<long long>(e2e_gi_draw_us), ClipRect.Left, ClipRect.Top,
                                 ClipRect.Right, ClipRect.Bottom);
-                            srhd_awa::platform::e2e_stage::Log(e2e_gi_detail);
+                            srhd_awa::platform::stage_log::Log(e2e_gi_detail);
                             ++e2e_gi_log_count;
                         }''', 1)
-        text = '#include "e2e_stage.hpp"\n#include <chrono>\n#include <cstdio>\n' + text
+        text = '#include "stage_log.hpp"\n#include <chrono>\n#include <cstdio>\n' + text
     if source.name == "aGalaxy.cpp":
         start = text.index("    void TGalaxy::NextDay() {")
         end = text.index("\n    void TGalaxy::", start + 1)
@@ -2257,12 +2257,12 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                         "galaxy turn segment=25 star_us=%llu total_us=%llu stars=%d",
                         static_cast<unsigned long long>(e2e_star_sum_us),
                         static_cast<unsigned long long>(e2e_turn_sum_us), pas::list_count(Stars));
-                    srhd_awa::platform::e2e_stage::Log(e2e_detail);
+                    srhd_awa::platform::stage_log::Log(e2e_detail);
                     e2e_star_sum_us = e2e_turn_sum_us = 0;
                     e2e_turn_count = 0;
                 }''', 1)
         text = text[:start] + next_day + text[end:]
-        text = '#include "e2e_stage.hpp"\n#include <chrono>\n#include <cstdio>\n#include <cstdint>\n' + text
+        text = '#include "stage_log.hpp"\n#include <chrono>\n#include <cstdio>\n#include <cstdint>\n' + text
     if source.name == "fCfgSettings.cpp":
         marker = "    void TfCfgSettings::OnOpen() {"
         if text.count(marker) != 1:
@@ -2309,7 +2309,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             GR_Main::GameDisplayModes.length(), GR_Main::RobotDisplayModeCount,
             GR_Main::SelectedRobotDisplayMode, GR_Main::RobotDisplayModes.length(),
             GR_Main::GameScreenWidth, GR_Main::GameScreenHeight);
-        srhd_awa::platform::e2e_stage::Log(e2e_modes);
+        srhd_awa::platform::stage_log::Log(e2e_modes);
         if (GR_Main::GameDisplayModeCount <= 0 ||
             GR_Main::GameDisplayModeCount > GR_Main::GameDisplayModes.length() ||
             GR_Main::SelectedGameDisplayMode < 0 ||
@@ -2319,7 +2319,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             GR_Main::RobotDisplayModeCount > GR_Main::RobotDisplayModes.length() ||
             GR_Main::SelectedRobotDisplayMode < 0 ||
             GR_Main::SelectedRobotDisplayMode >= GR_Main::RobotDisplayModeCount) {
-            srhd_awa::platform::e2e_stage::Log("FAIL stage=options display-modes");
+            srhd_awa::platform::stage_log::Log("FAIL stage=options display-modes");
             pas::raise(pas::make_exception<pas::Exception>("Options display modes unavailable"_a));
         }
 ''', 1)
@@ -2334,7 +2334,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 "options group button=%d bounds=%d,%d,%d,%d",
                 index, button->HitTestBounds.Left, button->HitTestBounds.Top,
                 button->HitTestBounds.Right, button->HitTestBounds.Bottom);
-            srhd_awa::platform::e2e_stage::Log(detail);
+            srhd_awa::platform::stage_log::Log(detail);
         };
         e2e_log_group_button(0, GetByName(u"ButGroup0"sv));
         e2e_log_group_button(1, GetByName(u"ButGroup1"sv));
@@ -2352,7 +2352,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                     "options choice target=VSync bounds=%d,%d,%d,%d",
                     control->HitTestBounds.Left, control->HitTestBounds.Top,
                     control->HitTestBounds.Right, control->HitTestBounds.Bottom);
-                srhd_awa::platform::e2e_stage::Log(detail);
+                srhd_awa::platform::stage_log::Log(detail);
             }
         }
         for (auto* control = GroupPanels[2]->FirstChild; control != nullptr;
@@ -2365,7 +2365,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                     "options choice target=Music bounds=%d,%d,%d,%d",
                     control->HitTestBounds.Left, control->HitTestBounds.Top,
                     control->HitTestBounds.Right, control->HitTestBounds.Bottom);
-                srhd_awa::platform::e2e_stage::Log(detail);
+                srhd_awa::platform::stage_log::Log(detail);
             }
             if ((control->ControlName == u"SoundVolume" ||
                  control->ControlName == u"MusicVolume") &&
@@ -2376,7 +2376,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                     "options slider target=%.30s bounds=%d,%d,%d,%d",
                     key.c_str(), control->HitTestBounds.Left, control->HitTestBounds.Top,
                     control->HitTestBounds.Right, control->HitTestBounds.Bottom);
-                srhd_awa::platform::e2e_stage::Log(detail);
+                srhd_awa::platform::stage_log::Log(detail);
             }
         }
         char e2e_groups[160]{};
@@ -2384,7 +2384,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             "options groups constructed heights=%d,%d,%d,%d,%d,%d",
             GroupNextY[0], GroupNextY[1], GroupNextY[2],
             GroupNextY[3], GroupNextY[4], GroupNextY[5]);
-        srhd_awa::platform::e2e_stage::Log(e2e_groups);
+        srhd_awa::platform::stage_log::Log(e2e_groups);
         if (aGalaxy::Galaxy != nullptr) {''', 1)
         group_clicked = "    void TfCfgSettings::GroupClicked(GI_MessageLoop::TObjectGI* Sender) {"
         if text.count(group_clicked) != 1:
@@ -2399,7 +2399,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             char e2e_group[64]{};
             std::snprintf(e2e_group, sizeof(e2e_group),
                 "options active group=%d", ActiveGroupIndex);
-            srhd_awa::platform::e2e_stage::Log(e2e_group);''', 1)
+            srhd_awa::platform::stage_log::Log(e2e_group);''', 1)
         text = text[:group_begin] + group_body + text[group_end:]
         choice_start = "    void TfCfgSettings::OptionChoiceMouseDown(GI_MessageLoop::TObjectGI* Sender, std::uint32_t KeyState, WindowsSdk::TPoint Point) {"
         if text.count(choice_start) != 1:
@@ -2415,7 +2415,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             std::snprintf(detail, sizeof(detail),
                 "options choice selected VSync=%lld",
                 static_cast<long long>(Sender->UserValue));
-            srhd_awa::platform::e2e_stage::Log(detail);
+            srhd_awa::platform::stage_log::Log(detail);
         }
 ''' + choice_normalized, 1)
         text = text[:choice_begin] + choice_body + text[choice_end:]
@@ -2431,7 +2431,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         mode_body = mode_body.replace(mode_anchor, '''        char e2e_mode[80]{};
         std::snprintf(e2e_mode, sizeof(e2e_mode),
             "options mode=%d", SettingsMode);
-        srhd_awa::platform::e2e_stage::Log(e2e_mode);
+        srhd_awa::platform::stage_log::Log(e2e_mode);
 ''' + mode_anchor, 1)
         text = text[:mode_begin] + mode_body + text[mode_end:]
         slider_pointer = "Slider->UserIndex = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(ValueLabel));"
@@ -2465,7 +2465,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             GR_Main::GR_DXReset();
 #endif
         }''', 1)
-        text = '#include "renderer_platform.hpp"\n#include "e2e_stage.hpp"\n#include <cstdio>\n' + text
+        text = '#include "renderer_platform.hpp"\n#include "stage_log.hpp"\n#include <cstdio>\n' + text
     if source.name == "fGameSettings2.cpp":
         # Generic TEditGI keyboard dispatch also covers this player-name field.
         # The translated 32-bit UI stores object pointers in UserIndex/UserValue.
@@ -2514,27 +2514,27 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         if text.count(start) != 1:
             raise RuntimeError("new game worker start boundary changed")
         text = text.replace(start,
-            "        srhd_awa::platform::e2e3_generation_state::Reset();\n" + start +
-            '\n        srhd_awa::platform::e2e_stage::LogE2E3("generation worker=start-requested");', 1)
+            "        srhd_awa::platform::galaxy_generation_state::Reset();\n" + start +
+            '\n        srhd_awa::platform::stage_log::LogCampaignTrace("generation worker=start-requested");', 1)
         open_method = "    void TfGameSettings2::OnOpen() {"
         saved = "                GR_Main::NewGameSettingsConfig->SaveTextFile(FileName.pchar(), true, false);"
         if text.count(open_method) != 1 or text.count(saved) != 1:
             raise RuntimeError("GameSettings open/save boundary changed")
         text = text.replace(open_method, open_method +
-            '\n        srhd_awa::platform::e2e_stage::LogE2E3("game_settings status=open");', 1)
+            '\n        srhd_awa::platform::stage_log::LogCampaignTrace("game_settings status=open");', 1)
         text = text.replace(saved, saved +
-            '\n                srhd_awa::platform::e2e_stage::LogE2E3("game_settings action=apply settings=saved");', 1)
-        text = '#include "e2e3_generation_state.hpp"\n' + text
+            '\n                srhd_awa::platform::stage_log::LogCampaignTrace("game_settings action=apply settings=saved");', 1)
+        text = '#include "galaxy_generation_state.hpp"\n' + text
     if source.name == "aGalaxy.cpp":
         randomize = "        SystemImports::Randomize();"
         text = _replace_exact(text, randomize, '''#if defined(E2E5_HOST_SDL_WINDOW)
-        if (!srhd_awa::platform::e2e_generation_probe_host::SetSystemInput()) {
+        if (!srhd_awa::platform::galaxy_generation_probe_host::SetSystemInput()) {
             SystemImports::Randomize();
         }
 #else
         SystemImports::Randomize();
 #endif''', 1, source.name)
-        text = '#include "e2e_generation_probe_host.hpp"\n' + text
+        text = '#include "galaxy_generation_probe_host.hpp"\n' + text
     if source.name == "fGameSettings.cpp":
         if __package__:
             from .matrixgame_campaign_overrides import apply as campaign_allocations
@@ -2544,15 +2544,15 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         seed_end = "            GR_Main::NewGameSeedText = pas::WideString();"
         text = _replace_exact(text, seed_end, seed_end + '''
 #if defined(E2E5_HOST_SDL_WINDOW)
-            srhd_awa::platform::e2e_generation_probe_host::SetGalaxyInput(aGalaxy::Galaxy);
+            srhd_awa::platform::galaxy_generation_probe_host::SetGalaxyInput(aGalaxy::Galaxy);
 #endif''', 1, source.name)
-        text = '#include "e2e_generation_probe_host.hpp"\n' + text
+        text = '#include "galaxy_generation_probe_host.hpp"\n' + text
         stage_pattern = r"fIntroduction::NewGameGenerationStage = ([0-8]);"
         stages = re.findall(stage_pattern, text)
         if stages != ["0", "1", "2", "3", "4", "5", "6", "8"]:
             raise RuntimeError(f"new game generation stages changed: {stages}")
         text = re.sub(stage_pattern,
-            lambda match: "srhd_awa::platform::e2e3_generation_state::SetStage(" +
+            lambda match: "srhd_awa::platform::galaxy_generation_state::SetStage(" +
                           match.group(1) + ");", text)
         old_failure = '''                GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({"Galaxy create exception, label = ", SysUtils::IntToStr(Stage), " seed = ", SysUtils::IntToStr(aGalaxy::Galaxy->GenerationSeed)}));
             } else {
@@ -2563,12 +2563,12 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             } else {
                 GR_Main::AppendLogLineThreadSafe("Galaxy create exception, non-game exception"_a);
             }
-            srhd_awa::platform::e2e3_generation_state::Fail(Stage);
+            srhd_awa::platform::galaxy_generation_state::Fail(Stage);
         }'''
         if text.count(old_failure) != 1:
             raise RuntimeError("new game generation exception boundary changed")
         text = text.replace(old_failure, new_failure, 1)
-        warmup_begin = '''            srhd_awa::platform::e2e3_generation_state::SetStage(6);
+        warmup_begin = '''            srhd_awa::platform::galaxy_generation_state::SetStage(6);
             Stage = 17;
             aCalc::CalculateGalaxyTurnAndWait();'''
         warmup_loop = '''            for (I = 1; I <= aGalaxyStruct::GalaxyWarmupTurns; ++I) {
@@ -2586,13 +2586,13 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         # checkpoints so a console log identifies the exact stalled turn.
         if text.count(warmup_begin) != 1 or text.count(warmup_loop) != 1 or text.count(warmup_end) != 1:
             raise RuntimeError("new game warmup boundaries changed")
-        text = text.replace(warmup_begin, '''            srhd_awa::platform::e2e3_generation_state::SetStage(6);
+        text = text.replace(warmup_begin, '''            srhd_awa::platform::galaxy_generation_state::SetStage(6);
             Stage = 17;
-            srhd_awa::platform::e2e_stage::Log("generation warmup initial-galaxy-turn begin");
+            srhd_awa::platform::stage_log::Log("generation warmup initial-galaxy-turn begin");
             aCalc::CalculateGalaxyTurnAndWait();
-            srhd_awa::platform::e2e_stage::Log("generation warmup initial-galaxy-turn done");
+            srhd_awa::platform::stage_log::Log("generation warmup initial-galaxy-turn done");
 #if defined(E2E5_HOST_SDL_WINDOW)
-            srhd_awa::platform::e2e_generation_probe_host::Checkpoint(aGalaxy::Galaxy, 0);
+            srhd_awa::platform::galaxy_generation_probe_host::Checkpoint(aGalaxy::Galaxy, 0);
 #endif''', 1)
         text = text.replace(warmup_loop, '''            std::uint64_t e2e_player_turn_us = 0;
             std::uint64_t e2e_galaxy_turn_us = 0;
@@ -2601,7 +2601,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                     char detail[96]{};
                     std::snprintf(detail, sizeof(detail), "generation warmup turn=%d/%d begin",
                         I, aGalaxyStruct::GalaxyWarmupTurns);
-                    srhd_awa::platform::e2e_stage::Log(detail);
+                    srhd_awa::platform::stage_log::Log(detail);
                 }
                 if (I % 20 == 0) {
                     SysUtilsImports::Sleep(1u);
@@ -2618,13 +2618,13 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                     return;
                 }
 #if defined(E2E5_HOST_SDL_WINDOW)
-                srhd_awa::platform::e2e_generation_probe_host::Checkpoint(aGalaxy::Galaxy, I);
+                srhd_awa::platform::galaxy_generation_probe_host::Checkpoint(aGalaxy::Galaxy, I);
 #endif
                 if (I == 1 || I % 25 == 0) {
                     char detail[96]{};
                     std::snprintf(detail, sizeof(detail), "generation warmup turn=%d/%d done",
                         I, aGalaxyStruct::GalaxyWarmupTurns);
-                    srhd_awa::platform::e2e_stage::Log(detail);
+                    srhd_awa::platform::stage_log::Log(detail);
                 }
                 if (I % 25 == 0) {
                     char detail[128]{};
@@ -2632,17 +2632,17 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                         "generation warmup segment=%d player_us=%llu galaxy_us=%llu",
                         I / 25, static_cast<unsigned long long>(e2e_player_turn_us),
                         static_cast<unsigned long long>(e2e_galaxy_turn_us));
-                    srhd_awa::platform::e2e_stage::Log(detail);
+                    srhd_awa::platform::stage_log::Log(detail);
                     e2e_player_turn_us = e2e_galaxy_turn_us = 0;
                 }
             }
             Stage = 18;''', 1)
-        final_stage = "            srhd_awa::platform::e2e3_generation_state::SetStage(8);"
+        final_stage = "            srhd_awa::platform::galaxy_generation_state::SetStage(8);"
         text = _replace_exact(text, final_stage, final_stage + '''
 #if defined(E2E5_HOST_SDL_WINDOW)
-            srhd_awa::platform::e2e_generation_probe_host::Final(aGalaxy::Galaxy);
+            srhd_awa::platform::galaxy_generation_probe_host::Final(aGalaxy::Galaxy);
 #endif''', 1, source.name)
-        text = '#include "e2e_stage.hpp"\n#include <chrono>\n#include <cstdio>\n#include <cstdint>\n#include "e2e3_generation_state.hpp"\n' + text
+        text = '#include "stage_log.hpp"\n#include <chrono>\n#include <cstdio>\n#include <cstdint>\n#include "galaxy_generation_state.hpp"\n' + text
     if source.name == "fIntroduction.cpp":
         intro_close = '''    void TfIntroduction::OnClose() {'''
         text = _replace_exact(text, intro_close, intro_close + '''
@@ -2672,7 +2672,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         if text.count(stage_read) != 1:
             raise RuntimeError("Introduction generation stage read boundary changed")
         text = text.replace(stage_read,
-            "DisplayedGenerationStage < srhd_awa::platform::e2e3_generation_state::Stage()", 1)
+            "DisplayedGenerationStage < srhd_awa::platform::galaxy_generation_state::Stage()", 1)
         timer = "    void TfIntroduction::UpdateGenerationProgress(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {"
         if script_width:
             timer = timer.replace("std::int32_t UserData", "std::intptr_t UserData")
@@ -2680,8 +2680,8 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             raise RuntimeError("Introduction progress timer boundary changed")
         text = text.replace(timer, timer + '''
         if (Globals::NewGameGenerationThread != nullptr &&
-            srhd_awa::platform::e2e3_generation_state::Failed()) {
-            srhd_awa::platform::e2e_stage::LogE2E3("generation status=failed return=new_game_settings");
+            srhd_awa::platform::galaxy_generation_state::Failed()) {
+            srhd_awa::platform::stage_log::LogCampaignTrace("generation status=failed return=new_game_settings");
             GlobalsV::RequestedScreenId = GlobalsV::screenNewGame;
             RequestClose(1);
             return;
@@ -2692,9 +2692,9 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         text = text.replace(ready, ready +
             '''
 #if defined(E2E5_HOST_SDL_WINDOW)
-                srhd_awa::platform::e2e3_generation_state::g_host_continue_ready.store(true);
+                srhd_awa::platform::galaxy_generation_state::g_host_continue_ready.store(true);
                 if (std::getenv("E2E511_HOST_MUSIC_OOM")) {
-                    srhd_awa::platform::e2e_stage::Log("HOST post-generation optional music request");
+                    srhd_awa::platform::stage_log::Log("HOST post-generation optional music request");
                     GR_Main::MusicManager->PlayFile(u"music/logo.dat"_w);
                 }
 #endif
@@ -2705,18 +2705,18 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                     Ok->HitTestBounds.Right, Ok->HitTestBounds.Bottom,
                     static_cast<unsigned>(Ok->Active), static_cast<unsigned>(Ok->Disabled),
                     static_cast<unsigned>(Ok->HitKind),
-                    srhd_awa::platform::e2e3_generation_state::Stage(),
+                    srhd_awa::platform::galaxy_generation_state::Stage(),
                     static_cast<unsigned>(Globals::NewGameGenerationThread && Globals::NewGameGenerationThread->IsRunning()));
-                srhd_awa::platform::e2e_stage::LogE2E3(detail);''', 1)
+                srhd_awa::platform::stage_log::LogCampaignTrace(detail);''', 1)
         worker_release = "                pas::free(Globals::NewGameGenerationThread);"
         text = _replace_exact(text, worker_release,
-            '                srhd_awa::platform::e2e_stage::LogE2E3("introduction worker_release=begin post_generation_pending=1");\n' +
+            '                srhd_awa::platform::stage_log::LogCampaignTrace("introduction worker_release=begin post_generation_pending=1");\n' +
             worker_release +
-            '\n                srhd_awa::platform::e2e_stage::LogE2E3("introduction worker_release=end");',
+            '\n                srhd_awa::platform::stage_log::LogCampaignTrace("introduction worker_release=end");',
             1, source.name)
         blink_schedule = "            ContinueBlinkTimer = ScheduleCallbackTimer(200, 200, pas::bind_method<&TfIntroduction::BlinkContinueButton>(this), 0);"
         text = _replace_exact(text, blink_schedule, blink_schedule +
-            '\n            srhd_awa::platform::e2e_stage::LogE2E3("introduction post_generation_pending=0 ready=1");',
+            '\n            srhd_awa::platform::stage_log::LogCampaignTrace("introduction post_generation_pending=0 ready=1");',
             1, source.name)
         blink = "    void TfIntroduction::BlinkContinueButton(GI_MessageLoop::PCallbackTimerGI Timer, std::int32_t UserData) {"
         if script_width:
@@ -2730,7 +2730,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             char detail[320]{};
             std::snprintf(detail, sizeof(detail),
                 "introduction ui_snapshot stage=%d worker_present=%u memory_snapshot=%u exit_code=%d root_active=%u cursor_active=%u cursor=%d,%d ok_active=%u ok_disabled=%u presentations=%llu rgb565_hash=%016llx",
-                srhd_awa::platform::e2e3_generation_state::Stage(),
+                srhd_awa::platform::galaxy_generation_state::Stage(),
                 static_cast<unsigned>(Globals::NewGameGenerationThread != nullptr),
                 static_cast<unsigned>(GlobalsV::MemorySnapshotActive), ExitCode,
                 static_cast<unsigned>(RootUiObject && RootUiObject->Active),
@@ -2740,7 +2740,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 static_cast<unsigned>(ok->Active), static_cast<unsigned>(ok->Disabled),
                 static_cast<unsigned long long>(srhd_awa::platform::renderer_platform::PresentationCount()),
                 static_cast<unsigned long long>(srhd_awa::platform::renderer_platform::LastPresentationHash()));
-            srhd_awa::platform::e2e_stage::LogE2E3(detail);
+            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
         }
 ''', 1, source.name)
         text = '#include "renderer_platform.hpp"\n' + text
@@ -2749,13 +2749,13 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         if text.count(open_method) != 1:
             raise RuntimeError("Introduction open boundary changed")
         text = text.replace(open_method, open_method +
-            '\n        srhd_awa::platform::e2e_stage::LogE2E3("introduction status=open");', 1)
+            '\n        srhd_awa::platform::stage_log::LogCampaignTrace("introduction status=open");', 1)
         continue_start = text.index("    void TfIntroduction::ContinueClicked(")
         continue_end = text.index("    void TfIntroduction::MainPanelKeyDown(", continue_start)
         continuation = text[continue_start:continue_end]
         continuation = continuation.replace(
             '        GR_DX::ReleaseAllTextureSurfaces();',
-            '        srhd_awa::platform::e2e_stage::LogE2E3("introduction continue_callback_invoked=1");\n'
+            '        srhd_awa::platform::stage_log::LogCampaignTrace("introduction continue_callback_invoked=1");\n'
             '        GR_DX::ReleaseAllTextureSurfaces();', 1)
         if continuation.count(continue_request) != 1:
             raise RuntimeError("Introduction continue boundary changed")
@@ -2764,11 +2764,11 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             char detail[80]{};
             std::snprintf(detail, sizeof(detail), "introduction action=continue requested=%u",
                           static_cast<unsigned>(GlobalsV::RequestedScreenId));
-            srhd_awa::platform::e2e_stage::LogE2E3(detail);
+            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
         }
 ''' + continue_request, 1)
         text = text[:continue_start] + continuation + text[continue_end:]
-        text = '#include "e2e3_generation_state.hpp"\n' + text
+        text = '#include "galaxy_generation_state.hpp"\n' + text
     if e2e5_profile and source.name in ("fRuinsTalk.cpp", "fTalk.cpp", "fGov.cpp"):
         text = replace_dialog_pointer_payloads(text, source.name)
     if audio_on and source.name == "fLoad.cpp":
@@ -2812,9 +2812,9 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             char detail[96]{};
             std::snprintf(detail, sizeof(detail), "hangar_end_turn_done turn=%u",
                           static_cast<unsigned>(aGalaxy::Galaxy->CurrentTurn));
-            srhd_awa::platform::e2e_stage::LogE2E3(detail);
+            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
         }''', 1)
-        text = '#include "e2e_stage.hpp"\n#include <cstdio>\n' + text
+        text = '#include "stage_log.hpp"\n#include <cstdio>\n' + text
     if source.name == "EC_CacheGI.cpp":
         generic_source = '''            SourceGraph = pas::construct_call<GR_GraphBuf::TGraphBufGR>(GR_GraphBuf::TGraphBufGR_Create, false);
             RenderGiBufferToGraphBuf(SourceBuffer, SourceGraph);
@@ -2863,7 +2863,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 "FAIL stage=rgba-allocate width=%d height=%d pitch64=%lld bytes64=%lld",
                 Width, Height, static_cast<long long>(Width) * 4,
                 static_cast<long long>(e2e_bytes));
-            srhd_awa::platform::e2e_stage::Log(e2e_detail);
+            srhd_awa::platform::stage_log::Log(e2e_detail);
             pas::raise(pas::make_exception<pas::Exception>("invalid RGBA dimensions"_a));
         }
 ''', 1)
@@ -2882,11 +2882,11 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 "FAIL stage=aspect-rescale source=%dx%d pitch=%d bpp=%d target=%ux%u bytes64=%llu",
                 this->Width, this->Height, PitchBytes, BytesPerPixel,
                 Width, Height, static_cast<unsigned long long>(e2e_bytes));
-            srhd_awa::platform::e2e_stage::Log(e2e_detail);
+            srhd_awa::platform::stage_log::Log(e2e_detail);
             pas::raise(pas::make_exception<pas::Exception>("invalid rescale dimensions"_a));
         }
 ''', 1)
-        text = '#include "e2e_stage.hpp"\n#include <cstdio>\n#include <cstdint>\n' + text
+        text = '#include "stage_log.hpp"\n#include <cstdio>\n#include <cstdint>\n' + text
         use_texture = "        Self->UseTexture = AUseTexture;"
         if text.count(use_texture) != 1:
             raise RuntimeError("graph buffer texture preference boundary changed")
@@ -3087,17 +3087,17 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 const auto bytes = static_cast<std::int64_t>(DestPitch) * Height;
                 const auto requested = bytes > 0 && bytes <= 2147483647LL ?
                     static_cast<std::int32_t>(bytes) : 0;
-                return srhd_awa::platform::e2e5_memory_recovery::Reclaim("ui-background-rescale", requested);
+                return srhd_awa::platform::memory_recovery::Reclaim("ui-background-rescale", requested);
             });
         } catch (...) {
             pas::raise(pas::make_exception<pas::Exception>("Error in OKGF_Rescale"_a));
         }
         if (!completed) {
-            srhd_awa::platform::e2e_stage::Log("FAIL stage=ui-background-rescale reason=allocation-failed");
+            srhd_awa::platform::stage_log::Log("FAIL stage=ui-background-rescale reason=allocation-failed");
             pas::raise(pas::make_exception<pas::Exception>("Insufficient memory in OKGF_Rescale"_a));
         }''', 1, source.name)
-        text = '#include "e2e5_checked_rescale.hpp"\n#include "e2e5_memory_recovery.hpp"\n' + text
-        text = '#include "e2e5_cfg_bootstrap.hpp"\n#include "e2e3_generation_state.hpp"\n' + text
+        text = '#include "checked_rescale.hpp"\n#include "memory_recovery.hpp"\n' + text
+        text = '#include "config_bootstrap.hpp"\n#include "galaxy_generation_state.hpp"\n' + text
         finalize_buffers = "        GR_Main::FreeScreenRenderBuffers();\n        WideCaseTable = nullptr;"
         if text.count(finalize_buffers) != 1:
             raise RuntimeError("portable renderer restart cleanup boundary changed")
@@ -3115,7 +3115,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                     static std::uint32_t e2e_button_dispatch_logs = 0;
                     static std::int32_t e2e_dispatch_screen = -1;
                     static int e2e_dispatch_generation = -1;
-                    const auto e2e_generation = srhd_awa::platform::e2e3_generation_state::Stage();
+                    const auto e2e_generation = srhd_awa::platform::galaxy_generation_state::Stage();
                     if (e2e_dispatch_screen != GlobalsV::CurrentScreenId || e2e_dispatch_generation != e2e_generation) {
                         e2e_dispatch_screen = GlobalsV::CurrentScreenId;
                         e2e_dispatch_generation = e2e_generation;
@@ -3136,7 +3136,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                             static_cast<unsigned>(Msg.message), static_cast<unsigned>(Msg.hwnd),
                             static_cast<unsigned>(e2e_callback_active),
                             static_cast<unsigned>(pas::assigned(Callback)));
-                        srhd_awa::platform::e2e_stage::Log(detail);
+                        srhd_awa::platform::stage_log::Log(detail);
                         if (e2e_is_move) ++e2e_move_dispatch_logs;
                         if (e2e_is_button) ++e2e_button_dispatch_logs;
                     }
@@ -3158,7 +3158,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
     void ShowAndFocusMainWindow() {
         auto* window = static_cast<SDL_Window*>(g_e2e_platform.native_window);
         if (window == nullptr) {
-            srhd_awa::platform::e2e_stage::Log("FAIL stage=runtime/settings SDL-window-missing");
+            srhd_awa::platform::stage_log::Log("FAIL stage=runtime/settings SDL-window-missing");
             pas::raise(pas::make_exception<pas::Exception>("Switch SDL window unavailable"_a));
         }
         SDL_ShowWindow(window);
@@ -3178,7 +3178,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({"Processor cores=", SysUtils::IntToStr(ProcessorCoreCount)}));
         MemoryStatus.Length = static_cast<std::int32_t>(sizeof(TMemoryStatusEx));
         if (!GR_Main::GlobalMemoryStatusEx(MemoryStatus)) {
-            srhd_awa::platform::e2e_stage::Log("FAIL stage=runtime/settings memory-info");
+            srhd_awa::platform::stage_log::Log("FAIL stage=runtime/settings memory-info");
             pas::raise(pas::make_exception<pas::Exception>("Switch process memory info unavailable"_a));
         }
 ''' + text[end:]
@@ -3186,7 +3186,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         config_path = '        Text = pas::concat_wide({GR_Main::GetGameUserDirectory(), u"CFG.TXT"});\n        if (!SysUtilsImports::FileExists(static_cast<pas::AnsiString>(Text))) {'
         if text.count(config_copy) != 1 or text.count(config_path) != 1:
             raise RuntimeError("original CFG.TXT creation boundary changed")
-        text = text.replace(config_path, '''        auto cfg_result = srhd_awa::platform::e2e5_cfg_bootstrap::Inspect(
+        text = text.replace(config_path, '''        auto cfg_result = srhd_awa::platform::config_bootstrap::Inspect(
             srhd_awa::platform::game_path::Resolve("cfg.txt"),
             srhd_awa::platform::user_root::ResolveConfigPath("CFG.TXT"));
         {
@@ -3200,15 +3200,15 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 " space_available=" + std::to_string(cfg_result.space_available) +
                 " ec=" + std::to_string(cfg_result.error_value) +
                 " ec_message=" + cfg_result.error_message;
-            srhd_awa::platform::e2e_stage::Log(detail.c_str());
+            srhd_awa::platform::stage_log::Log(detail.c_str());
         }
         if (!cfg_result.used_existing && cfg_result.problem.empty())
-            srhd_awa::platform::e2e5_cfg_bootstrap::Create(cfg_result);
+            srhd_awa::platform::config_bootstrap::Create(cfg_result);
         if (!cfg_result.ok()) {
             const std::string failure = "FAIL stage=runtime/settings cfg=" + cfg_result.problem +
                 " ec=" + std::to_string(cfg_result.error_value) +
                 " ec_message=" + cfg_result.error_message;
-            srhd_awa::platform::e2e_stage::Log(failure.c_str());
+            srhd_awa::platform::stage_log::Log(failure.c_str());
             pas::raise(pas::make_exception<pas::Exception>(pas::AnsiString(failure.c_str())));
         }
         Text = static_cast<pas::WideString>(pas::AnsiString(cfg_result.target.c_str()));
@@ -3264,7 +3264,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 UserSettingsConfig->CountParamsByPath(u"Music"_wref.get()),
                 static_cast<int>(GlobalsV::MusicEnabled),
                 static_cast<int>(GR_Main::IsInstallFeatureEnabled(u"Music"_wref.get())));
-            srhd_awa::platform::e2e_stage::Log(e2e_audio_detail);
+            srhd_awa::platform::stage_log::Log(e2e_audio_detail);
         }
 ''' + sound_gate, 1)
             text = text.replace(music_gate, '''        {
@@ -3273,7 +3273,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
                 "audio flags final sound=%d music=%d",
                 static_cast<int>(GlobalsV::SoundEnabled),
                 static_cast<int>(GlobalsV::MusicEnabled && GR_Main::IsInstallFeatureEnabled(u"Music"_wref.get())));
-            srhd_awa::platform::e2e_stage::Log(e2e_audio_detail);
+            srhd_awa::platform::stage_log::Log(e2e_audio_detail);
         }
 ''' + music_gate, 1)
         begin_marker = "    void InitializePlatformRuntimeAndMainWindow() {"
@@ -3285,21 +3285,21 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         platform_prefix = '''    void InitializePlatformRuntimeAndMainWindow() {
         std::string error;
         if (!srhd_awa::platform::runtime_platform::InitializePlatformServices(&g_e2e_platform, &error)) {
-            srhd_awa::platform::e2e_stage::Log("FAIL stage=platform-runtime SDL-services");
+            srhd_awa::platform::stage_log::Log("FAIL stage=platform-runtime SDL-services");
             pas::raise(pas::make_exception<pas::Exception>("Switch SDL services unavailable"_a));
         }
         PerformanceCounterFrequency = static_cast<std::int64_t>(srhd_awa::platform::e2e_clock::Frequency());
-        srhd_awa::platform::e2e_stage::Log("platform runtime SDL services ready");
+        srhd_awa::platform::stage_log::Log("platform runtime SDL services ready");
         if (!aPacket::InitializePackageCollection()) {
-            srhd_awa::platform::e2e_stage::Log("FAIL stage=platform-runtime packages");
+            srhd_awa::platform::stage_log::Log("FAIL stage=platform-runtime packages");
             pas::raise(pas::make_exception<pas::Exception>("Switch package collection unavailable"_a));
         }
-        srhd_awa::platform::e2e_stage::Log("platform runtime package collection ready");
+        srhd_awa::platform::stage_log::Log("platform runtime package collection ready");
         if (!srhd_awa::platform::runtime_platform::CreateMainWindow(&g_e2e_platform, &error)) {
-            srhd_awa::platform::e2e_stage::Log("FAIL stage=platform-runtime SDL-window");
+            srhd_awa::platform::stage_log::Log("FAIL stage=platform-runtime SDL-window");
             pas::raise(pas::make_exception<pas::Exception>("Switch SDL window unavailable"_a));
         }
-        srhd_awa::platform::e2e_stage::Log("platform runtime SDL window ready");
+        srhd_awa::platform::stage_log::Log("platform runtime SDL window ready");
         MainWindowHandle = g_e2e_platform.window_token;
         Forms::Application->Handle = MainWindowHandle;
         if (!srhd_awa::platform::win32_compat::BindMainWindowProc(MainWindowHandle, &MainWindowProc) ||
@@ -3308,16 +3308,16 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         }
         srhd_awa::platform::renderer_platform::SetNativeWindow(g_e2e_platform.native_window);
         GR_Main::AppendLogLineThreadSafe("Build=2.1.2500 (Switch E2E)"_a);
-        srhd_awa::platform::e2e_stage::Log("platform runtime session log ready");
+        srhd_awa::platform::stage_log::Log("platform runtime session log ready");
 '''
         text = text[:begin] + platform_prefix + text[tail:]
         text = text.replace(tail_marker, tail_marker + '\n'
-            '        srhd_awa::platform::e2e_stage::Log("platform runtime install parser ready");', 1)
+            '        srhd_awa::platform::stage_log::Log("platform runtime install parser ready");', 1)
         load_install = '        InstallConfig->LoadFromTextFileWithEncodingProbe(pas::literal_pointer(u"install.txt"), false);'
         if text.count(load_install) != 1:
             raise RuntimeError("original install.txt loading boundary changed")
         text = text.replace(load_install, load_install + '\n'
-            '        srhd_awa::platform::e2e_stage::Log("platform runtime install.txt loaded");', 1)
+            '        srhd_awa::platform::stage_log::Log("platform runtime install.txt loaded");', 1)
         destroy = "        WindowsSdk::DestroyWindow(MainWindowHandle);"
         uninitialize = "        ActiveXSdk::CoUninitialize();"
         if text.count(destroy) != 1 or text.count(uninitialize) != 1:
@@ -3330,7 +3330,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         text = ('#include "runtime_platform.hpp"\n#include "renderer_platform.hpp"\n'
                  '#include "win32_compat_window.hpp"\n'
                  '#include "win32_compat_messages.hpp"\n'
-                '#include "e2e_clock.hpp"\n#include "e2e_stage.hpp"\n'
+                '#include "e2e_clock.hpp"\n#include "stage_log.hpp"\n'
                 '#include "game_path.hpp"\n#include "user_root.hpp"\n'
                 '#include <SDL2/SDL.h>\n#if defined(__SWITCH__)\n'
                 '#include <switch.h>\n#endif\n#include <thread>\n'
@@ -3397,17 +3397,17 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             srhd_awa::platform::e2e5_failure_diagnostics::Write(e2e_error);
             srhd_awa::platform::e2e5_failure_diagnostics::Memory("music-unit-exception");
             try { Self->Clear(); } catch (...) {
-                try { srhd_awa::platform::e2e_stage::Log("music worker cleanup exception"); } catch (...) {}
+                try { srhd_awa::platform::stage_log::Log("music worker cleanup exception"); } catch (...) {}
             }
             if (Self->CompletionEvent != 0) WindowsSdk::SetEvent(Self->CompletionEvent);
         }
 ''' + body[closing:]
         body = body.replace('    void TMusicUnit_Execute(TMusicUnit* Self) {',
             '    void TMusicUnit_Execute(TMusicUnit* Self) {\n        try {', 1)
-        text = '#include "e2e_stage.hpp"\n#include <cstdio>\n#include <exception>\n#include <cstdlib>\n#include <new>\n' + text[:start] + body + text[end:]
+        text = '#include "stage_log.hpp"\n#include <cstdio>\n#include <exception>\n#include <cstdlib>\n#include <new>\n' + text[:start] + body + text[end:]
     if e2e5_profile and source.name in ("aGalaxy.cpp", "aShip.cpp", "aMyFunction.cpp", "ab_MainForm.cpp"):
-        text = '#include "e2e5_round.hpp"\n' + text.replace('System::Round(',
-            'srhd_awa::platform::e2e5_round::Round(')
+        text = '#include "delphi_round.hpp"\n' + text.replace('System::Round(',
+            'srhd_awa::platform::delphi_round::Round(')
     if e2e5_profile and source.name in ('aGalaxy.cpp', 'aShip.cpp'):
         profiles = {
             'aGalaxy.cpp': [('    void TStar::NextDay(std::uint8_t RecordFilm) {', 0),
@@ -3419,18 +3419,18 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         }
         for signature, identifier in profiles[source.name]:
             assert text.count(signature) == 1
-            text = text.replace(signature, signature + f'\n        srhd_awa::platform::e2e58_generation_profile::Scope e2e_function_profile({identifier});')
+            text = text.replace(signature, signature + f'\n        srhd_awa::platform::generation_profiler::Scope generation_profile({identifier});')
         if source.name == 'aGalaxy.cpp':
             marker = '                    e2e_star_sum_us = e2e_turn_sum_us = 0;'
             assert text.count(marker) == 1
-            text = text.replace(marker, '                    srhd_awa::platform::e2e58_generation_profile::Flush();\n' + marker)
-        text = '#include "e2e58_generation_profile.hpp"\n' + text
+            text = text.replace(marker, '                    srhd_awa::platform::generation_profiler::Flush();\n' + marker)
+        text = '#include "campaign_profiling.hpp"\n' + text
     if source.name == "ab_WorldLine.cpp":
         marker = '    void ab_WorldLine_Update() {'
         assert text.count(marker) == 1
         text = text.replace(marker, marker + '''
         const auto e2e_matrix = ab_Global::SphereProjectionMatrix;
-        auto e2e_project = srhd_awa::platform::MakeProjectionCache<EC_Struct::TVector3D>(
+        auto projection_cache = srhd_awa::platform::MakeProjectionCache<EC_Struct::TVector3D>(
             [&](const EC_Struct::TVector3D& point) {
                 return ab_Global::ProjectPointByMatrix(e2e_matrix,
                     pas::ConstRef<EC_Struct::TVector3D>(&point));
@@ -3438,7 +3438,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         for endpoint in ('First', 'Last'):
             old = f'ab_Global::ProjectPointByMatrix(ab_Global::SphereProjectionMatrix, pas::ConstRef<EC_Struct::TVector3D>(&Line->{endpoint}))'
             assert text.count(old) == 1
-            text = text.replace(old, f'e2e_project.Project(pas::load_unaligned<EC_Struct::TVector3D>(&Line->{endpoint}))')
+            text = text.replace(old, f'projection_cache.Project(pas::load_unaligned<EC_Struct::TVector3D>(&Line->{endpoint}))')
         endpoints = '''                    Line->Segment->First.X = System::Round(First.X);
                     Line->Segment->First.Y = System::Round(First.Y);
                     Line->Segment->Last.X = System::Round(Last.X);
@@ -3463,7 +3463,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
         end = text.index('\n    }', start)
         text = text[:end] + '''
         static std::uint64_t e2e_hits = 0, e2e_misses = 0, e2e_last_report = 0;
-        e2e_hits += e2e_project.Hits(); e2e_misses += e2e_project.Misses();
+        e2e_hits += projection_cache.Hits(); e2e_misses += projection_cache.Misses();
         const auto e2e_now = srhd_awa::platform::e2e_clock::Microseconds();
         if (e2e_now - e2e_last_report >= 5000000) {
             char detail[160]{};
@@ -3472,10 +3472,10 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             srhd_awa::platform::e2e5_failure_diagnostics::Write(detail);
             e2e_last_report = e2e_now; e2e_hits = e2e_misses = 0;
         }''' + text[end:]
-        text = '#include "e2e58_projection_cache.hpp"\n#include "e2e_clock.hpp"\n#include "e2e5_failure_diagnostics.hpp"\n' + text
+        text = '#include "projection_cache.hpp"\n#include "e2e_clock.hpp"\n#include "e2e5_failure_diagnostics.hpp"\n' + text
     if source.name == 'fGalaxy2.cpp':
         text = _replace_exact(text, 'namespace fGalaxy2 {',
-            '#include "e2e515_host_galaxy_snapshot.hpp"\nnamespace fGalaxy2 {', 1, source.name)
+            '#include "galaxy_snapshot_probe_host.hpp"\nnamespace fGalaxy2 {', 1, source.name)
         for function, following in (('ConfigureJumpSelection', 'ClearJumpSelectionCallbacks'),
                                      ('MapLeftButtonDown', 'MapRightButtonDown')):
             start = text.index('    void TfGalaxy2::' + function + '(')
@@ -3483,7 +3483,7 @@ std::uint16_t E2E5ScreenIdOrNone(const pas::Object* screen) {
             close = text.rfind('\n    }', start, end)
             text = text[:close] + '''
 #if defined(E2E5_HOST_SDL_WINDOW)
-        srhd_awa::platform::e2e515_host_galaxy_snapshot::Observe(this);
+        srhd_awa::platform::galaxy_snapshot_probe_host::Observe(this);
 #endif''' + text[close:]
     if script_width and source.name == "fStarMap.cpp":
         text = star_map(text)

@@ -1,16 +1,21 @@
 """Compare cached projection to the original Extended projector on host and ARM64."""
+import argparse
 from pathlib import Path
 import subprocess
 
-root = Path.cwd()
-out = root / 'build/e2e58/projection'
+root = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--output', type=Path, default=root / 'build/checks/projection-cache')
+out = parser.parse_args().output.resolve()
+if not out.is_relative_to(root / 'build') or out == root / 'build':
+    parser.error('--output must be a dedicated subdirectory under build')
 out.mkdir(parents=True, exist_ok=True)
 text = (root / 'upstream/cpp/src/ab_Global.cpp').read_text(encoding='utf-8')
 start = text.index('    EC_Struct::TVector3D ProjectPointByMatrix(')
 end = text.index('\n    }', start) + len('\n    }')
 code = '''#include "types/ab_Global.hpp"
 #include "types/EC_Struct.hpp"
-#include "e2e58_projection_cache.hpp"
+#include "projection_cache.hpp"
 #include <cassert>
 #include <chrono>
 #include <cstdio>

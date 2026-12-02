@@ -1,6 +1,6 @@
 #include "win32_compat_filetime.hpp"
 
-#include "e2e_calendar.hpp"
+#include "win32_calendar.hpp"
 #include "win32_handles.hpp"
 
 #include <chrono>
@@ -40,7 +40,7 @@ std::int32_t Compare(const Windows::TFileTime* first,
 std::int32_t ToSystem(const Windows::TFileTime* input,
                       Windows::TSystemTime* output) {
   if (!input || !output) { SetLastError(kErrorInvalidParameter); return 0; }
-  e2e_calendar::UtcFromUnixMilliseconds(Milliseconds(input), *output);
+  win32_calendar::UtcFromUnixMilliseconds(Milliseconds(input), *output);
   SetLastError(output->wYear ? kErrorSuccess : kErrorInvalidParameter);
   return output->wYear ? 1 : 0;
 }

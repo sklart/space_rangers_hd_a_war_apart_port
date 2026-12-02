@@ -54,14 +54,14 @@ def build(variant):
             if name == 'ab_MainForm':
                 replace('        LoadPanel->OnOpen();', '        LoadPanel->OnOpen();\n        e2e515_arcade_observer::BeginReplayClock(this);\n        System::RandSeed = 0x515u;')
                 for stage, scope in ((47, 'Tick tick(this)'), (46, 'Draw draw')):
-                    marker = f'srhd_awa::platform::e2e5_stage_profiler::Scope e2e_ab_scope(srhd_awa::platform::e2e5_stage_profiler::detail_window, {stage});'
+                    marker = f'srhd_awa::platform::legacy_stage_profiler::Scope e2e_ab_scope(srhd_awa::platform::legacy_stage_profiler::detail_window, {stage});'
                     replace(marker, marker + '\n        e2e515_arcade_observer::' + scope + ';')
             elif name == 'ab_Hit':
                 marker = '    void TabHit::ExplosionComplete(GI_MessageLoop::TObjectGI* Sender) {'
                 replace(marker, marker + '\n        e2e515_arcade_observer::ExplosionComplete(this);')
             elif name == 'renderer_platform':
-                replace('  e2e5_stage_profiler::PresentFrame(width, height);',
-                        '  e2e5_stage_profiler::PresentFrame(width, height);\n  e2e515_arcade_observer::Present();')
+                replace('  legacy_stage_profiler::PresentFrame(width, height);',
+                        '  legacy_stage_profiler::PresentFrame(width, height);\n  e2e515_arcade_observer::Present();')
             elif name == 'GI_MessageLoop':
                 anchor = '            e2e_progress.Mark(11);\n            if (ExitCode == 0) {\n                DrawFrame();'
                 replace(anchor, '            e2e_progress.Mark(11);\n            e2e515_arcade_observer::Replay(this);\n            if (ExitCode == 0) {\n                DrawFrame();')
@@ -98,7 +98,7 @@ def build(variant):
             generated = temp / (name + '.cpp'); generated.write_text(text)
             cache = OUTPUT / 'objects'; cache.mkdir(exist_ok=True)
             memo_header = ROOT / 'tests/e2e515_polygon_projection.hpp'
-            extra = sha(ROOT / 'port/switch/platform/e2e516_stop_projection.hpp') if name == 'ab_StopLine' and variant == 'stop-point-memo' else ''
+            extra = sha(ROOT / 'port/switch/platform/stop_projection.hpp') if name == 'ab_StopLine' and variant == 'stop-point-memo' else ''
             key = hashlib.sha256((text + extra + sha(header) + sha(ROOT / 'tests/e2e515_arcade_clock.hpp') + sha(memo_header) + provenance['prepared_header_sha256'] + repr(flags) + report['binary_sha256']).encode()).hexdigest()
             obj = cache / (name + '-' + key + '.o')
             if not obj.exists():

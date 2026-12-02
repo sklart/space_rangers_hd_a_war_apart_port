@@ -4,7 +4,7 @@
 +#include <cstdlib>
 +#include "quicksave_transaction.hpp"
 +#include "save_queue.hpp"
-+#include "e2e5_save_refs.hpp"
++#include "save_object_references.hpp"
  #include "layout/aSaveLoad.hpp"
  #include "types/EC_BlockPar.hpp"
  #include "types/GR_GraphBuf.hpp"
@@ -115,7 +115,7 @@
 +                GR_Main::AppendLogLineThreadSafe("E2E5 LOAD_REJECTED unsupported save format; expected RSG64/v168"_a);
 +                pas::raise(pas::make_exception<pas::Abort>("E2E5 unsupported save format"_a));
 +            }
-+            srhd_awa::platform::e2e5_save_refs::SetLoadFormat(true);
++            srhd_awa::platform::save_object_references::SetLoadFormat(true);
              F->ReadWideString();
              SysUtils::StrToInt(static_cast<pas::AnsiString>(F->ReadWideString()));
              SysUtils::StrToInt(static_cast<pas::AnsiString>(F->ReadWideString()));
@@ -186,7 +186,7 @@
          aGalaxy::Galaxy = pas::construct_call<aGalaxy::TGalaxy>(aGalaxy::TGalaxy_Create);
 -        GlobalsV::LoadedSaveVersion = aConst::CurrentSaveVersion;
 +        GlobalsV::LoadedSaveVersion = 168;
-+        srhd_awa::platform::e2e5_save_refs::SetLoadFormat(true);
++        srhd_awa::platform::save_object_references::SetLoadFormat(true);
          std::int32_t Count = EC_Buf::TBufEC_GetInt32(MemorySnapshotBuffer);
          for (auto cpp_range = pas::for_to<std::int32_t>(0, Count - 1); cpp_range.next(I); ) {
              Message = Globals::CreatePersistentPlayerMessage();
@@ -364,9 +364,9 @@
 --- a/fSaveManager.cpp
 +++ b/fSaveManager.cpp
 @@ -1,3 +1,8 @@
-+#include "e2e_stage.hpp"
++#include "stage_log.hpp"
 +#include <cstdio>
-+#include "e2e5_text_input.hpp"
++#include "campaign_text_entry.hpp"
 +#include "user_root.hpp"
 +#include "pending_game_load.hpp"
  #include "layout/fSaveManager.hpp"
@@ -393,7 +393,7 @@
 +                    ButLoad->HitTestBounds.Left, ButLoad->HitTestBounds.Top,
 +                    ButLoad->HitTestBounds.Right, ButLoad->HitTestBounds.Bottom,
 +                    static_cast<unsigned>(ButLoad->Active));
-+                srhd_awa::platform::e2e_stage::LogE2E3(detail);
++                srhd_awa::platform::stage_log::LogCampaignTrace(detail);
 +            }
 +#endif
          }
@@ -412,13 +412,13 @@
 +                "save_slot0_edit_bounds left=%d top=%d right=%d bottom=%d",
 +                e2e_edit->HitTestBounds.Left, e2e_edit->HitTestBounds.Top,
 +                e2e_edit->HitTestBounds.Right, e2e_edit->HitTestBounds.Bottom);
-+            srhd_awa::platform::e2e_stage::LogE2E3(e2e_detail);
++            srhd_awa::platform::stage_log::LogCampaignTrace(e2e_detail);
 +            std::snprintf(e2e_detail, sizeof(e2e_detail),
 +                "save_save_bounds left=%d top=%d right=%d bottom=%d active=%u",
 +                e2e_save->HitTestBounds.Left, e2e_save->HitTestBounds.Top,
 +                e2e_save->HitTestBounds.Right, e2e_save->HitTestBounds.Bottom,
 +                static_cast<unsigned>(e2e_save->Active));
-+            srhd_awa::platform::e2e_stage::LogE2E3(e2e_detail);
++            srhd_awa::platform::stage_log::LogCampaignTrace(e2e_detail);
 +        }
 +#endif
          if (pas::list_count(Slots) <= 0) {
@@ -432,7 +432,7 @@
 +            char detail[96]{};
 +            std::snprintf(detail, sizeof(detail), "save_scan slots=%d newest=%d",
 +                          pas::list_count(Slots), FindNewestSlot());
-+            srhd_awa::platform::e2e_stage::LogE2E3(detail);
++            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
 +        }
          if (SelectedSlot < 0) {
              SelectedSlot = FindNewestSlot();
@@ -445,7 +445,7 @@
 +            char detail[96]{};
 +            std::snprintf(detail, sizeof(detail), "save_load_clicked selected=%d slots=%d",
 +                          SelectedSlot, pas::list_count(Slots));
-+            srhd_awa::platform::e2e_stage::LogE2E3(detail);
++            srhd_awa::platform::stage_log::LogCampaignTrace(detail);
 +        }
          GR_DX::ReleaseAllTextureSurfaces();
          Globals::MainMenuScreen->LoadPanel->SelectBackgroundStyle(0);
@@ -475,7 +475,7 @@
 +            // The writer is asynchronous. Keep the previous slot intact until
 +            // a new, validated file has been committed under a unique name.
 +            // BuildUniqueSavePath below will choose a fresh suffix if needed.
-+            srhd_awa::platform::e2e_stage::LogE2E3(
++            srhd_awa::platform::stage_log::LogCampaignTrace(
 +                "manual save prior slot retained; writing unique generation");
              FileName = EC_Str::TrimWideString(pas::checked_cast<GI_Edit::TEditGI*>(GetByName(pas::view(static_cast<pas::WideString>(pas::concat_ansi({"Slot", SysUtils::IntToStr(SelectedSlot), "Edit"})))))->Text);
              if (FileName == u"") {
@@ -540,7 +540,7 @@
                  FindData.dwFileAttributes = WindowsImports::FILE_ATTRIBUTE_NORMAL;
 -                Search = WindowsSdk::FindFirstFile(pas::literal_pointer("*.sav"), FindData);
 +                Search = WindowsSdk::FindFirstFileW(pas::literal_pointer(u"*.sav"), FindData);
-+                srhd_awa::platform::e2e_stage::LogE2E3(
++                srhd_awa::platform::stage_log::LogCampaignTrace(
 +                    Search == WindowsImports::INVALID_HANDLE_VALUE ?
 +                    "save_scan search_empty" : "save_scan search_found");
                  if (Search != WindowsImports::INVALID_HANDLE_VALUE) {
@@ -567,7 +567,7 @@
                                      InsertScannedSaveSlotByTime();
                                  }
                              } catch (...) {
-+                                srhd_awa::platform::e2e_stage::LogE2E3("save_scan slot_rejected");
++                                srhd_awa::platform::stage_log::LogCampaignTrace("save_scan slot_rejected");
                                  pas::dispose(Slot);
                              }
                          }

@@ -25,8 +25,8 @@ load = body('EC_Buf.cpp', '    void TBufEC::LoadFromFileChunk(',
 cache = (root/'upstream/cpp/src/EC_Cache.cpp').read_text(encoding='utf-8')
 trim = cache[cache.index('    void TCacheEC::TrimToBudget('):cache.index('    // PendingLoads owns')]
 trim = trim[trim.index('{'):].strip()
-recovery = (root/'port/switch/platform/e2e5_memory_recovery.hpp').read_text(encoding='utf-8')
-recovery = recovery[recovery.index('namespace srhd_awa::platform::e2e5_memory_recovery {'):]
+recovery = (root/'port/switch/platform/memory_recovery.hpp').read_text(encoding='utf-8')
+recovery = recovery[recovery.index('namespace srhd_awa::platform::memory_recovery {'):]
 code = r'''
 #include <cstdint>
 #include <cassert>
@@ -38,7 +38,7 @@ code = r'''
 #include <initializer_list>
 using namespace std::literals;
 namespace pas { using AnsiString=std::string; int imod(int x,int y) {return x%y;} }
-namespace srhd_awa::platform::e2e_stage { std::string last; void Log(const char* s) {last=s;} }
+namespace srhd_awa::platform::stage_log { std::string last; void Log(const char* s) {last=s;} }
 namespace pas {void critical_enter(int) {} void critical_leave(int) {}}
 namespace GR_DX {void EvictTextureCaches(bool) {}}
 struct TCacheControlEC {int RetainCount=0; TCacheControlEC* NextBoundControl=nullptr;};
@@ -96,7 +96,7 @@ int main() {
     Buf b{&f}; bool thrown=false;
     try {b.Load(&f,524300);} catch(...) {thrown=true;}
     assert(f.depth==0); assert(thrown==((failure>0 && failure<5) || failure==8));
-    if(thrown) {assert(b.Data==nullptr); assert(srhd_awa::platform::e2e_stage::last.find(failure==4 ? "diagnostic-unavailable" : "requested_bytes=524300")!=std::string::npos);}
+    if(thrown) {assert(b.Data==nullptr); assert(srhd_awa::platform::stage_log::last.find(failure==4 ? "diagnostic-unavailable" : "requested_bytes=524300")!=std::string::npos);}
     else {assert(b.bytes.size()==524300); assert(f.position==524300);}
     if(failure>=5) {assert(unused.freed); assert(!retained.freed); assert(cache.ResidentBytes==123);}
   }

@@ -21,7 +21,7 @@ inline bool HasElapsedMilliseconds(Timestamp begin, Timestamp end, std::uint64_t
 }
 
 inline std::uint64_t ElapsedMicroseconds(Timestamp begin, Timestamp end) noexcept {
-    return platform::clock::CounterToNanoseconds(end - begin) / 1000;
+    return platform::clock::CounterToMicroseconds(end - begin);
 }
 #else
 using Timestamp = std::chrono::steady_clock::time_point;

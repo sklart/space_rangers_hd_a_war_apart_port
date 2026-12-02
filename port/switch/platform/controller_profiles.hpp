@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -6,8 +7,34 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
 
 namespace srhd_awa::platform::controller_profiles {
+inline constexpr int DefaultRobotTurnSensitivity = 35;
+inline constexpr int MinimumRobotTurnSensitivity = 10;
+inline constexpr int MaximumRobotTurnSensitivity = 100;
+inline int ClampRobotTurnSensitivity(int percent) noexcept {
+  return std::clamp(percent, MinimumRobotTurnSensitivity, MaximumRobotTurnSensitivity);
+}
+inline int ParseRobotTurnSensitivity(std::u16string_view value) noexcept {
+  if (value.empty() || value.size() > 3) return DefaultRobotTurnSensitivity;
+  int parsed = 0;
+  for (const auto digit : value) {
+    if (digit < u'0' || digit > u'9') return DefaultRobotTurnSensitivity;
+    parsed = parsed * 10 + (digit - u'0');
+  }
+  return ClampRobotTurnSensitivity(parsed);
+}
+namespace detail {
+inline std::atomic<int> robot_turn_sensitivity{DefaultRobotTurnSensitivity};
+}
+inline void SetRobotTurnSensitivity(int percent) noexcept {
+  detail::robot_turn_sensitivity.store(ClampRobotTurnSensitivity(percent), std::memory_order_relaxed);
+}
+inline int RobotTurnSensitivity() noexcept {
+  return detail::robot_turn_sensitivity.load(std::memory_order_relaxed);
+}
+
 enum class Profile : std::uint8_t { Hybrid, Cursor };
 struct Settings {
   Profile profile{Profile::Hybrid};

@@ -9,7 +9,7 @@ int main(){
  using namespace srhd_awa::matrixgame::platform3g;
  static_assert(BattleCoreOptions == BattleV42Mask);
  static_assert(BattleOptions(RendererProfile::BenchmarkControl) == BattleV62Mask);
- static_assert(BattleOptions(RendererProfile::BenchmarkReference) == BattleV43Mask);
+ static_assert(BattleOptions(RendererProfile::BenchmarkReference) == (BattleV43Mask & 0x00ffffffu));
  static_assert(BattleOptions(RendererProfile::Release) == BattleV63Mask);
  static_assert(ParseBenchmarkProfile("reference\r\n") == RendererProfile::BenchmarkReference);
  static_assert(ParseBenchmarkProfile("1\n") == RendererProfile::BenchmarkControl);

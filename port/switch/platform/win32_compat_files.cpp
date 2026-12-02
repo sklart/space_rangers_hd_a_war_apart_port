@@ -1,8 +1,8 @@
 #include "win32_compat_files.hpp"
 
 #include "game_path.hpp"
-#include "e2e_file_search.hpp"
-#include "e2e_stage.hpp"
+#include "win32_file_search.hpp"
+#include "stage_log.hpp"
 #include "user_root.hpp"
 #include "unicode_path.hpp"
 #include "win32_compat_filetime.hpp"
@@ -297,7 +297,7 @@ std::uint32_t FindFirst(const Char* pattern, Data* output) {
   for (const auto& entry : std::filesystem::directory_iterator(directory, error)) {
     if (error) break;
     const auto name = entry.path().filename().string();
-    if (e2e_file_search::MatchPattern(mask.c_str(), name.c_str()))
+    if (win32_file_search::MatchPattern(mask.c_str(), name.c_str()))
       found->entries.push_back(entry);
   }
   if (error) { SetLastError(kErrorPathNotFound); return kInvalid; }
@@ -436,7 +436,7 @@ std::int32_t GetVolumeInformationAThunk(std::uint8_t*, std::uint8_t* volume,
   if (filesystem) std::memcpy(filesystem, kFilesystem, std::strlen(kFilesystem) + 1);
   if (serial) {
     std::uint32_t hash = 2166136261u;
-    for (const char* p = e2e_stage::kRoot; *p; ++p)
+    for (const char* p = stage_log::kRoot; *p; ++p)
       hash = (hash ^ static_cast<std::uint8_t>(*p)) * 16777619u;
     *serial = hash;
   }

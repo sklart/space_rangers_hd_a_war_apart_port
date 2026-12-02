@@ -1,9 +1,9 @@
 --- a/aScript.cpp
 +++ b/aScript.cpp
 @@ -1,3 +1,6 @@
-+#include "e2e4_ui_cache_key.hpp"
-+#include "e2e4_script_value.hpp"
-+#include "e2e5_save_refs.hpp"
++#include "ui_cache_key.hpp"
++#include "script_value.hpp"
++#include "save_object_references.hpp"
  #include "layout/aScript.hpp"
  #include "types/BreakMessageGIException.hpp"
  #include "types/EC_BlockPar.hpp"
@@ -267,7 +267,7 @@
          TScriptStar* Star{};
          TScriptItem* ScriptItem{};
          Buffer->AddWideStringZ(ScriptFileName);
-+        srhd_awa::platform::e2e5_save_refs::ScriptScope e2e_script_scope(this);
++        srhd_awa::platform::save_object_references::ScriptScope e2e_script_scope(this);
          Ether->SaveToBuffer(Buffer);
          std::int32_t Count = InitCode->LocalVar->Count;
          Buffer->AddWideChar(Count);
@@ -275,7 +275,7 @@
              } else if (Kind == EC_Expression::vkInt) {
                  Buffer->AddWideStringZ(Cell->Name);
                  Buffer->AddAnsiChar(static_cast<std::uint8_t>(Kind));
-+                if (!srhd_awa::platform::e2e4_script_value::FitsDiskInt(Cell->IntValue)) {
++                if (!srhd_awa::platform::script_value::FitsDiskInt(Cell->IntValue)) {
 +                    pas::raise(pas::make_exception<pas::Exception>(static_cast<pas::AnsiString>(pas::concat_wide({u"E2E4 script pointer cannot be serialized as integer: ", Cell->Name}))));
 +                }
                  Buffer->AddIntegerValue(Cell->GetInt());
@@ -283,7 +283,7 @@
 -                Buffer->AddWideStringZ(Cell->Name);
 -                Buffer->AddAnsiChar(static_cast<std::uint8_t>(Kind));
 -                Buffer->AddDWord(Cell->GetDword());
-+                srhd_awa::platform::e2e5_save_refs::WriteScriptDword(Buffer, this, Cell);
++                srhd_awa::platform::save_object_references::WriteScriptDword(Buffer, this, Cell);
              } else if (Kind == EC_Expression::vkFloat) {
                  Buffer->AddWideStringZ(Cell->Name);
                  Buffer->AddAnsiChar(static_cast<std::uint8_t>(Kind));
@@ -291,7 +291,7 @@
              } else if (Kind == EC_Expression::vkInt) {
                  Buffer->AddWideStringZ(Cell->Name);
                  Buffer->AddAnsiChar(static_cast<std::uint8_t>(Kind));
-+                if (!srhd_awa::platform::e2e4_script_value::FitsDiskInt(Cell->IntValue)) {
++                if (!srhd_awa::platform::script_value::FitsDiskInt(Cell->IntValue)) {
 +                    pas::raise(pas::make_exception<pas::Exception>(static_cast<pas::AnsiString>(pas::concat_wide({u"E2E4 script pointer cannot be serialized as integer: ", Cell->Name}))));
 +                }
                  Buffer->AddIntegerValue(Cell->GetInt());
@@ -299,7 +299,7 @@
 -                Buffer->AddWideStringZ(Cell->Name);
 -                Buffer->AddAnsiChar(static_cast<std::uint8_t>(Kind));
 -                Buffer->AddDWord(Cell->GetDword());
-+                srhd_awa::platform::e2e5_save_refs::WriteScriptDword(Buffer, this, Cell);
++                srhd_awa::platform::save_object_references::WriteScriptDword(Buffer, this, Cell);
              } else if (Kind == EC_Expression::vkFloat) {
                  Buffer->AddWideStringZ(Cell->Name);
                  Buffer->AddAnsiChar(static_cast<std::uint8_t>(Kind));
@@ -309,10 +309,10 @@
              }
 -            Kind = static_cast<EC_Expression::TVarKind>(EC_Buf::TBufEC_GetByte(Buffer));
 +            const std::uint8_t e2e_disk_kind = EC_Buf::TBufEC_GetByte(Buffer);
-+            if (srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind) &&
-+                !srhd_awa::platform::e2e5_save_refs::LoadFormatIsV168())
++            if (srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind) &&
++                !srhd_awa::platform::save_object_references::LoadFormatIsV168())
 +                pas::raise(pas::make_exception<pas::Exception>("E2E5 typed reference in legacy save"_a));
-+            Kind = srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind) ?
++            Kind = srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind) ?
 +                EC_Expression::vkDword : static_cast<EC_Expression::TVarKind>(e2e_disk_kind);
              // Definition-owned dialog/group handles must not be overwritten by saved pointers.
              if (Kind == EC_Expression::vkDword && static_cast<std::uint8_t>(TemporaryCell ^ 1)) {
@@ -323,10 +323,10 @@
                  } else if (Kind == EC_Expression::vkDword) {
 -                    Cell->SetDword(EC_Buf::TBufEC_GetUInt32(Buffer));
 +                    const std::uint32_t saved_dword = EC_Buf::TBufEC_GetUInt32(Buffer);
-+                    if (srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind)) {
++                    if (srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind)) {
 +                        if (TemporaryCell) pas::raise(pas::make_exception<pas::Exception>("E2E5 typed variable missing from script definition"_a));
 +                        Cell->SetDword(saved_dword);
-+                        srhd_awa::platform::e2e5_save_refs::QueueLoadedPointer(Cell, e2e_disk_kind, saved_dword);
++                        srhd_awa::platform::save_object_references::QueueLoadedPointer(Cell, e2e_disk_kind, saved_dword);
 +                    } else if (Name == u"CurShip" && !TemporaryCell) {
 +                        CurrentShip = static_cast<aShip::TShip*>(Galaxy->IdToShip(saved_dword, true));
 +                        Cell->SetDword(reinterpret_cast<std::uintptr_t>(CurrentShip));
@@ -344,10 +344,10 @@
              }
 -            Kind = static_cast<EC_Expression::TVarKind>(EC_Buf::TBufEC_GetByte(Buffer));
 +            const std::uint8_t e2e_disk_kind = EC_Buf::TBufEC_GetByte(Buffer);
-+            if (srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind) &&
-+                !srhd_awa::platform::e2e5_save_refs::LoadFormatIsV168())
++            if (srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind) &&
++                !srhd_awa::platform::save_object_references::LoadFormatIsV168())
 +                pas::raise(pas::make_exception<pas::Exception>("E2E5 typed reference in legacy save"_a));
-+            Kind = srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind) ?
++            Kind = srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind) ?
 +                EC_Expression::vkDword : static_cast<EC_Expression::TVarKind>(e2e_disk_kind);
              if (Kind == EC_Expression::vkLibraryFun && static_cast<std::uint8_t>(TemporaryCell ^ 1)) {
                  Cell = pas::construct_call<EC_Expression::TVarEC>(EC_Expression::TVarEC_Create, EC_Expression::vkEmpty);
@@ -358,10 +358,10 @@
                  } else if (Kind == EC_Expression::vkDword) {
 -                    Cell->SetDword(EC_Buf::TBufEC_GetUInt32(Buffer));
 +                    const std::uint32_t saved_dword = EC_Buf::TBufEC_GetUInt32(Buffer);
-+                    if (srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind)) {
++                    if (srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind)) {
 +                        if (TemporaryCell) pas::raise(pas::make_exception<pas::Exception>("E2E5 typed variable missing from script definition"_a));
 +                        Cell->SetDword(saved_dword);
-+                        srhd_awa::platform::e2e5_save_refs::QueueLoadedPointer(Cell, e2e_disk_kind, saved_dword);
++                        srhd_awa::platform::save_object_references::QueueLoadedPointer(Cell, e2e_disk_kind, saved_dword);
 +                    } else if (Name == u"CurShip" && !TemporaryCell) {
 +                        CurrentShip = static_cast<aShip::TShip*>(Galaxy->IdToShip(saved_dword, true));
 +                        Cell->SetDword(reinterpret_cast<std::uintptr_t>(CurrentShip));
@@ -433,14 +433,14 @@
              return Result;
          }
 -        std::uint32_t Key = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(Block));
-+        const std::uintptr_t Key = srhd_awa::platform::e2e4_ui_cache::Key(Block);
++        const std::uintptr_t Key = srhd_awa::platform::ui_cache_key::Key(Block);
          std::int32_t LowIndex = 0;
          Entry = pas::list_at<TScriptGICacheUnit>(Entries, 0);
          if (Entry->Block == Block) {
              return Entry;
          }
 -        if (Key < static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(Entry->Block))) {
-+        if (Key < srhd_awa::platform::e2e4_ui_cache::Key(Entry->Block)) {
++        if (Key < srhd_awa::platform::ui_cache_key::Key(Entry->Block)) {
              Entry = CreateUiCacheEntry();
              if (Entry != nullptr) {
                  pas::list_insert(Entries, 0, reinterpret_cast<void*>(Entry));
@@ -449,7 +449,7 @@
              return Entry;
          }
 -        if (Key > static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(Entry->Block))) {
-+        if (Key > srhd_awa::platform::e2e4_ui_cache::Key(Entry->Block)) {
++        if (Key > srhd_awa::platform::ui_cache_key::Key(Entry->Block)) {
              Entry = CreateUiCacheEntry();
              if (Entry != nullptr) {
                  pas::list_add(Entries, reinterpret_cast<void*>(Entry));
@@ -458,7 +458,7 @@
                  return Entry;
              }
 -            if (Key < static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(Entry->Block))) {
-+            if (Key < srhd_awa::platform::e2e4_ui_cache::Key(Entry->Block)) {
++            if (Key < srhd_awa::platform::ui_cache_key::Key(Entry->Block)) {
                  HighIndex = Middle;
              } else {
                  LowIndex = Middle;
@@ -525,9 +525,9 @@
 --- a/aScriptFun.cpp
 +++ b/aScriptFun.cpp
 @@ -1,3 +1,6 @@
-+#include "e2e59_action_param.hpp"
-+#include "e2e5_pointer_payload.hpp"
-+#include "e2e5_script_pointer_int.hpp"
++#include "script_action_parameter.hpp"
++#include "pointer_payload.hpp"
++#include "script_pointer_value.hpp"
  #include "types/BreakMessageGIException.hpp"
  #include "types/EC_BlockPar.hpp"
  #include "types/EC_Data.hpp"
@@ -3013,20 +3013,20 @@
                  Globals::RuinsTalkScreen->AddChoice(Text, 0, fTalk::ScriptDialogBlockCallback);
              } else if (Mode == u"snap") {
 -                Globals::RuinsTalkScreen->AddChoice(Text, static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Entry)), pas::bind_method<&fRuinsTalk::TfRuinsTalk::RunInjectedDialogKeepingScroll>(Globals::RuinsTalkScreen));
-+                Globals::RuinsTalkScreen->AddChoice(Text, srhd_awa::platform::e2e5_pointer_payload::Register(Globals::RuinsTalkScreen, Entry), pas::bind_method<&fRuinsTalk::TfRuinsTalk::RunInjectedDialogKeepingScroll>(Globals::RuinsTalkScreen));
++                Globals::RuinsTalkScreen->AddChoice(Text, srhd_awa::platform::pointer_payload::Register(Globals::RuinsTalkScreen, Entry), pas::bind_method<&fRuinsTalk::TfRuinsTalk::RunInjectedDialogKeepingScroll>(Globals::RuinsTalkScreen));
              } else {
 -                Globals::RuinsTalkScreen->AddChoice(Entry->Answer, static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Entry)), pas::bind_method<&fRuinsTalk::TfRuinsTalk::RunInjectedDialog>(Globals::RuinsTalkScreen));
-+                Globals::RuinsTalkScreen->AddChoice(Entry->Answer, srhd_awa::platform::e2e5_pointer_payload::Register(Globals::RuinsTalkScreen, Entry), pas::bind_method<&fRuinsTalk::TfRuinsTalk::RunInjectedDialog>(Globals::RuinsTalkScreen));
++                Globals::RuinsTalkScreen->AddChoice(Entry->Answer, srhd_awa::platform::pointer_payload::Register(Globals::RuinsTalkScreen, Entry), pas::bind_method<&fRuinsTalk::TfRuinsTalk::RunInjectedDialog>(Globals::RuinsTalkScreen));
              }
          } else if (aPlayer::GetPlayer()->IsOnPlanet()) {
              if (Mode == u"block") {
                  Globals::GovernmentScreen->AddChoice(Text, 0, fTalk::ScriptDialogBlockCallback);
              } else if (Mode == u"snap") {
 -                Globals::GovernmentScreen->AddChoice(Text, static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Entry)), pas::bind_method<&fGov::TfGov::RunInjectedAnswerKeepingScroll>(Globals::GovernmentScreen));
-+                Globals::GovernmentScreen->AddChoice(Text, srhd_awa::platform::e2e5_pointer_payload::Register(Globals::GovernmentScreen, Entry), pas::bind_method<&fGov::TfGov::RunInjectedAnswerKeepingScroll>(Globals::GovernmentScreen));
++                Globals::GovernmentScreen->AddChoice(Text, srhd_awa::platform::pointer_payload::Register(Globals::GovernmentScreen, Entry), pas::bind_method<&fGov::TfGov::RunInjectedAnswerKeepingScroll>(Globals::GovernmentScreen));
              } else {
 -                Globals::GovernmentScreen->AddChoice(Entry->Answer, static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Entry)), pas::bind_method<&fGov::TfGov::RunInjectedAnswer>(Globals::GovernmentScreen));
-+                Globals::GovernmentScreen->AddChoice(Entry->Answer, srhd_awa::platform::e2e5_pointer_payload::Register(Globals::GovernmentScreen, Entry), pas::bind_method<&fGov::TfGov::RunInjectedAnswer>(Globals::GovernmentScreen));
++                Globals::GovernmentScreen->AddChoice(Entry->Answer, srhd_awa::platform::pointer_payload::Register(Globals::GovernmentScreen, Entry), pas::bind_method<&fGov::TfGov::RunInjectedAnswer>(Globals::GovernmentScreen));
              }
          } else if (Mode == u"block") {
              Globals::TalkScreen->AddChoice(Text, 0, fTalk::ScriptDialogBlockCallback, 0);
@@ -3034,9 +3034,9 @@
 -            Globals::TalkScreen->AddChoice(Text, static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Entry)), pas::bind_method<&fTalk::TfTalk::RunInjectedAnswerKeepingScroll>(Globals::TalkScreen), 0);
 -        } else {
 -            Globals::TalkScreen->AddChoice(Entry->Answer, static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Entry)), pas::bind_method<&fTalk::TfTalk::RunInjectedAnswer>(Globals::TalkScreen), 0);
-+            Globals::TalkScreen->AddChoice(Text, srhd_awa::platform::e2e5_pointer_payload::Register(Globals::TalkScreen, Entry), pas::bind_method<&fTalk::TfTalk::RunInjectedAnswerKeepingScroll>(Globals::TalkScreen), 0);
++            Globals::TalkScreen->AddChoice(Text, srhd_awa::platform::pointer_payload::Register(Globals::TalkScreen, Entry), pas::bind_method<&fTalk::TfTalk::RunInjectedAnswerKeepingScroll>(Globals::TalkScreen), 0);
 +        } else {
-+            Globals::TalkScreen->AddChoice(Entry->Answer, srhd_awa::platform::e2e5_pointer_payload::Register(Globals::TalkScreen, Entry), pas::bind_method<&fTalk::TfTalk::RunInjectedAnswer>(Globals::TalkScreen), 0);
++            Globals::TalkScreen->AddChoice(Entry->Answer, srhd_awa::platform::pointer_payload::Register(Globals::TalkScreen, Entry), pas::bind_method<&fTalk::TfTalk::RunInjectedAnswer>(Globals::TalkScreen), 0);
          }
      }
  
@@ -4059,7 +4059,7 @@
                  if (av.length() - 1 > 1 && EC_Expression::TVarEC_RealVType(av[2]) == EC_Expression::vkString && av[2]->GetString() == u"Date") {
                      // Native Date query reads the target pointer at +558, while its setter writes FlyDate at +55C.
 -                    av[0]->SetInt(static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(ruins->FlyToStar)));
-+                    srhd_awa::platform::e2e5_script_pointer_int::Set(av[0], reinterpret_cast<std::uintptr_t>(ruins->FlyToStar));
++                    srhd_awa::platform::script_pointer_value::Set(av[0], reinterpret_cast<std::uintptr_t>(ruins->FlyToStar));
                      if (av.length() - 1 > 2) {
                          reinterpret_cast<aRuins::TRuins*>(Obj)->FlyDate = av[3]->GetInt();
                      }
@@ -6024,8 +6024,8 @@
 +++ b/EC_Expression.cpp
 @@ -1,3 +1,6 @@
 +#include "script_array_lifetime.hpp"
-+#include "e2e4_script_value.hpp"
-+#include "e2e5_save_refs.hpp"
++#include "script_value.hpp"
++#include "save_object_references.hpp"
  #include "layout/EC_Expression.hpp"
  #include "units/EC_Buf.hpp"
  #include "units/EC_Expression.hpp"
@@ -6034,10 +6034,10 @@
              if (Kind != vkInt) {
                  if (Kind == vkDword) {
 -                    IntValue = DwordValue;
-+                    IntValue = srhd_awa::platform::e2e4_script_value::IntStorageFromDword(DwordValue);
++                    IntValue = srhd_awa::platform::script_value::IntStorageFromDword(DwordValue);
                  } else if (Kind == vkFloat) {
 -                    IntValue = System::Trunc(FloatValue);
-+                    IntValue = srhd_awa::platform::e2e4_script_value::NumericIntFromStorage(System::Trunc(FloatValue));
++                    IntValue = srhd_awa::platform::script_value::NumericIntFromStorage(System::Trunc(FloatValue));
                  } else if (Kind == vkString) {
                      IntValue = EC_Expression::ScriptStringToInt(pas::view(StringValue));
                  } else {
@@ -6046,7 +6046,7 @@
          } else if (NewKind == vkDword) {
              if (Kind == vkInt) {
 -                DwordValue = IntValue;
-+                DwordValue = srhd_awa::platform::e2e4_script_value::DwordFromIntStorage(IntValue);
++                DwordValue = srhd_awa::platform::script_value::DwordFromIntStorage(IntValue);
              } else if (Kind != vkDword) {
                  if (Kind == vkFloat) {
                      DwordValue = System::Trunc(FloatValue);
@@ -6055,7 +6055,7 @@
          } else if (NewKind == vkFloat) {
              if (Kind == vkInt) {
 -                FloatValue = IntValue;
-+                FloatValue = srhd_awa::platform::e2e4_script_value::NumericIntFromStorage(IntValue);
++                FloatValue = srhd_awa::platform::script_value::NumericIntFromStorage(IntValue);
              } else if (Kind == vkDword) {
                  FloatValue = DwordValue;
              } else if (Kind != vkFloat) {
@@ -6064,7 +6064,7 @@
          } else if (NewKind == vkString) {
              if (Kind == vkInt) {
 -                StringValue = pas::wide_int_to_str(IntValue);
-+                StringValue = pas::wide_int_to_str(srhd_awa::platform::e2e4_script_value::NumericIntFromStorage(IntValue));
++                StringValue = pas::wide_int_to_str(srhd_awa::platform::script_value::NumericIntFromStorage(IntValue));
              } else if (Kind == vkDword) {
                  StringValue = pas::wide_int64_to_str(static_cast<std::int64_t>(DwordValue));
              } else if (Kind == vkFloat) {
@@ -6073,7 +6073,7 @@
              return 0;
          } else if (Kind == vkInt) {
 -            return IntValue;
-+            return srhd_awa::platform::e2e4_script_value::NumericIntFromStorage(IntValue);
++            return srhd_awa::platform::script_value::NumericIntFromStorage(IntValue);
          } else if (Kind == vkDword) {
              return DwordValue;
          } else if (Kind == vkFloat) {
@@ -6087,7 +6087,7 @@
              return 0u;
          } else if (Kind == vkInt) {
 -            return IntValue;
-+            return srhd_awa::platform::e2e4_script_value::DwordFromIntStorage(IntValue);
++            return srhd_awa::platform::script_value::DwordFromIntStorage(IntValue);
          } else if (Kind == vkDword) {
              return DwordValue;
          } else if (Kind == vkFloat) {
@@ -6108,7 +6108,7 @@
              return 0.0;
          } else if (Kind == vkInt) {
 -            return IntValue;
-+            return srhd_awa::platform::e2e4_script_value::NumericIntFromStorage(IntValue);
++            return srhd_awa::platform::script_value::NumericIntFromStorage(IntValue);
          } else if (Kind == vkDword) {
              return DwordValue;
          } else if (Kind == vkFloat) {
@@ -6117,7 +6117,7 @@
              return pas::WideString();
          } else if (Kind == vkInt) {
 -            return pas::wide_int_to_str(IntValue);
-+            return pas::wide_int_to_str(srhd_awa::platform::e2e4_script_value::NumericIntFromStorage(IntValue));
++            return pas::wide_int_to_str(srhd_awa::platform::script_value::NumericIntFromStorage(IntValue));
          } else if (Kind == vkDword) {
              return pas::wide_int64_to_str(static_cast<std::int64_t>(DwordValue));
          } else if (Kind == vkFloat) {
@@ -6141,7 +6141,7 @@
              DwordValue = Value;
          } else if (Kind == vkInt) {
 -            IntValue = Value;
-+            IntValue = srhd_awa::platform::e2e4_script_value::IntStorageFromDword(Value);
++            IntValue = srhd_awa::platform::script_value::IntStorageFromDword(Value);
          } else if (Kind == vkDword) {
              DwordValue = Value;
          } else if (Kind == vkFloat) {
@@ -6151,7 +6151,7 @@
                  if (RefValue != nullptr) {
 -                    RefValue->SetInt(Value);
 +                    if (pas::is_one_of<vkInt, vkDword>(TVarEC_RealVType(RefValue)) ||
-+                        !srhd_awa::platform::e2e4_script_value::FitsDiskDword(Value)) {
++                        !srhd_awa::platform::script_value::FitsDiskDword(Value)) {
 +                        RefValue->SetDword(Value);
 +                    } else {
 +                        RefValue->SetInt(static_cast<std::int32_t>(Value));
@@ -6164,7 +6164,7 @@
              FloatValue = Value;
          } else if (Kind == vkInt) {
 -            IntValue = System::Trunc(Value);
-+            IntValue = srhd_awa::platform::e2e4_script_value::NumericIntFromStorage(System::Trunc(Value));
++            IntValue = srhd_awa::platform::script_value::NumericIntFromStorage(System::Trunc(Value));
          } else if (Kind == vkDword) {
              DwordValue = System::Trunc(Value);
          } else if (Kind == vkFloat) {
@@ -6268,17 +6268,17 @@
          Buffer->AddWideStringZ(Name);
 -        Buffer->AddAnsiChar(static_cast<std::uint8_t>(Kind));
 +        Buffer->AddAnsiChar(Kind == vkDword ?
-+            srhd_awa::platform::e2e5_save_refs::NestedDiskKind(this) :
++            srhd_awa::platform::save_object_references::NestedDiskKind(this) :
 +            static_cast<std::uint8_t>(Kind));
          if (!(Kind == vkEmpty)) {
              if (Kind == vkInt) {
-+                if (!srhd_awa::platform::e2e4_script_value::FitsDiskInt(IntValue)) {
++                if (!srhd_awa::platform::script_value::FitsDiskInt(IntValue)) {
 +                    pas::raise(pas::make_exception<ExceptionExpressionEC>(static_cast<pas::AnsiString>(pas::concat_wide({u"E2E4 script pointer cannot be serialized as integer: ", Name}))));
 +                }
                  Buffer->AddIntegerValue(IntValue);
              } else if (Kind == vkDword) {
 -                Buffer->AddDWord(DwordValue);
-+                Buffer->AddDWord(srhd_awa::platform::e2e5_save_refs::NestedDiskValue(this));
++                Buffer->AddDWord(srhd_awa::platform::save_object_references::NestedDiskValue(this));
              } else if (Kind == vkFloat) {
                  Buffer->AddDouble(FloatValue);
              } else if (Kind == vkString) {
@@ -6288,18 +6288,18 @@
          Name = Buffer->ReadWideString();
 -        ResetKind(static_cast<TVarKind>(EC_Buf::TBufEC_GetByte(Buffer)));
 +        const std::uint8_t e2e_disk_kind = EC_Buf::TBufEC_GetByte(Buffer);
-+        if (srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind) &&
-+            !srhd_awa::platform::e2e5_save_refs::LoadFormatIsV168())
++        if (srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind) &&
++            !srhd_awa::platform::save_object_references::LoadFormatIsV168())
 +            pas::raise(pas::make_exception<ExceptionExpressionEC>("E2E5 typed reference in legacy save"_a));
-+        ResetKind(srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind) ?
++        ResetKind(srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind) ?
 +            vkDword : static_cast<TVarKind>(e2e_disk_kind));
          if (!(Kind == vkEmpty)) {
              if (Kind == vkInt) {
                  IntValue = EC_Buf::TBufEC_GetInt32(Buffer);
              } else if (Kind == vkDword) {
                  DwordValue = EC_Buf::TBufEC_GetUInt32(Buffer);
-+                if (srhd_awa::platform::e2e5_save_refs::IsObjectKind(e2e_disk_kind))
-+                    srhd_awa::platform::e2e5_save_refs::QueueLoadedPointer(this, e2e_disk_kind, static_cast<std::uint32_t>(DwordValue));
++                if (srhd_awa::platform::save_object_references::IsObjectKind(e2e_disk_kind))
++                    srhd_awa::platform::save_object_references::QueueLoadedPointer(this, e2e_disk_kind, static_cast<std::uint32_t>(DwordValue));
              } else if (Kind == vkFloat) {
                  FloatValue = Buffer->GetDouble();
              } else if (Kind == vkString) {

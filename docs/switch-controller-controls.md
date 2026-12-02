@@ -120,8 +120,8 @@ focus не считается готовой специальной навига
 Контейнеры ContentPanel/RootUiObject не становятся самостоятельными focus targets
 из-за общего mouse-handler. Для строк TalkPA в настоящих TfTalk/TfRuinsTalk
 действует адресная привязка: оригинальный visual-down, затем transactional-up.
-Choice разрешается через owner-scoped e2e5_pointer_payload, как в effective
-исходниках диалогов; не через указатель, усечённый до UserValue. Строки без
+`Choice` разрешается через `pointer_payload` по токену и владельцу диалога.
+В `UserValue` хранится токен. Строки без
 Callback/FallbackCallback не выбираются. Остальные dual-edge controls сохраняют
 cursor fallback. После up row больше не используется: callback может её удалить.
 
@@ -217,7 +217,7 @@ JoyDual и FullKey. Неполный одиночный Joy-Con классифи
 `target=legacy-adapter` фиксирует вход в адаптер; для объявленных, но ещё не
 привязанных действий это **не** доказательство выполнения UI-команды.
 
-Focused suite: `python3 tools/e2e515_input_tests.py --sanitize`.
+Контракты ввода кампании: `python3 tools/test_campaign_input.py --sanitize`.
 Message pump: `python3 tools/e2e_win32_host_test.py --only window-message-input --sanitize`.
 Настоящие CPU-объекты TfAB/TObjectGI/TGraphButtonGI, очередь и effective scopes:
 `python3 tools/e2e515_engine_tests.py`. Это не исполнение боя и не полный route

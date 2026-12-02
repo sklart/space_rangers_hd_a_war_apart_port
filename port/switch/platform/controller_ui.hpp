@@ -1,8 +1,8 @@
 #pragma once
 #include "controller_focus.hpp"
-#include "controller_profiles.hpp"
+#include "controller_profile_storage.hpp"
 #include "controller_messages.hpp"
-#include "e2e_stage.hpp"
+#include "stage_log.hpp"
 #include "controller_text_entry.hpp"
 #include "user_root.hpp"
 #include "units/GI_MessageBox.hpp"
@@ -16,14 +16,13 @@
 #include "types/fGoodsShop2.hpp"
 #include "types/fCount2.hpp"
 #if defined(E2E5_HOST_SDL_WINDOW)
+#include "save_checkpoint.hpp"
 #include "types/BreakMessageGIException.hpp"
-namespace srhd_awa::platform::e2e515_save_checkpoint { void ObserveCurrentWorld(const char* phase); }
 #endif
-#include "e2e5_pointer_payload.hpp"
+#include "pointer_payload.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <cstdlib>
 #include <sstream>
 #include <vector>
@@ -36,52 +35,7 @@ struct Entry { controller_focus::Node node; GI_MessageLoop::TObjectGI* control; 
 class Scope;
 inline thread_local Scope* active{};
 inline bool PreferencesFocus(GI_MessageLoop::TMessageLoopGI* loop);
-inline thread_local std::string loaded_path;
 inline thread_local std::uint64_t scope_serial{};
-inline bool ReadConfig(const std::string& path, std::string& text) {
-  std::ifstream input(path, std::ios::binary);
-  if (!input) return false;
-  char bytes[1025]{};
-  input.read(bytes, sizeof(bytes));
-  if (input.gcount() > 1024 || input.bad()) return false;
-  text.assign(bytes, static_cast<std::size_t>(input.gcount()));
-  return true;
-}
-inline void LoadSettings() {
-  const auto path = user_root::ConfigDirectory() + "/controller.ini";
-  if (loaded_path == path) return;
-  loaded_path = path;
-  for (const auto& candidate : {path, path + ".bak"}) {
-    std::string text;
-    controller_profiles::Settings value;
-    if (ReadConfig(candidate, text) && controller_profiles::Parse(text, value)) {
-      controller_profiles::Set(value); return;
-    }
-  }
-}
-inline bool SaveSettings(const controller_profiles::Settings& value) {
-  const auto path = user_root::ConfigDirectory() + "/controller.ini";
-  const auto temporary = path + ".tmp";
-  const auto text = controller_profiles::Serialize(value);
-  { std::ofstream file(temporary, std::ios::trunc); file << text; file.flush(); if (!file) return false; }
-  { std::ifstream check(temporary); const std::string bytes{std::istreambuf_iterator<char>(check), {}};
-    if (bytes != text) return false; }
-  std::error_code error;
-  std::string previous;
-  const bool existed = std::filesystem::exists(path, error);
-  if (error) return false;
-  if (existed) {
-    if (!ReadConfig(path, previous)) return false;
-    std::ofstream backup(path + ".bak", std::ios::trunc); backup << previous; backup.flush();
-    if (!backup) return false;
-  }
-  std::filesystem::copy_file(temporary, path, std::filesystem::copy_options::overwrite_existing, error);
-  std::ifstream check(path);
-  const std::string bytes{std::istreambuf_iterator<char>(check), {}};
-  if (!error && bytes == text) { std::filesystem::remove(temporary, error); return true; }
-  if (existed) { std::ofstream restore(path, std::ios::trunc); restore << previous; restore.flush(); }
-  return false; // Verified previous bytes also remain in .bak on rollback failure.
-}
 
 inline bool AllowedContext(Context context) {
   return context != Context::ArcadeGameplay && context != Context::ArcadePause &&
@@ -98,7 +52,7 @@ inline fTalk::TfTalkA* DialogChoice(GI_MessageLoop::TObjectGI* object) {
   // Resolve through the same registry as their original choice-up handlers.
   if (object->UserValue >= 0 || object->UserValue < INT32_MIN) return nullptr;
   try {
-    return e2e5_pointer_payload::Resolve<fTalk::TfTalkA*>(object->MessageLoop,
+    return pointer_payload::Resolve<fTalk::TfTalkA*>(object->MessageLoop,
                                                        static_cast<std::int32_t>(object->UserValue));
   } catch (const std::runtime_error&) {
     return nullptr;
@@ -154,7 +108,7 @@ inline void Collect(GI_MessageLoop::TObjectGI* object, GI_MessageLoop::TMessageL
 class Scope {
 public:
   explicit Scope(GI_MessageLoop::TMessageLoopGI* owner) : owner(owner), previous(active) {
-    LoadSettings(); active = this;
+    controller_profile_storage::Load(); active = this;
     focus = controller_profiles::Get().profile == controller_profiles::Profile::Hybrid;
     input_platform::SetUiFocusPolicy(false, focus);
   }
@@ -204,22 +158,22 @@ inline void TraceGraph(Scope& state) {
     {
       std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
       file << text << done << '\n'; file.flush();
-      if (!file) { e2e_stage::Log("FAIL HOST focus snapshot write"); return; }
+      if (!file) { stage_log::Log("FAIL HOST focus snapshot write"); return; }
     }
     std::error_code error;
     std::filesystem::rename(temporary, path, error);
-    if (error) { e2e_stage::Log("FAIL HOST focus snapshot publish"); return; }
+    if (error) { stage_log::Log("FAIL HOST focus snapshot publish"); return; }
     // The control protocol reads a single atomic snapshot, never a partially
     // appended log record. Keep only its summary in the human-readable journal.
-    e2e_stage::Log(text.substr(0, text.find('\n')).c_str());
-    e2e_stage::Log(done);
+    stage_log::Log(text.substr(0, text.find('\n')).c_str());
+    stage_log::Log(done);
     state.trace_snapshot = text;
     return;
   }
   state.trace_snapshot = text;
   std::istringstream lines(text);
-  for (std::string line; std::getline(lines, line);) e2e_stage::Log(line.c_str());
-  e2e_stage::Log(done);
+  for (std::string line; std::getline(lines, line);) stage_log::Log(line.c_str());
+  stage_log::Log(done);
 #endif
 }
 
@@ -260,7 +214,7 @@ inline void Activate(GI_MessageLoop::TObjectGI* object) {
     const auto previous = cursor->LocalPosition;
     pas::ScopeExit restore = [cursor, previous]() noexcept { cursor->SetPosition(previous); };
 #if defined(E2E5_HOST_SDL_WINDOW)
-    e2e515_save_checkpoint::ObserveCurrentWorld("trade-quantity-before");
+    save_checkpoint::ObserveCurrentWorld("trade-quantity-before");
 #endif
     // The original handler uses GetCursorPoint as well as its Point argument.
     // Its stock, money/cargo limits, quantity dialog and transaction stay intact.
@@ -271,12 +225,12 @@ inline void Activate(GI_MessageLoop::TObjectGI* object) {
 #if defined(E2E5_HOST_SDL_WINDOW)
       // Original mouse handlers finish with this control-flow exception.
       if (pas::class_cast_if<BreakMessageGIException::EBreakMessageGI*>(pas::caught_object()))
-        e2e515_save_checkpoint::ObserveCurrentWorld("trade-quantity-after");
+        save_checkpoint::ObserveCurrentWorld("trade-quantity-after");
 #endif
       throw; // Keep the original message-loop exception boundary.
     }
 #if defined(E2E5_HOST_SDL_WINDOW)
-    e2e515_save_checkpoint::ObserveCurrentWorld("trade-quantity-after");
+    save_checkpoint::ObserveCurrentWorld("trade-quantity-after");
 #endif
     return;
   }
@@ -374,8 +328,8 @@ inline void OpenPreferences(GI_MessageLoop::TMessageLoopGI* parent) {
   const auto result = GI_MessageBox::ShowMessageBoxGI(parent, Summary(), GI_MessageBox::mbgOK | GI_MessageBox::mbgCancel, 0, 0, 0);
   if (result == GI_MessageBox::mbgResultOK) {
     controller_profiles::Set(preferences.pending);
-    if (!SaveSettings(preferences.pending)) {
-      e2e_stage::Log("controller settings persistence failed; in-memory settings retained");
+    if (!controller_profile_storage::Save(preferences.pending)) {
+      stage_log::Log("controller settings persistence failed; in-memory settings retained");
       preferences.active = false;
       GI_MessageBox::ShowMessageBoxGI(parent,
           pas::WideString(u"Не удалось сохранить параметры контроллера. Они действуют до выхода из игры. Повторите сохранение позже."),
@@ -422,7 +376,7 @@ inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
       char diagnostic[160]{};
       std::snprintf(diagnostic, sizeof(diagnostic), "controller quantity value=%d minimum=%d maximum=%d limit=%d",
           quantity->Value, quantity->Minimum, quantity->Maximum, quantity->Limit);
-      e2e_stage::Log(diagnostic);
+      stage_log::Log(diagnostic);
       return true;
     }
   }
@@ -443,7 +397,7 @@ inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
     char diagnostic[160]{};
     std::snprintf(diagnostic, sizeof(diagnostic), "controller native action=%s target=%llx edge=%d",
         controller_actions::Name(action), static_cast<unsigned long long>(entry.node.id), static_cast<int>(edge));
-    e2e_stage::Log(diagnostic);
+    stage_log::Log(diagnostic);
     if (action == Action::Confirm && edge == Edge::Pressed) Activate(entry.control);
     else if (action == Action::Inspect && pas::assigned(entry.control->HelpCallback)) entry.control->HelpCallback(entry.control, false);
     else if (action == Action::OpenContextAction && pas::assigned(entry.control->RightButtonDownCallback))

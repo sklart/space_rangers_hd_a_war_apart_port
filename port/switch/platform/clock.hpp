@@ -43,8 +43,12 @@ inline std::uint64_t NanosecondsToCounter(std::uint64_t ns) noexcept {
 #endif
 }
 
+inline std::uint64_t CounterToMicroseconds(std::uint64_t ticks) noexcept {
+  return CounterToNanoseconds(ticks) / 1000ULL;
+}
+
 inline std::uint64_t Nanoseconds() noexcept { return CounterToNanoseconds(Counter()); }
-inline std::uint64_t Microseconds() noexcept { return Nanoseconds() / 1000ULL; }
+inline std::uint64_t Microseconds() noexcept { return CounterToMicroseconds(Counter()); }
 inline std::uint64_t Milliseconds64() noexcept { return Nanoseconds() / 1000000ULL; }
 inline std::uint32_t Milliseconds() noexcept { return static_cast<std::uint32_t>(Milliseconds64()); }
 

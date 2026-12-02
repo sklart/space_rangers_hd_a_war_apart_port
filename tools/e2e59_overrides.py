@@ -97,12 +97,12 @@ def width(path, text):
     if path == "aScriptFun.cpp":
         for screen in ("RuinsTalkScreen", "GovernmentScreen", "TalkScreen"):
             pattern = r'(Globals::' + screen + r'->AddChoice\([^\n]*?)static_cast<std::int32_t>\(reinterpret_cast<std::uintptr_t>\(Entry\)\)'
-            text, count = re.subn(pattern, r'\1srhd_awa::platform::e2e5_pointer_payload::Register(Globals::' + screen + ', Entry)', text)
+            text, count = re.subn(pattern, r'\1srhd_awa::platform::pointer_payload::Register(Globals::' + screen + ', Entry)', text)
             if count != 2:
                 raise RuntimeError(f"injected choice pointer producer changed: {screen}")
         text = once(text, "static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(Template)) + static_cast<std::int32_t>(sizeof(aConst::TMicroModuleInfo))",
                     "reinterpret_cast<std::uintptr_t>(Template) + sizeof(aConst::TMicroModuleInfo)")
-        text = '#include "e2e5_pointer_payload.hpp"\n' + text
+        text = '#include "pointer_payload.hpp"\n' + text
         # The shared script overlay has already widened the generic outer cast.
         for name, count in (("hole->FilmObjectId", 2), ("hole_2->FilmObjectId", 1)):
             text = once(text, f"static_cast<std::uintptr_t>({name})", name, count)
@@ -125,13 +125,13 @@ def width(path, text):
         text = text[:begin] + body + text[end:]
         text = once(text, "std::int32_t cpp_left_2 = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(pas::list_get(Globals::ScriptActionParamStack, pas::list_count(Globals::ScriptActionParamStack) - 1)));\n                Matches = cpp_left_2 == av[2]->GetInt();",
             "std::intptr_t cpp_left_2 = static_cast<std::intptr_t>(reinterpret_cast<std::uintptr_t>(pas::list_get(Globals::ScriptActionParamStack, pas::list_count(Globals::ScriptActionParamStack) - 1)));\n                Matches = cpp_left_2 == srhd_awa::platform::action_param::Get(av[2], srhd_awa::platform::action_param::CurrentIsPointer());")
-        text = '#include "e2e59_action_param.hpp"\n' + text
+        text = '#include "script_action_parameter.hpp"\n' + text
     return text
 
 
 def star_map(text):
-    text = '#include <cstdlib>\n#if defined(E2E5_HOST_SDL_WINDOW)\nnamespace srhd_awa::platform::e2e515_save_checkpoint { void ObserveCurrentWorld(const char* phase); }\n#endif\n' + text
-    text = '#include "e2e59_map_swipe.hpp"\n#include "e2e_stage.hpp"\n#include "win32_compat_messages.hpp"\n' + text
+    text = '#include <cstdlib>\n#if defined(E2E5_HOST_SDL_WINDOW)\n#include "save_checkpoint.hpp"\n#endif\n' + text
+    text = '#include "e2e59_map_swipe.hpp"\n#include "stage_log.hpp"\n#include "win32_compat_messages.hpp"\n' + text
     text = once(text, "namespace fStarMap {", "namespace fStarMap {\n"
                 "    static srhd_awa::platform::MapSwipe e2e_swipe;\n"
                 "#if defined(E2E5_HOST_SDL_WINDOW)\n"
@@ -141,9 +141,9 @@ def star_map(text):
                 "#endif\n")
     text = once(text, "        Mode = smmOrders;", '''        Mode = smmOrders;
 #if defined(E2E5_HOST_SDL_WINDOW)
-        srhd_awa::platform::e2e_stage::LogE2E3("HOST map orders ready");
+        srhd_awa::platform::stage_log::LogCampaignTrace("HOST map orders ready");
         if (std::getenv("E2E515_FLIGHT_ROUTE"))
-            srhd_awa::platform::e2e515_save_checkpoint::ObserveCurrentWorld("flight-orders");
+            srhd_awa::platform::save_checkpoint::ObserveCurrentWorld("flight-orders");
 #endif''')
     text = once(text, "void TfStarMap::OnClose() {", "void TfStarMap::OnClose() {\n"
                 "        e2e_swipe.Cancel();\n"
@@ -153,7 +153,7 @@ def star_map(text):
             e2e_swipe.Cancel();
             if (FocusedControl == MapControls) SetFocusedControl(nullptr);
 #if defined(E2E5_HOST_SDL_WINDOW)
-            srhd_awa::platform::e2e_stage::LogE2E3("HOST native map touch canceled by mode change");
+            srhd_awa::platform::stage_log::LogCampaignTrace("HOST native map touch canceled by mode change");
 #endif
         }''')
     text = once(text, "void TfStarMap::OnOpen() {", "void TfStarMap::OnOpen() {\n        e2e_swipe.Cancel();")
@@ -182,7 +182,7 @@ def star_map(text):
         if (e2e_swipe.owner != this) {
 #if defined(E2E5_HOST_SDL_WINDOW)
             if (srhd_awa::platform::win32_compat::CurrentMessageIsTouch())
-                srhd_awa::platform::e2e_stage::LogE2E3("HOST native map touch release without capture");
+                srhd_awa::platform::stage_log::LogCampaignTrace("HOST native map touch release without capture");
 #endif
             return;
         }
@@ -196,7 +196,7 @@ def star_map(text):
             const auto* player = aPlayer::GetPlayer();
             const bool preserved = player->Order == e2e_touch_order && player->OrderTarget == e2e_touch_target &&
                 player->OrderDestination.X == e2e_touch_destination.X && player->OrderDestination.Y == e2e_touch_destination.Y;
-            srhd_awa::platform::e2e_stage::LogE2E3(moved && preserved ?
+            srhd_awa::platform::stage_log::LogCampaignTrace(moved && preserved ?
                 "HOST native map swipe moved=1 ship_order_preserved=1" : "HOST native map swipe FAILED");
         }
 #endif
@@ -209,7 +209,7 @@ def star_map(text):
     void TfStarMap::MapOriginalLeftButtonDown(GI_MessageLoop::TObjectGI* Sender, std::uint32_t KeyState, WindowsSdk::TPoint Point) {
 #if defined(E2E5_HOST_SDL_WINDOW)
         if (srhd_awa::platform::win32_compat::CurrentMessageIsTouch())
-            srhd_awa::platform::e2e_stage::LogE2E3("HOST native map tap committed");
+            srhd_awa::platform::stage_log::LogCampaignTrace("HOST native map tap committed");
 #endif''')
     signature = "    void TfStarMap::MapMouseMove(GI_MessageLoop::TObjectGI* Sender, std::uint32_t KeyState, WindowsSdk::TPoint Point) {"
     text = once(text, signature, signature + '''
@@ -233,7 +233,7 @@ def star_map(text):
 
 
 def film_history(text):
-    text = '#include "e2e58_file_lock.hpp"\n' + text
+    text = '#include "file_lock.hpp"\n' + text
     text = text.replace("pas::critical_enter(Lock);",
                         "srhd_awa::platform::FileLockGuard e2e_lock(Lock);")
     text = text.replace("pas::critical_leave(Lock);", "e2e_lock.Unlock();")
@@ -285,7 +285,7 @@ def film_index(text):
     body = body[:opening] + '''        auto e2e_index = srhd_awa::platform::MakeFilmIndex<TEFilmObj*>(
             [this](TEFilmObj* object) { return ObjToNom(object); });
 ''' + body[opening:]
-    return '#include "e2e59_film_index.hpp"\n' + text[:begin] + body + text[end:]
+    return '#include "film_history_index.hpp"\n' + text[:begin] + body + text[end:]
 
 
 def turn_profile(path, text):
@@ -300,5 +300,6 @@ def turn_profile(path, text):
     if path not in methods:
         return text
     for marker, name in methods[path]:
-        text = once(text, marker, marker + f'\n        srhd_awa::platform::TurnProfile e2e_turn_profile("{name}");')
-    return '#include "e2e59_turn_profile.hpp"\n' + text
+        text = once(text, marker, marker + f'\n        srhd_awa::platform::TurnProfile turn_profile("{name}");')
+    header = '#include "campaign_profiling.hpp"\n'
+    return text if header in text else header + text

@@ -552,7 +552,7 @@ def main() -> int:
                             if source.name != "quicksave_transaction.cpp"]
     if not args.experimental_audio_on:
         platform_sources = [source for source in platform_sources
-                            if source.name != "e2e4_game_audio_bridge.cpp"]
+                            if source.name != "rangers_audio_bridge.cpp"]
     def compile_unit(source):
         category = "upstream" if source in sources else "platform"
         if category == "platform" and source.name in diagnostic_shims:

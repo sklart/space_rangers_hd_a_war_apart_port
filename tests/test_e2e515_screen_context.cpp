@@ -5,7 +5,7 @@
 #include "units/GI_Panel.hpp"
 #include "units/GI_Edit.hpp"
 #include "controller_text_entry.hpp"
-#include "e2e5_text_input.hpp"
+#include "campaign_text_entry.hpp"
 #include <cassert>
 #include <cstdio>
 
@@ -77,16 +77,16 @@ int main() {
     routing::Refresh(arcade);
     assert(input_platform::GetInputContext() == Context::ArcadeGameplay);
     Keyboard keyboard;
-    e2e5_text_input::SetHostBackend(&TestKeyboard, &keyboard);
+    campaign_text_entry::SetHostBackend(&TestKeyboard, &keyboard);
     pas::WideString name(u"Старое");
-    assert(e2e5_text_input::EditPlayerName(name) && name == u"Ёж 42");
+    assert(campaign_text_entry::EditPlayerName(name) && name == u"Ёж 42");
     assert(input_platform::GetInputContext() == Context::ArcadeGameplay);
     name = pas::WideString(u"Старое");
     keyboard.cancel = true;
-    assert(!e2e5_text_input::EditPlayerName(name) && name == u"Старое");
+    assert(!campaign_text_entry::EditPlayerName(name) && name == u"Старое");
     assert(input_platform::GetInputContext() == Context::ArcadeGameplay);
     keyboard.cancel = false; keyboard.fail = true;
-    try { e2e5_text_input::EditPlayerName(name); assert(false); }
+    try { campaign_text_entry::EditPlayerName(name); assert(false); }
     catch (int error) { assert(error == 7); }
     assert(name == u"Старое" && input_platform::GetInputContext() == Context::ArcadeGameplay);
     assert(keyboard.calls == 3);
@@ -98,7 +98,7 @@ int main() {
     keyboard.cancel = true; keyboard.fail = false;
     assert(!controller_text_entry::Open(field));
     assert(field->Text == u"Старое" && field->CaretPosition == 3 && keyboard.calls == 4);
-    e2e5_text_input::SetHostBackend(nullptr);
+    campaign_text_entry::SetHostBackend(nullptr);
     input_platform::State input;
     input_platform::RawInput raw{}; raw.a = true;
     input_platform::InjectHostRaw(&input, raw);

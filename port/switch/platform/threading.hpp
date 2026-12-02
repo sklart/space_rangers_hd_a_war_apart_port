@@ -3,7 +3,7 @@
 #include <cstdint>
 #if defined(__SWITCH__)
 #include <switch.h>
-#include "e2e_stage.hpp"
+#include "stage_log.hpp"
 #endif
 
 namespace srhd_awa::platform::threading {
@@ -31,7 +31,7 @@ inline void LogPriority(const char* role, Handle handle, std::int32_t requested,
   std::snprintf(detail, sizeof(detail),
       "thread priority role=%s handle=%u requested=%d actual=%d set_result=%u query_result=%u",
       role, handle, requested, actual, set_result, query);
-  e2e_stage::Log(detail);
+  stage_log::Log(detail);
 }
 #endif
 

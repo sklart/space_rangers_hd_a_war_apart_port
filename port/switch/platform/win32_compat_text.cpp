@@ -1,6 +1,6 @@
 #include "win32_compat_text.hpp"
 
-#include "e2e_stage.hpp"
+#include "stage_log.hpp"
 #include "win32_handles.hpp"
 
 #include <algorithm>
@@ -110,7 +110,7 @@ std::int32_t MessageBoxA(std::uint32_t, std::uint8_t* text,
 #else
   (void)title;
 #endif
-  e2e_stage::LogWinApi(body);
+  stage_log::LogWinApi(body);
   SetLastError(kErrorSuccess);
   return 1;
 }

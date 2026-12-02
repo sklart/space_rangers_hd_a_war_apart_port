@@ -1,7 +1,7 @@
 #include "win32_compat_window.hpp"
 #include "rangers_ui_input.hpp"
 
-#include "e2e_stage.hpp"
+#include "stage_log.hpp"
 #include "win32_compat_messages.hpp"
 #include "win32_handles.hpp"
 

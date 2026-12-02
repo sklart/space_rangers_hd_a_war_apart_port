@@ -65,7 +65,6 @@ void LogApplication(const std::filesystem::path& logs, renderer::RendererProfile
 
 int main() {
     try {
-        srhd_awa::app::InitializeSwitchServices();
         const auto paths = srhd_awa::app::ProductStorage(data_profile);
         platform::user_root::SetRoot(paths.user.generic_string(), platform::user_root::Layout::Product);
         platform::ec_file::SetGameRoot(paths.game.generic_string());
@@ -77,20 +76,21 @@ int main() {
             throw std::runtime_error("user log files unavailable");
         std::setvbuf(stdout, nullptr, _IONBF, 0);
         std::setvbuf(stderr, nullptr, _IONBF, 0);
-        std::filesystem::current_path(paths.game);
-        platform::product_version = SRHD_UTF16_LITERAL(MATRIXGAME_PRODUCT_VERSION);
         const auto profile = ReadRendererProfile(paths.user);
         const auto optimization = renderer::BattleOptions(profile);
         LogApplication(logs, profile);
+        diagnostics::Event(diagnostics::Category::Filesystem, diagnostics::Level::Info, "user_layout_ready");
+        srhd_awa::app::InitializeSwitchServices();
         diagnostics::Event(diagnostics::Category::Platform, diagnostics::Level::Info, "switch_services_ready");
+        std::filesystem::current_path(paths.game);
+        platform::product_version = SRHD_UTF16_LITERAL(MATRIXGAME_PRODUCT_VERSION);
         std::fprintf(stderr, "[MATRIX_OPT] requested_battle_mask=%llu\n",
                      static_cast<unsigned long long>(optimization));
         srhd_awa::app::RunOriginalGame(paths, optimization);
         return 0;
     } catch (const std::exception& error) {
-        std::fprintf(stderr, "[%s] level=%s event=application_failed reason=%s\n",
-                     diagnostics::Name(diagnostics::Category::Application), diagnostics::Name(diagnostics::Level::Error),
-                     error.what());
+        diagnostics::Eventf(diagnostics::Category::Application, diagnostics::Level::Error,
+                            "application_failed", "reason=%s", error.what());
     } catch (...) {
         diagnostics::Event(diagnostics::Category::Application, diagnostics::Level::Error, "application_failed_unknown");
     }

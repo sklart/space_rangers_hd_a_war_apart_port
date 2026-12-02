@@ -27,8 +27,8 @@ def implementation_sources() -> list[str]:
     implementation = [str(source) for source in sorted(PLATFORM.glob("win32_compat*.cpp"))
                       if source.name != "win32_compat_okgf.cpp"]
     implementation += [str(PLATFORM / name) for name in (
-        "win32_handles.cpp", "e2e_calendar.cpp", "e2e_events.cpp",
-        "threading.cpp", "e2e_file_match.cpp", "game_path.cpp",
+        "win32_handles.cpp", "win32_calendar.cpp", "win32_events.cpp",
+        "threading.cpp", "win32_file_match.cpp", "game_path.cpp",
         "user_root.cpp", "input_platform.cpp", "zlib_bridge.cpp")]
     return implementation
 
@@ -54,10 +54,10 @@ def main() -> None:
             ("handles", "test_win32_handles.cpp", ["win32_handles.cpp"]),
             ("filetime", "test_win32_compat_filetime.cpp",
              ["win32_compat_filetime.cpp", "win32_handles.cpp",
-              "e2e_calendar.cpp"]),
+              "win32_calendar.cpp"]),
             ("window-message-input", "test_win32_compat_messages.cpp",
              ["win32_compat_messages.cpp", "win32_compat_window.cpp",
-              "win32_handles.cpp", "e2e_events.cpp", "input_platform.cpp"]),
+              "win32_handles.cpp", "win32_events.cpp", "input_platform.cpp"]),
         ):
             if args.only and args.only != name:
                 continue

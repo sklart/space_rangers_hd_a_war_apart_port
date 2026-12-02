@@ -13,7 +13,7 @@ def main():
  BASE.mkdir(parents=True,exist_ok=True);result={'status':'INCOMPLETE','commands':[],'scope':'limited compile delta + host ASan/UBSan clock runtime; no full suite, ARM runtime, SDK link or NRO rebuild'}
  sources=[ROOT/'port/switch/platform'/name for name in ('e2e515_perf.cpp','win32_compat.cpp','win32_compat_files.cpp')]
  sources.append(ROOT/'port/switch/build/e2e-game-perf515/generated/aGalaxy.cpp')
- result['source_sha256']={str(p.relative_to(ROOT)):sha(p) for p in sources+[ROOT/'port/switch/platform/e2e515_save_checkpoint.hpp',ROOT/'port/switch/platform/e2e5_save_inventory.hpp']}
+ result['source_sha256']={str(p.relative_to(ROOT)):sha(p) for p in sources+[ROOT/'port/switch/platform/save_checkpoint.hpp',ROOT/'port/switch/platform/save_script_inventory.hpp']}
  host=read(ROOT/'build/matrixgame/e2e574-rangers-host-session/asan/result.json')['commands'][0]['command']
  host_flags=host[3:host.index('-c')]
  arm=read(ROOT/'build/matrixgame/e2e576-rangers-arm64/result.json')['flags']

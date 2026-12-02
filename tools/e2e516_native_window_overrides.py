@@ -5,13 +5,13 @@ def apply(text):
     end = text.index('    void LoadDatConfigAndModOverrides()', start)
     body = text[start:end]
     old = '''        if (window == nullptr) {
-            srhd_awa::platform::e2e_stage::Log("FAIL stage=runtime/settings SDL-window-missing");'''
+            srhd_awa::platform::stage_log::Log("FAIL stage=runtime/settings SDL-window-missing");'''
     new = '''        if (window == nullptr && srhd_awa::platform::renderer_platform::CurrentRgb565Presenter()) {
-            srhd_awa::platform::e2e_stage::Log("runtime/settings native presenter already owns window");
+            srhd_awa::platform::stage_log::Log("runtime/settings native presenter already owns window");
             return;
         }
         if (window == nullptr) {
-            srhd_awa::platform::e2e_stage::Log("FAIL stage=runtime/settings SDL-window-missing");'''
+            srhd_awa::platform::stage_log::Log("FAIL stage=runtime/settings SDL-window-missing");'''
     if body.count(old) != 1:
         raise RuntimeError('E2E516 window focus boundary changed')
     body = body.replace(old, new, 1)

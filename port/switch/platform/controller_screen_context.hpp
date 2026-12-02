@@ -1,7 +1,7 @@
 #pragma once
 
 #include "win32_compat_messages.hpp"
-#include "e2e_stage.hpp"
+#include "stage_log.hpp"
 #include "units/GlobalsV.hpp"
 #include "units/GI_MessageLoop.hpp"
 #include "types/GI_GraphButton.hpp"
@@ -26,7 +26,7 @@ public:
         pas::list_get(stack, depth_) == loop_) {
       GI_MessageLoop::PopMessageLoop(loop_);
     } else {
-      e2e_stage::Log("input loop stack unwind mismatch; unrelated owners preserved");
+      stage_log::Log("input loop stack unwind mismatch; unrelated owners preserved");
     }
   }
   MessageLoopStackGuard(const MessageLoopStackGuard&) = delete;
@@ -86,7 +86,7 @@ inline void Release(void* owner, const win32_compat::ReleasedInput& held) noexce
         if (held.keys[key]) loop->RootUiObject->BroadcastKeyUp(key);
     }
   } catch (...) {
-    e2e_stage::Log("input owner cancellation failed; context still reset");
+    stage_log::Log("input owner cancellation failed; context still reset");
   }
 }
 } // namespace srhd_awa::platform::controller_screen_context

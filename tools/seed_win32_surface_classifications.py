@@ -18,7 +18,7 @@ known = {
     "kernel32.dll": {
         "win32_compat_files": "CreateFileA CreateFileW ReadFile WriteFile SetFilePointer GetFileSize GetFileAttributesA DeleteFileA FindFirstFileA FindFirstFileW FindNextFileA FindNextFileW FindClose CreateDirectoryA GetCurrentDirectoryA SetCurrentDirectoryA CopyFileA CopyFileW MoveFileW SetFileAttributesA GetVolumeInformationA",
         "win32_compat_sync": "CreateEventA CreateThread SetEvent ResetEvent WaitForSingleObject WaitForMultipleObjects CloseHandle ResumeThread GetCurrentThread GetCurrentThreadId SetThreadPriority GetThreadPriority OpenEventA TerminateThread",
-        "e2e_calendar": "GetSystemTime GetLocalTime",
+        "win32_calendar": "GetSystemTime GetLocalTime",
         "e2e_clock": "QueryPerformanceCounter QueryPerformanceFrequency GetTickCount",
         "win32_handles": "GetLastError",
         "win32_compat_modules": "LoadLibraryA LoadLibraryW GetModuleHandleA GetModuleHandleW GetProcAddress FreeLibrary",

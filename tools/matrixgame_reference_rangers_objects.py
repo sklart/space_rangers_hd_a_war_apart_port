@@ -26,13 +26,23 @@ def main():
    if report.get('target')!='host' or not report.get('source_preparation'):
     raise ValueError('host report must describe a checked product source build')
    result['host_report_sha256']=sha(report_path)
-   overlay=report_path.resolve().parent/'rangers/source-overlay'
-  else:overlay=ROOT/'port/switch/build/e2e5-host-game/reproducible/source-overlay'
+   source_dirs=report.get('source_directories')
+   if source_dirs:
+    overlay=(ROOT/source_dirs['rangers']).resolve()
+    runtime_source=(ROOT/source_dirs['runtime']).resolve()
+    if not all(path.is_relative_to(ROOT/'build') and path.is_dir() for path in (overlay,runtime_source)):
+     raise ValueError('host source overlays must be under the repository build directory')
+   else:
+    overlay=report_path.resolve().parent/'rangers/source-overlay'
+    runtime_source=report_path.resolve().parent/'rangers/runtime-preparation/source'
+   product_header=runtime_source/'windows.hpp'
+  else:
+   overlay=ROOT/'port/switch/build/e2e5-host-game/reproducible/source-overlay'
+   product_header=None
   for tree in (upstream,overlay):
    for path in tree.rglob('*.hpp'):
     dest=source_root/path.relative_to(tree);dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(path,dest)
   runtime=out/'runtime-overlay'
-  product_header=report_path.resolve().parent/'rangers/runtime-preparation/source/windows.hpp' if args.host_report else None
   if product_header and sha(product_header)!=report['source_preparation']['runtime']['files']['windows.hpp']:
    raise ValueError('host runtime header changed')
   prepare_runtime_overlay(ROOT/'upstream/cpp/runtime',runtime,portable_windows_host=True,product_windows_header=product_header)

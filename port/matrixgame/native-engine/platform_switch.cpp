@@ -118,7 +118,8 @@ class NxAppletBackend final:public applet_window::Backend {
         if(focus!=AppletFocusState_InFocus && focus!=AppletFocusState_OutOfFocus && focus!=AppletFocusState_Background){self.overflow_=true;return;}
         self.events_[(self.first_+self.count_)%self.events_.size()]={
             focus==AppletFocusState_InFocus?applet_window::Focus::Foreground:
-            focus==AppletFocusState_OutOfFocus?applet_window::Focus::Unfocused:applet_window::Focus::Background,self.exit_};
+            focus==AppletFocusState_OutOfFocus?applet_window::Focus::Unfocused:applet_window::Focus::Background,
+            self.exit_,type==AppletHookType_OnResume};
         ++self.count_;
     }
 public:
@@ -159,6 +160,7 @@ struct SwitchWindow::LifecycleImpl {
         native_input::SwitchInput& input;AppletEngineEvents engine;
         explicit Events(native_input::SwitchInput& value):input(value){}
         void FocusChanged(bool active)override{input.Focus(active);engine.FocusChanged(active);}
+        void Resumed()override{input.Resumed();}
         void Exit()noexcept override{engine.Exit();}
     } events{input};
     NxAppletBackend backend;applet_window::Lifecycle session;
@@ -679,14 +681,7 @@ struct DekoDevice::Impl: presentation::Driver {
         };
     }
     Impl(SwitchWindow& window,std::uint32_t texture_bytes):window(window),extent(window.ReadClientRect()),baseline_extent(extent),baseline_interval(window.NativeWindow().swap_interval),baseline_crop(window.NativeWindow().crop){
-#if !defined(SRHD_PRODUCT_RENDERER) && defined(MATRIXGAME_INTEGRATED_OPTIMIZATION_AB)
-        if(auto* file=std::fopen("sdmc:/switch/space-rangers-hd-a-war-apart/integrated-e2e516-test-v30/optimization-mask.txt","r")){
-            const int value=std::fgetc(file);
-            std::fclose(file);
-            if(value>='0' && value<='7')optimization_mask.Exchange(unsigned(value-'0'));
-        }
-#endif
-#if defined(SRHD_PRODUCT_RENDERER) || defined(MATRIXGAME_INTEGRATED_OPTIMIZATION_AB) || defined(MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET)
+#if defined(SRHD_PRODUCT_RENDERER) || defined(MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET)
         std::fprintf(stderr,"[MATRIX_OPT] mask=%llu\n",static_cast<unsigned long long>(OptimizationBits(optimization_mask)));
 #endif
         // Do not adopt or disrupt a swapchain belonging to the main game.

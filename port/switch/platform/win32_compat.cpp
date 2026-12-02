@@ -1,8 +1,8 @@
 #include "win32_compat.hpp"
 
-#include "e2e_calendar.hpp"
+#include "win32_calendar.hpp"
 #include "clock.hpp"
-#include "e2e_stage.hpp"
+#include "stage_log.hpp"
 #include "win32_handles.hpp"
 #include "win32_compat_sync.hpp"
 #include "win32_compat_files.hpp"
@@ -53,11 +53,11 @@ std::string NormalizeModule(std::string_view name) {
 }
 
 void GetSystemTimeThunk(Windows::TSystemTime* output) {
-  if (output) e2e_calendar::GetSystemTime(*output);
+  if (output) win32_calendar::GetSystemTime(*output);
 }
 
 void GetLocalTimeThunk(Windows::TSystemTime* output) {
-  if (output) e2e_calendar::GetLocalTime(*output);
+  if (output) win32_calendar::GetLocalTime(*output);
 }
 
 std::int32_t QueryPerformanceCounterThunk(std::int64_t* counter) {
@@ -134,17 +134,17 @@ ImportAddress ResolveImport(const char* library, const char* symbol) {
   if (selector <= 0xffffu) {
     ++g_unmapped;
     SetLastError(kErrorFileNotFound);
-    const std::string detail = "UNMAPPED stage=" + e2e_stage::CurrentStage() +
+    const std::string detail = "UNMAPPED stage=" + stage_log::CurrentStage() +
         " dll=" + dll + " symbol=#" + std::to_string(selector);
-    e2e_stage::LogWinApi(detail.c_str());
+    stage_log::LogWinApi(detail.c_str());
     throw std::runtime_error(detail);
   }
   if (const auto address = KnownImport(dll, symbol)) {
     ++g_resolved;
 #if defined(E2E_WINAPI_TRACE)
-    const std::string detail = "RESOLVED stage=" + e2e_stage::CurrentStage() +
+    const std::string detail = "RESOLVED stage=" + stage_log::CurrentStage() +
         " dll=" + dll + " symbol=" + symbol;
-    e2e_stage::LogWinApi(detail.c_str());
+    stage_log::LogWinApi(detail.c_str());
 #endif
     return address;
   }
@@ -157,16 +157,16 @@ ImportAddress ResolveImport(const char* library, const char* symbol) {
       dll == "shell32.dll") {
     ++g_optional;
     SetLastError(kErrorFileNotFound);
-    const std::string detail = "OPTIONAL_DISABLED stage=" + e2e_stage::CurrentStage() +
+    const std::string detail = "OPTIONAL_DISABLED stage=" + stage_log::CurrentStage() +
         " dll=" + dll + " symbol=" + symbol;
-    e2e_stage::LogWinApi(detail.c_str());
+    stage_log::LogWinApi(detail.c_str());
     throw std::runtime_error(detail);
   }
   ++g_unmapped;
   SetLastError(kErrorInvalidParameter);
-  const std::string detail = "UNMAPPED stage=" + e2e_stage::CurrentStage() +
+  const std::string detail = "UNMAPPED stage=" + stage_log::CurrentStage() +
       " dll=" + dll + " symbol=" + symbol;
-  e2e_stage::LogWinApi(detail.c_str());
+  stage_log::LogWinApi(detail.c_str());
   throw std::runtime_error(detail);
 }
 
@@ -180,6 +180,6 @@ void LogRuntimeStats() {
       "resolved=%u optional_disabled=%u unmapped=%u dynamic_loads=%u physical_dll_loads=%u",
       ResolvedImportCount(), OptionalDisabledImportCount(), UnmappedImportCount(),
       DynamicModuleLoadCount(), PhysicalDllLoadCount());
-  e2e_stage::LogWinApi(detail);
+  stage_log::LogWinApi(detail);
 }
 }  // namespace srhd_awa::platform::win32_compat

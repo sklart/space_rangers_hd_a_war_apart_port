@@ -23,8 +23,8 @@ sources = [root / report['source_map']['upstream/cpp/src/' + name + '.cpp']
            for name in ['EC_Cache', 'EC_CacheBuf', 'EC_Thread']]
 source = sources[0]
 assert game_binary.stat().st_mtime >= max(*(p.stat().st_mtime for p in sources),
-    (root / 'port/switch/platform/e2e510_heap_reserve.hpp').stat().st_mtime,
-    (root / 'port/switch/platform/e2e5_memory_recovery.hpp').stat().st_mtime), 'finish the host rebuild first'
+    (root / 'port/switch/platform/heap_reserve.hpp').stat().st_mtime,
+    (root / 'port/switch/platform/memory_recovery.hpp').stat().st_mtime), 'finish the host rebuild first'
 flags = report['compile_flags']
 flags = [f for f in flags if not f.startswith(('-O', '-g'))]
 flags += ['-O1', '-g', '-fno-omit-frame-pointer']
@@ -62,7 +62,7 @@ subprocess.run([str(binary)], cwd=out, env=env, check=True, timeout=45)
     'sanitizer': 'ThreadSanitizer' if args.thread_sanitizer else 'ASan/UBSan',
     'host_binary_sha256': report['binary_sha256'],
     'effective_source_sha256': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sources},
-    'memory_recovery_header_sha256': hashlib.sha256((root / 'port/switch/platform/e2e5_memory_recovery.hpp').read_bytes()).hexdigest(),
+    'memory_recovery_header_sha256': hashlib.sha256((root / 'port/switch/platform/memory_recovery.hpp').read_bytes()).hexdigest(),
     'test_source_sha256': hashlib.sha256((root / 'tests/test_e2e56_native_cache.cpp').read_bytes()).hexdigest(),
     'probe_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
     'status': 'PASS'}, indent=2) + '\n')

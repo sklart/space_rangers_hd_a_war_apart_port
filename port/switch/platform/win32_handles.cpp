@@ -1,6 +1,6 @@
 #include "win32_handles.hpp"
 
-#include "e2e_stage.hpp"
+#include "stage_log.hpp"
 
 #include <mutex>
 #include <string>
@@ -21,8 +21,8 @@ void LogInvalid(const char* operation, std::uint32_t handle, HandleType type) {
   const auto detail = std::string("INVALID HANDLE operation=") + operation +
                       " token=" + std::to_string(handle) +
                       " type=" + std::to_string(static_cast<unsigned>(type)) +
-                      " stage=" + e2e_stage::CurrentStage();
-  e2e_stage::LogWinApi(detail.c_str());
+                      " stage=" + stage_log::CurrentStage();
+  stage_log::LogWinApi(detail.c_str());
 }
 }  // namespace
 

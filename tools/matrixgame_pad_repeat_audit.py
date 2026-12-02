@@ -59,7 +59,7 @@ def main():
     pin=subprocess.check_output([git,'-C',upstream,'rev-parse','HEAD'],text=True).strip();assert pin=='218115a72fa9c5d43269f4ca84a8596a0bcb82f1'
     assert not subprocess.check_output([git,'-C',upstream,'status','--porcelain'],text=True)
     sound_names=['port/matrixgame/native/engine_callbacks.cpp','port/matrixgame/native/rangers_bridge.cpp',
-        'port/matrixgame/native-engine/original_game.cpp','port/switch/platform/e2e4_game_audio_bridge.cpp',
+        'port/matrixgame/native-engine/original_game.cpp','port/switch/platform/rangers_audio_bridge.cpp',
         'upstream/matrixgame/MatrixGame/src/MatrixSoundManager.cpp']
     result={'status':'PASS; ORIGINAL PAD-HOLD ROBOT REGRESSION FIX; NATIVE HID HARDWARE NOT RUN','profiles':profiles,
         'nro_validation':validation,'upstream_clean':True,'upstream_pin':pin,'protected_verified':len(protected)+2,

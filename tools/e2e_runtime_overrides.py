@@ -12,7 +12,7 @@ def portable_win32_preprocessor(text: str) -> str:
 
 
 def copy_heap_header(overlay: Path) -> None:
-    helper = Path(__file__).resolve().parents[1] / "port/switch/platform/e2e510_heap_reserve.hpp"
+    helper = Path(__file__).resolve().parents[1] / "port/switch/platform/heap_reserve.hpp"
     destination = overlay / helper.name
     if not destination.exists() or not filecmp.cmp(helper, destination, shallow=False):
         shutil.copyfile(helper, destination)
@@ -128,7 +128,7 @@ inline bool heap_free(Cardinal heap, Cardinal flags, void *data) {
 '''
     destination.parent.mkdir(parents=True, exist_ok=True)
     copy_heap_header(destination.parent)
-    rendered = '#include "e2e510_heap_reserve.hpp"\n' + prefix + replacement + suffix
+    rendered = '#include "heap_reserve.hpp"\n' + prefix + replacement + suffix
     if portable_windows_host:
         # Explicit test mode must use the port's real handle adapters on a
         # Windows host too; native Windows without this mode is unchanged.

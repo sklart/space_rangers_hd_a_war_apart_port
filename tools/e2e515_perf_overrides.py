@@ -139,10 +139,10 @@ def apply(name: str, text: str) -> str:
         text=text[:start]+part+text[end:]
     if name=='program.cpp':
         once('    namespace platform = srhd_awa::platform;',
-             '    namespace platform = srhd_awa::platform;\n    platform::perf515::Session perf515_session(platform::e2e_stage::kRoot);')
+             '    namespace platform = srhd_awa::platform;\n    platform::perf515::Session perf515_session(platform::stage_log::kRoot);')
         text=text.replace('        std::_Exit(1);','        platform::perf515::Shutdown();\n        std::_Exit(1);')
-        once('    platform::win32_compat::LogRuntimeStats();\n    if (!platform::e2e_stage::FirstFailure().empty()) {',
-             '    platform::perf515::MarkThread(platform::perf515::ThreadRole::Main,"post-ProgramMain");\n    platform::perf515::AsyncLog("[WATCHDOG] ","ProgramMain returned; checking exit gates");\n    platform::win32_compat::LogRuntimeStats();\n    if (!platform::e2e_stage::FirstFailure().empty()) {')
+        once('    platform::win32_compat::LogRuntimeStats();\n    if (!platform::stage_log::FirstFailure().empty()) {',
+             '    platform::perf515::MarkThread(platform::perf515::ThreadRole::Main,"post-ProgramMain");\n    platform::perf515::AsyncLog("[WATCHDOG] ","ProgramMain returned; checking exit gates");\n    platform::win32_compat::LogRuntimeStats();\n    if (!platform::stage_log::FirstFailure().empty()) {')
         once('    return 0;\n}',
              '    platform::perf515::MarkThread(platform::perf515::ThreadRole::Main,"main-return");\n    platform::perf515::AsyncLog("[WATCHDOG] ","main returning; perf session destructor next");\n    return 0;\n}')
     if name=='GR_Main.cpp':

@@ -5,7 +5,7 @@ auto click_gov_choice = [&](auto expected, std::int32_t* value) -> bool {
  if(!panel || !panel->Active) return false;
  for(auto* row=panel->FirstChild;row;row=row->NextSibling) {
   if(row->UserValue>=0) continue;
-  auto* choice=srhd_awa::platform::e2e5_pointer_payload::Resolve<fTalk::TfTalkA*>(gov,row->UserValue);
+  auto* choice=srhd_awa::platform::pointer_payload::Resolve<fTalk::TfTalkA*>(gov,row->UserValue);
   if(!choice || choice->Callback!=expected) continue;
   const int left=std::max(row->HitTestBounds.Left,panel->HitTestBounds.Left);
   const int top=std::max(row->HitTestBounds.Top,panel->HitTestBounds.Top);

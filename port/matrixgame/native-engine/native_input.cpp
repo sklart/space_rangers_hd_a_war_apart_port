@@ -9,12 +9,14 @@ void Router::Reset()noexcept{sources_={};keys_.reset();buttons_=mouse_keys_=0;cl
 void Router::Warp(int x,int y){x_=std::clamp(x,0,int(width_)-1);y_=std::clamp(y,0,int(height_)-1);sink_.Move(x_,y_);}
 void Router::Focus(bool active){
     if(active_==active)return;
-    if(!active){
-        // Release held logical input before deactivation; never leave drag/keys stuck.
-        for(unsigned k=0;k<256;++k)if(keys_[k])sink_.Key(false,std::uint8_t(k));
-        for(unsigned i=0;i<3;++i)if(buttons_&(1u<<i))sink_.Mouse(Button::Up,i==0?1:i==1?2:4,x_,y_);
-        Reset();
-    }
+    if(!active)ReleaseHeldInput();
+    active_=active;
+}
+void Router::ReleaseHeldInput(){
+    const bool active=active_;
+    for(unsigned k=0;k<256;++k)if(keys_[k])sink_.Key(false,std::uint8_t(k));
+    for(unsigned i=0;i<3;++i)if(buttons_&(1u<<i))sink_.Mouse(Button::Up,i==0?1:i==1?2:4,x_,y_);
+    Reset();
     active_=active;
 }
 void Router::Feed(Source source,const Sample& sample,std::uint64_t time){
@@ -26,12 +28,15 @@ void Router::Feed(Source source,const Sample& sample,std::uint64_t time){
         if(x!=x_ || y!=y_){x_=x;y_=y;sink_.Move(x_,y_);}}
     std::bitset<256> keys;unsigned buttons{};
     for(const auto& item:sources_){keys|=item.keys;buttons|=item.buttons;}
-    for(unsigned k=0;k<256;++k){
-        // Typematic belongs to the physical keyboard source, even if another
-        // source already owns the same virtual key. Controller actions are
-        // edge events; their held bits still drive original per-frame actions.
-        if(keyboard_pressed[k])repeat_[k]=time+500;
-        if(keys[k]!=keys_[k]){keys_[k]=keys[k];sink_.Key(keys[k],std::uint8_t(k));}
+    // Pointer-only samples need no key scan. A physical keyboard can start a
+    // repeat timer even when a pad already holds the same virtual key.
+    if(keys!=keys_ || keyboard_pressed.any()){
+        for(unsigned k=0;k<256;++k){
+            // Controller actions are edge events. Their held bits still drive
+            // the original per-frame actions.
+            if(keyboard_pressed[k])repeat_[k]=time+500;
+            if(keys[k]!=keys_[k]){keys_[k]=keys[k];sink_.Key(keys[k],std::uint8_t(k));}
+        }
     }
     for(unsigned i=0;i<3;++i)if((buttons^buttons_)&(1u<<i)){
         const bool down=buttons&(1u<<i);const int vk=i==0?1:i==1?2:4;

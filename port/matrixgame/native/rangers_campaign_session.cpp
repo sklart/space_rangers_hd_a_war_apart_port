@@ -16,7 +16,7 @@
 #include "types/aEFilm.hpp"
 #include "types/fFilmFile.hpp"
 #include "types/fGameSettings.hpp"
-#include "e2e3_generation_state.hpp"
+#include "galaxy_generation_state.hpp"
 #include "win32_compat_sync.hpp"
 #include <stdexcept>
 namespace srhd_awa::matrixgame {
@@ -56,13 +56,13 @@ struct RangersCampaignSession::Impl {
    for(int i=0;i<8;++i)thread->DifficultyLevels[i]=o.difficulty[i];
    for(int i=0;i<2;++i){thread->StartingItemTypes[i]=o.items[i];thread->StartingSkills[i]=static_cast<aGalaxyStruct::TPilotSkill>(o.skills[i]);}
    Globals::FilmHistory->Clear();thread->SetPriority(2);
-   srhd_awa::platform::e2e3_generation_state::Reset();thread->Start();
+   srhd_awa::platform::galaxy_generation_state::Reset();thread->Start();
    for(;;){
     auto wait=WindowsSdk::WaitForSingleObject(thread->IdleEvent,1000);
     if(wait==WindowsSdk::WAIT_OBJECT_0)break;
     if(wait!=WindowsSdk::WAIT_TIMEOUT || !srhd_awa::platform::win32_compat::IsThreadUsable(thread->ThreadHandle))throw std::runtime_error("original generation worker failed");
    }
-   if(srhd_awa::platform::e2e3_generation_state::Failed() || srhd_awa::platform::e2e3_generation_state::Stage()!=8 ||
+   if(srhd_awa::platform::galaxy_generation_state::Failed() || srhd_awa::platform::galaxy_generation_state::Stage()!=8 ||
       !aGalaxy::Galaxy || !aPlayer::GetPlayer() || !aPlayer::GetPlayer()->CurrentStar || !aPlayer::GetPlayer()->HomePlanet || GR_Main::ExitScreenLoop)
     throw std::runtime_error("original campaign generator did not finish");
   }catch(...){Clear();throw;}

@@ -127,15 +127,15 @@ int main() {
     assert(peek(&message,0,0x201,0x201,1)); // Cursor profile uses the original pointer adapter.
     assert(clicked[0] == 1 && clicked[1] == 1);
     win32_compat::InjectHostInput({}); drain();
-    assert(ui::SaveSettings(cursor));
+    assert(controller_profile_storage::Save(cursor));
     controller_profiles::Settings hybrid; hybrid.pointer_speed = 650;
-    assert(ui::SaveSettings(hybrid)); // Existing target: copy/verify with backup, not rename-overwrite.
+    assert(controller_profile_storage::Save(hybrid)); // Existing target: copy/verify with backup, not rename-overwrite.
     std::ifstream saved(user_root::ConfigDirectory() + "/controller.ini");
     const std::string bytes{std::istreambuf_iterator<char>(saved), {}};
     controller_profiles::Settings parsed;
     assert(controller_profiles::Parse(bytes, parsed) && parsed.pointer_speed == 650);
     std::filesystem::create_directory(user_root::ConfigDirectory() + "/controller.ini.tmp");
-    assert(!ui::SaveSettings(cursor));
+    assert(!controller_profile_storage::Save(cursor));
     std::ifstream unchanged(user_root::ConfigDirectory() + "/controller.ini");
     assert(std::string(std::istreambuf_iterator<char>(unchanged), {}) == bytes);
   }
@@ -151,13 +151,13 @@ int main() {
   row->LeftButtonDownCallback = pas::bind_static_method<&ChoicePress>(talk);
   row->LeftButtonUpCallback = pas::bind_static_method<&ChoiceRelease>(talk);
   auto* choice = pas::construct_call<fTalk::TfTalkA>(fTalk::TfTalkA_Create);
-  row->UserValue = e2e5_pointer_payload::Register(talk, choice);
+  row->UserValue = pointer_payload::Register(talk, choice);
   assert(!ui::Callable(row)); // Greyed choice with neither original transaction is not selectable.
   choice->Callback = pas::bind_static_method<&ChoiceResult>(talk);
   assert(ui::Callable(row)); ui::Activate(row); assert(choice_edge == 2);
   choices->ControlName = pas::WideString(u"OtherPanel");
   assert(!ui::Callable(row)); // Dual-edge controls outside audited dialog rows retain cursor fallback.
-  e2e5_pointer_payload::ReleaseOwner(talk);
+  pointer_payload::ReleaseOwner(talk);
   pas::free(choice); pas::free(talk);
   auto* save = pas::construct_call<fSaveManager::TfSaveManager>(GI_MessageLoop::TMessageLoopGI_Create);
   save->SelectedSlot = -1;

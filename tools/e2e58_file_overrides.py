@@ -26,7 +26,7 @@ def apply_file(text: str) -> str:
     marker = '        ReleaseHandle();\n        return Size;'
     assert text.count(marker) == 1
     text = text.replace(marker, '        return Size;')
-    return '#include "e2e58_file_lock.hpp"\n' + text
+    return '#include "file_lock.hpp"\n' + text
 
 
 def apply_data(text: str) -> str:
@@ -38,4 +38,4 @@ def apply_data(text: str) -> str:
                         '        srhd_awa::platform::FileLockGuard e2e_data_lock(FileLock);')
     body = body.replace('                pas::critical_leave(FileLock);', '')
     body = body.replace('            pas::critical_leave(FileLock);', '')
-    return '#include "e2e58_file_lock.hpp"\n' + text[:start] + body + text[end:]
+    return '#include "file_lock.hpp"\n' + text[:start] + body + text[end:]
