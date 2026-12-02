@@ -47,7 +47,7 @@ struct Targets {Presentation value;explicit Targets(const Presentation& p):value
 inline bool SamePresentationStorage(const Presentation& a,const Presentation& b)noexcept{
     return a.BackBufferWidth==b.BackBufferWidth && a.BackBufferHeight==b.BackBufferHeight &&
         a.BackBufferCount==b.BackBufferCount && a.BackBufferFormat==b.BackBufferFormat &&
-        a.AutoDepthStencilFormat==b.AutoDepthStencilFormat && a.PresentationInterval==b.PresentationInterval &&
+        a.AutoDepthStencilFormat==b.AutoDepthStencilFormat &&
         a.hDeviceWindow==b.hDeviceWindow;
 }
 class Driver {

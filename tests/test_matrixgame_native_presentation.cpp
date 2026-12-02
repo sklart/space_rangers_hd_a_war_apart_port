@@ -57,6 +57,12 @@ int main(){
         display.calls.clear();
         assert(owner.Reset(immediate)==0 && display.attached!=first);
         assert(display.calls==std::vector<char>({'A','Q','D','T'}));
+        const auto attached=display.attached;
+        auto synchronized=immediate;
+        synchronized.PresentationInterval=1;
+        display.calls.clear();
+        assert(owner.Reset(synchronized)==0 && display.attached==attached);
+        assert(display.calls==std::vector<char>{'Q'} && owner.Active()->value==synchronized);
         owner.Release();
     }
     for(unsigned samples=0;samples<=16;++samples)assert(n::Multisample(0,1,p::PixelFormat::Argb8,true,samples)==(samples?n::NotAvailable:0));

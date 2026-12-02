@@ -278,6 +278,11 @@ struct DekoDevice::Impl: presentation::Driver {
         defaults->vertex.Viewport({0,0,planned.BackBufferWidth,planned.BackBufferHeight,0,1});
         auto [color,depth]=MakePresentationSurfaces(active.images,planned);
         Quiesce();
+        const auto swap_interval=[](const Presentation& p){
+            return p.PresentationInterval==0x80000000u?0u:1u;
+        };
+        if(swap_interval(value.value)!=swap_interval(planned))
+            CheckNx(nwindowSetSwapInterval(&window.NativeWindow(),swap_interval(planned)),"native swap interval");
         screenshot_frame.Invalidate();
         early_submission.Reset();
         value.value=planned;
@@ -712,6 +717,8 @@ struct DekoDevice::Impl: presentation::Driver {
         Presentation initial{};initial.BackBufferWidth=extent.right;initial.BackBufferHeight=extent.bottom;
         initial.BackBufferFormat=PixelFormat::Argb8;initial.hDeviceWindow=window.Identity();initial.Windowed=true;initial.SwapEffect=1;
         initial.EnableAutoDepthStencil=true;initial.AutoDepthStencilFormat=PixelFormat::Depth24Stencil8;initial.PresentationInterval=1;initial.Flags=2;
+        // Keep enough scanout images for a later change to immediate presentation.
+        initial.BackBufferCount=3;
         initial=presentation::Plan(initial,window.Identity(),0);
         CheckDeviceResult(presentation_state.Reset(initial),"native initial presentation");
         texture_store=std::make_unique<native_texture::DekoTextureStore>(device,queue,texture_bytes);
@@ -733,7 +740,12 @@ struct DekoDevice::Impl: presentation::Driver {
     }
     DeviceResult Reset(Presentation& request,std::uint32_t refresh=0)noexcept{
         Presentation planned;
-        try{planned=presentation::Plan(request,window.Identity(),refresh);}
+        try{
+            planned=request;
+            if(!planned.BackBufferCount && presentation_state.Active())
+                planned.BackBufferCount=Targets().value.BackBufferCount;
+            planned=presentation::Plan(planned,window.Identity(),refresh);
+        }
         catch(const std::invalid_argument&){return presentation::InvalidCall;}
         catch(...){return presentation::NotAvailable;}
         const auto result=presentation_state.Reset(planned);if(result==DeviceSuccess)request=planned;return result;
@@ -1288,20 +1300,25 @@ CreationParameters DekoDevice::ReadCreationParameters(){
     // Windows CPU/mixed vertex-processing creation flags are impersonated.
     return {0,1,0,impl_->window.Identity()};
 }
+static std::uint32_t MeasureDisplayRefresh(ViDisplay& display){
+    Event event{};
+    CheckNx(viGetDisplayVsyncEvent(&display,&event),"viGetDisplayVsyncEvent");
+    struct EventOwner {Event& event;~EventOwner(){eventClose(&event);}} event_owner{event};
+    std::array<std::uint64_t,9> timestamps{};
+    for(auto& timestamp:timestamps){
+        if(!event.autoclear)CheckNx(eventClear(&event),"display VBlank clear");
+        CheckNx(eventWait(&event,250'000'000),"display VBlank wait");
+        timestamp=srhd_awa::platform::clock::Nanoseconds();
+    }
+    return presentation::RefreshFromVblanks(timestamps);
+}
 DisplayMode DekoDevice::ReadAdapterDisplayMode(std::uint32_t adapter){
     if(adapter)throw std::invalid_argument("native adapter ordinal");
     if(!impl_->window.display_)throw Unsupported("native display query requires explicit VI display/window binding");
     impl_->window.WaitForDrawable();auto& display=impl_->window.display_->impl_->backend.display;
     diagnostic::Record("begin","VI.owner.query_mode","reuse live display; no reopen/close");
-    s32 width{},height{},after_width{},after_height{};CheckNx(viGetDisplayResolution(&display,&width,&height),"viGetDisplayResolution");
+    s32 width{},height{};CheckNx(viGetDisplayResolution(&display,&width,&height),"viGetDisplayResolution");
     if(width<=0 || height<=0 || width>16384 || height>16384)throw std::invalid_argument("native VI display extent");
-    Event event{};CheckNx(viGetDisplayVsyncEvent(&display,&event),"viGetDisplayVsyncEvent");
-    struct EventOwner {Event& event;~EventOwner(){eventClose(&event);}} event_owner{event};
-    std::array<std::uint64_t,9> timestamps{};
-    for(auto& timestamp:timestamps){if(!event.autoclear)CheckNx(eventClear(&event),"display VBlank clear");
-        CheckNx(eventWait(&event,250'000'000),"display VBlank wait");timestamp=srhd_awa::platform::clock::Nanoseconds();}
-    CheckNx(viGetDisplayResolution(&display,&after_width,&after_height),"VI display resolution recheck");
-    if(width!=after_width || height!=after_height)throw Unsupported("display mode changed during native query");
     // VI does not return a D3D scanout format. Report the actual native layer
     // buffer format, which is what ApplyVideoParams can choose/reset here.
     const auto format=impl_->window.NativeWindow().format;PixelFormat native;
@@ -1309,15 +1326,26 @@ DisplayMode DekoDevice::ReadAdapterDisplayMode(std::uint32_t adapter){
     else if(format==PIXEL_FORMAT_RGBX_8888)native=PixelFormat::Xrgb8;
     else if(format==PIXEL_FORMAT_RGB_565)native=PixelFormat::Rgb565;
     else throw Unsupported("native layer display format unsupported");
-    const auto refresh=presentation::RefreshFromVblanks(timestamps);
-    diagnostic::Metric("VI.display_width",width);diagnostic::Metric("VI.display_height",height);diagnostic::Metric("VI.refresh_hz",refresh);
+    diagnostic::Metric("VI.display_width",width);diagnostic::Metric("VI.display_height",height);
     diagnostic::Record("ok","VI.owner.query_mode");
-    return {unsigned(width),unsigned(height),refresh,native};
+    // Zero lets VI retain the system-selected timing without opening a VBlank event.
+    return {unsigned(width),unsigned(height),0,native};
 }
 DeviceResult DekoDevice::CheckMultisample(std::uint32_t adapter,std::uint32_t type,PixelFormat format,bool windowed,std::uint32_t samples){return presentation::Multisample(adapter,type,format,windowed,samples);}
 DeviceResult DekoDevice::ResetPresentation(Presentation& value){
     if(!impl_->state.Outstanding())throw Unsupported("native Reset requires captured presentation owner");
-    const auto refresh=value.FullScreen_RefreshRateInHz?ReadAdapterDisplayMode(0).RefreshRate:0;
+    std::uint32_t refresh{};
+    if(value.FullScreen_RefreshRateInHz){
+        if(!impl_->window.display_)return presentation::NotAvailable;
+        try {
+            impl_->window.WaitForDrawable();
+            refresh=MeasureDisplayRefresh(impl_->window.display_->impl_->backend.display);
+            diagnostic::Metric("VI.refresh_hz",refresh);
+        } catch(const std::exception& error) {
+            std::fprintf(stderr,"[MATRIX_PRESENT] explicit refresh unavailable: %s\n",error.what());
+            return presentation::NotAvailable;
+        }
+    }
     const auto result=impl_->Reset(value,refresh);
     std::fprintf(stderr,"native presentation Reset %ux%u result=%08x\n",value.BackBufferWidth,value.BackBufferHeight,unsigned(result));return result;
 }

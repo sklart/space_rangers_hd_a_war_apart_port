@@ -121,10 +121,14 @@ void RangersBridge::Reset() {
   while (!impl_->sounds.empty()) FreeSound({impl_->sounds.begin()->first});
 }
 DisplaySettings ReadSettings(const Robot::TRobotDisplaySettingsPrefix& v) {
-  return {v.Direct3D, v.Device, v.ShowStencilShadows != 0, v.ShowProjShadows != 0,
+  DisplaySettings settings{v.Direct3D, v.Device, v.ShowStencilShadows != 0, v.ShowProjShadows != 0,
       v.SelectEx != 0, v.LandTexturesGloss != 0, v.ObjTexturesGloss != 0, v.SoftwareCursor != 0,
       v.Sky, v.RobotShadow, v.ColorDepth, v.ScreenWidth, v.ScreenHeight, v.RefreshRate,
       v.Brightness, v.Contrast, v.FSAASamples, v.Anisotropy, v.MaxDistance, v.VSync != 0};
+#ifdef __SWITCH__
+  settings.refresh_rate = 0;
+#endif
+  return settings;
 }
 BattleStatistics ReadStatistics(const aGalaxyStruct::TPlanetBattleStatistics& v) {
   return {v.SignedTimeMs, v.RobotsBuilt, v.RobotsDestroyed, v.TurretsBuilt, v.TurretsDestroyed, v.BuildingsDestroyed};

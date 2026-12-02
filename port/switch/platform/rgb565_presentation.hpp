@@ -16,7 +16,17 @@ public:
 namespace rgb565_detail {
 inline Rgb565Presenter* presenter{};
 inline std::thread::id owner{};
+inline thread_local int screen{};
 }
+class Rgb565ScreenScope {
+    int previous_ = rgb565_detail::screen;
+public:
+    explicit Rgb565ScreenScope(int screen) { rgb565_detail::screen = screen; }
+    ~Rgb565ScreenScope() { rgb565_detail::screen = previous_; }
+    Rgb565ScreenScope(const Rgb565ScreenScope&) = delete;
+    Rgb565ScreenScope& operator=(const Rgb565ScreenScope&) = delete;
+};
+inline int CurrentRgb565Screen() noexcept { return rgb565_detail::screen; }
 class Rgb565PresentationScope {
  Rgb565Presenter* presenter_;
 public:

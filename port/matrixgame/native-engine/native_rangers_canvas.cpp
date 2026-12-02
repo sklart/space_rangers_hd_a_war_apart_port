@@ -8,14 +8,16 @@
 #include "native_diagnostic_journal.hpp"
 #include "transition_backend.hpp"
 #include "../../switch/platform/rgb565_presentation.hpp"
+#include <algorithm>
 #include <cstdio>
 namespace srhd_awa::matrixgame {
 namespace p=platform3g;
 namespace renderer=srhd_awa::platform::renderer_platform;
 struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
  p::DekoDevice& device;
- profile_clock::Timestamp perf_start{};
- std::uint64_t perf_frames{},perf_copy_us{},perf_present_us{},perf_total_us{};
+ profile_clock::Timestamp perf_start{},perf_previous_frame{};
+ std::uint64_t perf_frames{},perf_copy_us{},perf_present_us{},perf_total_us{},perf_max_gap_us{};
+ int perf_screen{};
  struct Texture {
   IDirect3DTexture9* value{};
   int width{},height{};
@@ -32,7 +34,14 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
  void CompleteLoadingProgress()override{transition::RefreshLoadingCapture(device);}
  renderer::PresentationDiagnostics Present(const void* pixels,int pitch,int width,int height)override{
   const auto frame_start=profile_clock::Now();
+  const auto screen=renderer::CurrentRgb565Screen();
+  if(screen!=perf_screen){
+   perf_screen=screen;
+   perf_frames=perf_copy_us=perf_present_us=perf_total_us=perf_max_gap_us=0;
+  }
   if(!perf_frames)perf_start=frame_start;
+  else perf_max_gap_us=std::max(perf_max_gap_us,profile_clock::ElapsedMicroseconds(perf_previous_frame,frame_start));
+  perf_previous_frame=frame_start;
   if(!pixels)throw std::invalid_argument("native Rangers canvas pixels missing");
   // Never let this presenter's rollback cancel a frame owned by MatrixGame.
   if(device.HasNativeFrame())throw std::logic_error("native frame already acquired");
@@ -89,10 +98,11 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   perf_total_us+=profile_clock::ElapsedMicroseconds(frame_start,end);
   if(profile_clock::HasElapsedMilliseconds(perf_start,end,5000)){
    const auto elapsed=profile_clock::ElapsedMicroseconds(perf_start,end);
-   std::printf("[UI_PERF] frames=%llu elapsed_us=%llu fps=%.2f avg_prepare_us=%llu avg_present_us=%llu avg_canvas_us=%llu\n",
-    (unsigned long long)perf_frames,(unsigned long long)elapsed,double(perf_frames)*1'000'000.0/double(elapsed),
-    (unsigned long long)(perf_copy_us/perf_frames),(unsigned long long)(perf_present_us/perf_frames),(unsigned long long)(perf_total_us/perf_frames));
-   perf_frames=perf_copy_us=perf_present_us=perf_total_us=0;
+   std::printf("[UI_PERF] screen=%d frames=%llu elapsed_us=%llu fps=%.2f avg_prepare_us=%llu avg_present_us=%llu avg_canvas_us=%llu max_frame_gap_us=%llu\n",
+    perf_screen,(unsigned long long)perf_frames,(unsigned long long)elapsed,double(perf_frames)*1'000'000.0/double(elapsed),
+    (unsigned long long)(perf_copy_us/perf_frames),(unsigned long long)(perf_present_us/perf_frames),(unsigned long long)(perf_total_us/perf_frames),
+    (unsigned long long)perf_max_gap_us);
+   perf_frames=perf_copy_us=perf_present_us=perf_total_us=perf_max_gap_us=0;
   }
   return {true,true,true,ow,oh,plan.x,plan.y,plan.draw_width,plan.draw_height};
  }

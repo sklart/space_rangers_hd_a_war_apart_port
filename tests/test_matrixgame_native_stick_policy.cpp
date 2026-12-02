@@ -75,6 +75,10 @@ int main(){
  assert(MenuCaptionWithoutShortcut(u"Exit to menu (E)")==u"Exit to menu");
  assert(MenuCaptionWithoutShortcut(u"Выход в меню (В)")==u"Выход в меню");
  assert(MenuCaptionWithoutShortcut(u"Назад (Esc) ")==u"Назад");
+ assert(MenuCaptionWithoutShortcut(u"ЗАГРУЗИТЬ\u00a0(F3)\r\n")==u"ЗАГРУЗИТЬ");
+ assert(MenuCaptionWithoutShortcut(u"СОХРАНИТЬ  (F2)")==u"СОХРАНИТЬ");
+ assert(MenuCaptionWithoutShortcut(u"Help (F12)")==u"Help");
+ assert(MenuCaptionWithoutShortcut(u"Sector (F13)")==u"Sector (F13)");
  assert(MenuCaptionWithoutShortcut(u"New Game (Hard)")==u"New Game (Hard)");
  assert(MenuCaptionWithoutShortcut(u"Save ()")==u"Save ()");
  assert(MenuCaptionWithoutShortcut(L"CONTINUE (ESC)")==L"CONTINUE");

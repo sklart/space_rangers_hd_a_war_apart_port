@@ -762,25 +762,28 @@
  #include "layout/fGameMenu.hpp"
  #include "types/EC_BlockPar.hpp"
  #include "types/EC_Buf.hpp"
-@@ -82,6 +87,17 @@
+@@ -82,6 +87,20 @@
      }
  
      void TfGameMenu::OnOpen() {
 +#if defined(__SWITCH__)
-+        auto* menu = GetByName(u"MainPanel"sv);
-+        for (auto name : {u"Resume"sv, u"Save"sv, u"Load"sv, u"Settings"sv, u"Help"sv, u"Exit"sv, u"Close"sv, u"Achievements"sv}) {
-+            auto* button = pas::class_cast_if<GI_GraphButton::TGraphButtonGI*>(menu->FindByNameRecursive(name));
-+            if (!button || !button->CaptionLabel) continue;
-+            const auto caption = button->CaptionLabel->GetText();
-+            const auto trimmed = srhd_awa::platform::MenuCaptionWithoutShortcut(pas::view(caption));
-+            if (trimmed.size() != pas::view(caption).size())
-+                button->SetCaption(pas::WideString(trimmed));
-+        }
++        // Layouts can attach captions to a button or supply independent labels.
++        const auto hide_shortcuts = [](auto&& visit, GI_MessageLoop::TObjectGI* control) -> void {
++            if (auto* label = pas::class_cast_if<GI_Label::TLabelGI*>(control)) {
++                const auto caption = label->GetText();
++                const auto trimmed = srhd_awa::platform::MenuCaptionWithoutShortcut(pas::view(caption));
++                if (trimmed.size() != pas::view(caption).size())
++                    label->SetText(pas::WideString(trimmed));
++            }
++            for (auto* child = control->FirstChild; child; child = child->NextSibling)
++                visit(visit, child);
++        };
++        hide_shortcuts(hide_shortcuts, GetByName(u"Resume"sv)->Parent);
 +#endif
          if (GR_Main::AuxRenderBuffer->GetPixels() == nullptr) {
              GR_Main::CaptureScreenBackground(true, 0);
          }
-@@ -125,10 +141,20 @@
+@@ -125,10 +144,20 @@
      }
  
      void TfGameMenu::HelpClicked(GI_MessageLoop::TObjectGI* Sender) {
