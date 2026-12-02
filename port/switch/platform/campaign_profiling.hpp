@@ -8,14 +8,14 @@ inline constexpr bool Enabled = true;
 #endif
 }
 
-#if !defined(SRHD_CAMPAIGN_PROFILING) || SRHD_CAMPAIGN_PROFILING
 #include "clock.hpp"
 #include "galaxy_generation_state.hpp"
-#include "units/GlobalsV.hpp"
 #include <array>
 #include <atomic>
 #include <cstdio>
 
+#if !defined(SRHD_CAMPAIGN_PROFILING) || SRHD_CAMPAIGN_PROFILING
+#include "units/GlobalsV.hpp"
 #if defined(SRHD_RANGERS_DISABLE_LEGACY_PROFILING)
 #include "diagnostics.hpp"
 #else
@@ -35,13 +35,20 @@ inline void Write([[maybe_unused]] const char* event, const char* detail) noexce
 #endif
 
 namespace srhd_awa::platform::e2e58_generation_profile {
-#if !defined(SRHD_CAMPAIGN_PROFILING) || SRHD_CAMPAIGN_PROFILING
+#if defined(__SWITCH__) || !defined(SRHD_CAMPAIGN_PROFILING) || SRHD_CAMPAIGN_PROFILING
 struct Counters {
   std::atomic<std::uint64_t> calls{}, samples{}, microseconds{};
 };
 inline std::array<Counters, 6> counters;
 inline constexpr const char* names[] = {"star-day", "star-prepare", "ship-day",
                                        "ship-logic", "equipment", "bonus"};
+inline void Reset() noexcept {
+  for (auto& counter : counters) {
+    counter.calls.store(0, std::memory_order_relaxed);
+    counter.samples.store(0, std::memory_order_relaxed);
+    counter.microseconds.store(0, std::memory_order_relaxed);
+  }
+}
 class Scope {
   unsigned id_;
   bool sampled_{};
@@ -69,7 +76,7 @@ inline void Flush() noexcept {
         names[i], static_cast<unsigned long long>(c.calls.load(std::memory_order_relaxed)),
         static_cast<unsigned long long>(c.samples.load(std::memory_order_relaxed)),
         static_cast<unsigned long long>(c.microseconds.load(std::memory_order_relaxed)));
-    campaign_profiling::Write("generation_sample", line);
+    galaxy_generation_state::Log(diagnostics::Level::Info, line);
   }
 }
 #else
@@ -78,6 +85,7 @@ public:
   explicit constexpr Scope(unsigned) noexcept {}
 };
 inline constexpr void Flush() noexcept {}
+inline constexpr void Reset() noexcept {}
 #endif
 }
 
@@ -130,7 +138,6 @@ public:
 #else
     stage_log::Log(detail);
 #endif
-    generation_profiler::Flush();
     star_sum_us = 0;
     turn_sum_us = 0;
     turns = 0;

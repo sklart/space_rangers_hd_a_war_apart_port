@@ -27,6 +27,9 @@
 #include <fcntl.h>
 #include <unistd.h>
 #endif
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
 
 namespace srhd_awa::platform::quicksave {
 namespace {
@@ -113,6 +116,7 @@ bool SyncFile(const fs::path& path) {
 struct CopyFailure {
     const char* phase{"none"};
     std::uint64_t copied{};
+    std::uint32_t filesystem_result{};
 };
 
 // Hex preserves the actual native UTF-8 path bytes, including any unexpected
@@ -139,10 +143,37 @@ bool CopyBytesExclusive(const fs::path& from, const fs::path& to,
 #else
     FILE* input = std::fopen(from.c_str(), "rb");
     if (!input) { failure.phase = "source-open"; ec = {errno, std::generic_category()}; return false; }
-    const int fd = ::open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+    int flags = O_WRONLY | O_CREAT | O_EXCL;
+#ifdef __SWITCH__
+    const auto& target = to.native();
+    if (target.starts_with("sdmc:/")) {
+        auto* filesystem = fsdevGetDeviceFileSystem("sdmc");
+        if (!filesystem) {
+            failure.phase = "destination-mount";
+            ec = {ENODEV, std::generic_category()};
+            std::fclose(input);
+            return false;
+        }
+        // Separate exclusive creation from opening an existing file. Pass
+        // the canonical absolute path directly to the mounted SD service.
+        const auto result = fsFsCreateFile(filesystem, target.c_str() + 5, 0, 0);
+        if (R_FAILED(result)) {
+            failure.phase = "destination-create";
+            failure.filesystem_result = result;
+            ec = {EIO, std::generic_category()};
+            std::fclose(input);
+            return false;
+        }
+        flags = O_WRONLY;
+    }
+#endif
+    const int fd = ::open(to.c_str(), flags, 0600);
     if (fd < 0) {
-        failure.phase = "destination-create";
+        failure.phase = (flags & O_CREAT) ? "destination-create" : "destination-open";
         ec = {errno, std::generic_category()};
+#ifdef __SWITCH__
+        failure.filesystem_result = fsdevGetLastResult();
+#endif
         std::fclose(input);
         return false;
     }
@@ -206,6 +237,7 @@ bool CopyVerified(const fs::path& from, const fs::path& to,
         error = std::string(operation) + ": byte copy failed: " + ec.message() +
                 ", phase=" + failure.phase + ", error_code=" + std::to_string(ec.value()) +
                 ", copied=" + std::to_string(failure.copied) +
+                ", filesystem_result=" + std::to_string(failure.filesystem_result) +
                 ", source_utf8_hex=" + PathBytes(from) + ", target_utf8_hex=" + PathBytes(to);
         return false;
     }
