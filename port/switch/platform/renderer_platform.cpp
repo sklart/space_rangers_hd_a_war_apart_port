@@ -784,7 +784,7 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
   }
 #else
 #if defined(E2E5_HOST_SDL_WINDOW)
-  if (hostview_sdl::Enabled() &&
+  if (hostview_sdl::PresentationEnabled() &&
       (!g_native_window || !hostview_sdl::presenter.Present(
           static_cast<SDL_Window*>(g_native_window), pixels, pitch, width, height))) {
     std::fprintf(stderr, "HostView SDL presentation failed: %s\n", SDL_GetError());

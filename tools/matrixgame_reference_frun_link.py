@@ -12,9 +12,10 @@ def main():
  parser.add_argument('--engine',type=Path,default=BASE/'native-windows-run')
  parser.add_argument('--rangers',type=Path,default=BASE/'rangers-windows-2')
  parser.add_argument('--okgf',type=Path,default=BASE/'okgf-windows/okgf.lib')
+ parser.add_argument('--deps-root',type=Path,default=BASE)
  parser.add_argument('--scenario',type=Path)
  parser.add_argument('--window-driver',type=Path)
- args=parser.parse_args();out=args.output.resolve();engine_build=args.engine.resolve()
+ args=parser.parse_args();out=args.output.resolve();engine_build=args.engine.resolve();deps=args.deps_root.resolve()
  if (ROOT/'build').resolve() not in out.parents:parser.error('--output must be under build')
  if out.exists():raise RuntimeError('reference link output already exists')
  out.mkdir(parents=True);env=environment(out);env['VSLANG']='1033';result={'status':'INCOMPLETE','commands':[]}
@@ -33,12 +34,14 @@ def main():
   engine=ROOT/'port/matrixgame/native-engine'
   (out/'hosted_map_build.hpp').write_text('inline constexpr char hosted_map_source_sha[]="'+sha(scenario)+'";\n',encoding='utf8')
   extra=[tree/'MatrixLib/3G',tree/'MatrixLib/Base',tree/'MatrixLib/Bitmap',tree/'MatrixGame/src',tree/'MatrixGame',
-         tree/'MatrixGame/src/Logic',tree/'MatrixGame/src/Effects',core,BASE/'deps/d3dx/build/native/include',
-         ROOT/'port/matrixgame/third_party/directxmath/Inc',ROOT/'port/matrixgame/deko',out,ROOT/'tests']
+         tree/'MatrixGame/src/Logic',tree/'MatrixGame/src/Effects',core,deps/'deps/d3dx/build/native/include',
+         ROOT/'port/matrixgame/third_party/directxmath/Inc',ROOT/'port/matrixgame/deko',out,ROOT/'tests',ROOT/'tools']
   if not product:extra.append(OLD)
   flags=['/I'+str(p) for p in extra]+host['flags']+['/DMATRIXGAME_CAMPAIGN_SQUAD=1','/DMATRIXGAME_CAMPAIGN_HEAVY_DESIGN=1',
           '/DMATRIXGAME_GOV_DIFFICULTY=3','/DMATRIXGAME_CAMPAIGN_DIFFICULTY=0']
   sources=[scenario.resolve(),window_driver.resolve(),engine/'rangers_caller_presentation.cpp',tree/'MatrixGame/src/OriginalWindowsFrame.cpp',ROOT/'tests/matrixgame_rangers_reference_window.cpp']
+  if product:
+   sources.append(ROOT/'tests/hostview/matrixgame_interactive.cpp')
   result['test_sources_sha256']={str(path.relative_to(ROOT)):sha(path) for path in sources}
   objects=[]
   for source in sources:
@@ -50,9 +53,9 @@ def main():
   libraries=[engine_build/name for name in ('matrixgame-native-rangers-interface.lib','matrixgame-native-rangers-run.lib',
       'matrixgame-native-cache.lib','matrixgame-native-vector-object.lib','matrixgame-material-combiner.lib',
       'matrixgame-native-navigation.lib','core/matrixgame-native-core.lib')]+[args.okgf.resolve(),
-      BASE/'deps/sdl2/SDL2-2.30.11/lib/x64/SDL2.lib',BASE/'audio-libs/prefix/lib/vorbisfile.lib',
-      BASE/'audio-libs/prefix/lib/vorbis.lib',BASE/'audio-libs/prefix/lib/ogg.lib',BASE/'image-libs/png/libpng16_static.lib',
-      BASE/'image-libs/jpeg/jpeg-static.lib',BASE/'image-libs/zlib/zs.lib',BASE/'deps/d3dx/build/native/release/lib/x64/d3dx9.lib']
+      deps/'deps/sdl2/SDL2-2.30.11/lib/x64/SDL2.lib',deps/'audio-libs/prefix/lib/vorbisfile.lib',
+      deps/'audio-libs/prefix/lib/vorbis.lib',deps/'audio-libs/prefix/lib/ogg.lib',deps/'image-libs/png/libpng16_static.lib',
+      deps/'image-libs/jpeg/jpeg-static.lib',deps/'image-libs/zlib/zs.lib',deps/'deps/d3dx/build/native/release/lib/x64/d3dx9.lib']
   assert all(p.is_file() for p in objects+libraries)
   result['linked_libraries_sha256']={str(path.relative_to(ROOT)):sha(path) for path in libraries}
   if product:

@@ -1,0 +1,426 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "assert_checkpoint",
+      "field": "paused",
+      "equals": true
+    },
+    {
+      "op": "press",
+      "buttons": [
+        "A"
+      ],
+      "ms": 160
+    },
+    {
+      "op": "wait_frames",
+      "count": 2
+    },
+    {
+      "op": "assert_checkpoint",
+      "field": "paused",
+      "equals": false
+    },
+    {
+      "op": "press",
+      "buttons": [
+        "PLUS"
+      ],
+      "ms": 140
+    },
+    {
+      "op": "wait_frames",
+      "count": 2
+    },
+    {
+      "op": "assert_checkpoint",
+      "field": "paused",
+      "equals": true
+    },
+    {
+      "op": "press",
+      "buttons": [
+        "PLUS"
+      ],
+      "ms": 140
+    },
+    {
+      "op": "wait_frames",
+      "count": 2
+    },
+    {
+      "op": "assert_checkpoint",
+      "field": "paused",
+      "equals": false
+    },
+    {
+      "op": "shot",
+      "name": "battle-resumed"
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "turret_focus"
+    },
+    {
+      "op": "wait_frames",
+      "count": 2
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "turret_owner"
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "turret_menu"
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "turret_type"
+    },
+    {
+      "op": "mark_checkpoint"
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "turret_place"
+    },
+    {
+      "op": "wait_frames",
+      "count": 2
+    },
+    {
+      "op": "press",
+      "buttons": [
+        "A"
+      ]
+    },
+    {
+      "op": "wait_checkpoint_delta",
+      "field": "turrets",
+      "minimum_delta": 1
+    },
+    {
+      "op": "wait_checkpoint_delta",
+      "field": "resources",
+      "minimum_delta": -1
+    },
+    {
+      "op": "wait_checkpoint_delta",
+      "field": "turrets_built",
+      "minimum_delta": 1
+    },
+    {
+      "op": "shot",
+      "name": "turret-built"
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "base_focus"
+    },
+    {
+      "op": "wait_frames",
+      "count": 2
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "base"
+    },
+    {
+      "op": "wait_checkpoint",
+      "field": "selection",
+      "equals": 5
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "robot_menu"
+    },
+    {
+      "op": "wait_checkpoint",
+      "field": "paused",
+      "equals": true
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "quantity_up"
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "robot_build"
+    },
+    {
+      "op": "wait_checkpoint",
+      "field": "robots",
+      "equals": 2
+    },
+    {
+      "op": "press",
+      "buttons": [
+        "MINUS"
+      ]
+    },
+    {
+      "op": "wait_checkpoint",
+      "field": "selected_robots",
+      "equals": 1
+    },
+    {
+      "op": "down",
+      "buttons": [
+        "ZL"
+      ]
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "unselected_robot"
+    },
+    {
+      "op": "up",
+      "buttons": [
+        "ZL"
+      ]
+    },
+    {
+      "op": "wait_checkpoint",
+      "field": "selected_robots",
+      "equals": 2
+    },
+    {
+      "op": "touch",
+      "x": 105,
+      "y": 662
+    },
+    {
+      "op": "press",
+      "buttons": [
+        "B"
+      ]
+    },
+    {
+      "op": "wait_checkpoint",
+      "field": "order",
+      "equals": 1
+    },
+    {
+      "op": "assert_checkpoint",
+      "field": "ordered_robots",
+      "equals": 2
+    },
+    {
+      "op": "mark_checkpoint"
+    },
+    {
+      "op": "wait_checkpoint_delta",
+      "field": "robot_y",
+      "minimum_delta": -30
+    },
+    {
+      "op": "shot",
+      "name": "squad-moving"
+    },
+    {
+      "op": "touch",
+      "x": 153,
+      "y": 654
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "attack"
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "hostile"
+    },
+    {
+      "op": "wait_checkpoint",
+      "field": "order",
+      "equals": 3
+    },
+    {
+      "op": "assert_checkpoint",
+      "field": "ordered_robots",
+      "equals": 2
+    },
+    {
+      "op": "shot",
+      "name": "squad-attack"
+    },
+    {
+      "op": "press",
+      "buttons": [
+        "MINUS"
+      ]
+    },
+    {
+      "op": "wait_checkpoint",
+      "field": "selected_robots",
+      "equals": 1
+    },
+    {
+      "op": "wait_checkpoint",
+      "field": "robot_mobile",
+      "equals": true
+    },
+    {
+      "op": "press",
+      "buttons": [
+        "X"
+      ]
+    },
+    {
+      "op": "wait_checkpoint",
+      "field": "mode",
+      "equals": 1
+    },
+    {
+      "op": "wait_frames",
+      "count": 4
+    },
+    {
+      "op": "sample",
+      "buttons": [],
+      "left": [
+        0,
+        0
+      ],
+      "right": [
+        -25500,
+        14500
+      ],
+      "touch": null
+    },
+    {
+      "op": "wait",
+      "ms": 510
+    },
+    {
+      "op": "sample",
+      "buttons": [],
+      "left": [
+        0,
+        0
+      ],
+      "right": [
+        0,
+        0
+      ],
+      "touch": null
+    },
+    {
+      "op": "mark_checkpoint"
+    },
+    {
+      "op": "sample",
+      "buttons": [
+        "ZR"
+      ],
+      "left": [
+        28000,
+        26000
+      ],
+      "right": [
+        6500,
+        2500
+      ],
+      "touch": null
+    },
+    {
+      "op": "wait",
+      "ms": 850
+    },
+    {
+      "op": "sample",
+      "buttons": [],
+      "left": [
+        0,
+        0
+      ],
+      "right": [
+        0,
+        0
+      ],
+      "touch": null
+    },
+    {
+      "op": "shot",
+      "name": "manual-robot"
+    },
+    {
+      "op": "assert_checkpoint_changed",
+      "field": "robot_heading_x"
+    },
+    {
+      "op": "assert_checkpoint_changed",
+      "field": "pointer_x"
+    },
+    {
+      "op": "assert_checkpoint_changed",
+      "field": "robot_y"
+    },
+    {
+      "op": "touch_observed_target",
+      "target": "aim"
+    },
+    {
+      "op": "wait_frames",
+      "count": 2
+    },
+    {
+      "op": "sample",
+      "buttons": [
+        "ZR"
+      ],
+      "left": [
+        0,
+        26000
+      ],
+      "right": [
+        0,
+        3700
+      ],
+      "touch": null
+    },
+    {
+      "op": "wait_checkpoint",
+      "field": "fire_order",
+      "equals": true
+    },
+    {
+      "op": "wait",
+      "ms": 2300
+    },
+    {
+      "op": "sample",
+      "buttons": [],
+      "left": [
+        0,
+        0
+      ],
+      "right": [
+        0,
+        0
+      ],
+      "touch": null
+    },
+    {
+      "op": "assert_checkpoint",
+      "field": "weapon_fired",
+      "equals": true
+    },
+    {
+      "op": "shot",
+      "name": "manual-fire"
+    },
+    {
+      "op": "press",
+      "buttons": [
+        "X"
+      ]
+    },
+    {
+      "op": "wait_checkpoint",
+      "field": "mode",
+      "equals": 0
+    }
+  ]
+}

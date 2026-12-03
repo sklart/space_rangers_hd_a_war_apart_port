@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "steps": [
+    {"op": "press", "buttons": ["A"], "ms": 160},
+    {"op": "wait_frames", "count": 2},
+    {"op": "touch_observed_target", "target": "turret_focus"},
+    {"op": "wait_frames", "count": 2},
+    {"op": "touch_observed_target", "target": "turret_owner"},
+    {"op": "touch_observed_target", "target": "turret_menu"},
+    {"op": "touch_observed_target", "target": "turret_type"},
+    {"op": "mark_checkpoint"},
+    {"op": "touch_observed_target", "target": "turret_place"},
+    {"op": "wait_frames", "count": 2},
+    {"op": "press", "buttons": ["A"]},
+    {"op": "wait_checkpoint_delta", "field": "turrets", "minimum_delta": 1},
+    {"op": "wait_checkpoint_delta", "field": "resources", "minimum_delta": -1},
+    {"op": "wait_checkpoint_delta", "field": "turrets_built", "minimum_delta": 1},
+    {"op": "shot", "name": "turret-built"}
+  ]
+}

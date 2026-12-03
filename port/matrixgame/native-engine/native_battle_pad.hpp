@@ -43,6 +43,12 @@ public:
         return true;
     }
 
+    void BlockHeld(std::uint64_t buttons, bool left_displaced, bool right_displaced) noexcept {
+        held_.Block(buttons);
+        left_.Accept(left_displaced, true);
+        right_.Accept(right_displaced, true);
+    }
+
 private:
     BattlePadContext context_{BattlePadContext::Battle};
     platform::HeldUntilRelease<std::uint64_t> held_;

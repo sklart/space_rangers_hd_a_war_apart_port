@@ -469,7 +469,7 @@ def main() -> int:
             raise RuntimeError("Host ELF is missing a GNU Build ID")
         report.update(target="host", profile="release" if args.profile == "optimized" else args.profile,
                       compiler=compiler, build_id=build_id.group(1),
-                      hostview_protocol=2,
+                      hostview_protocol=3,
                       hostview_header_sha256={
                           name: hashlib.sha256((SWITCH / "platform" / name).read_bytes()).hexdigest()
                           for name in ("hostview_sdl.hpp", "host_frame_capture.hpp")

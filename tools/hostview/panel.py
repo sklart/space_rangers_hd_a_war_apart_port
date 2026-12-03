@@ -16,6 +16,51 @@ from .scenario import SCREENS, read_document
 from .session import ROOT
 
 
+def battle_panel(battle, manifest, stop):
+    root = tk.Tk()
+    root.title("Rangers HostView · MatrixGame")
+    status = tk.StringVar()
+    tk.Label(root, textvariable=status, justify="left", anchor="w", width=63,
+             padx=10, pady=10).pack(fill="x")
+    controls = tk.Frame(root)
+    controls.pack(fill="x", padx=8, pady=(0, 8))
+    tk.Button(controls, text="Снимок", command=lambda: (battle.stage / "frame-request").touch()).pack(side="left")
+    tk.Button(controls, text="Завершить бой", command=stop.touch).pack(side="left")
+
+    def close():
+        stop.touch()
+        root.destroy()
+
+    def refresh():
+        if battle.process.poll() is not None:
+            root.destroy()
+            return
+        battle.inspect()
+        header = f"{manifest['map']} · {manifest['backend']}\nСборка {manifest['build_id'][:12]}"
+        row = battle.checkpoint
+        if row:
+            mode = {0: "командование", 1: "ручное управление", 2: "интерфейс", 3: "диалог"}
+            frame_ms = row["frame_ms"]
+            robot = (f"Робот {row['robot_x']}, {row['robot_y']}"
+                     if row["selected_robots"] or row["mode"] == 1 else "Робот —")
+            status.set("\n".join((header, f"{mode.get(row['mode'], row['mode'])}"
+                                 f" · {'пауза' if row['paused'] else 'бой'} · выделено {row['selected_robots']}",
+                                 robot,
+                                 f"Камера {row['camera_x']}, {row['camera_y']} · "
+                                 f"указатель {row['pointer_x']}, {row['pointer_y']}",
+                                 f"Геймпад {'подключён' if row['controller'] else '—'} · "
+                                 f"L {row['left_x']}, {row['left_y']} | R {row['right_x']}, {row['right_y']}",
+                                 f"{round(1000 / frame_ms) if frame_ms else '—'} кадр/с · {frame_ms} мс · "
+                                 f"{row['working_set_kib'] // 1024} МиБ")))
+        else:
+            status.set(header + "\nЗагрузка боя")
+        root.after(200, refresh)
+
+    root.protocol("WM_DELETE_WINDOW", close)
+    root.after(0, refresh)
+    root.mainloop()
+
+
 class Panel:
     def __init__(self, host, result, args):
         self.host, self.result = host, result

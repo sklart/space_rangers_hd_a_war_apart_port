@@ -8,6 +8,9 @@
 
 #include <algorithm>
 #include <array>
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+#include <atomic>
+#endif
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -353,6 +356,58 @@ bool WriteMarker(const fs::path& path, const std::string& text,
 
 struct Entry { bool present{}; Fingerprint fingerprint{}; };
 struct Manifest { std::vector<Entry> entries; };
+
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+class SaveObservation {
+public:
+    explicit SaveObservation(const fs::path& slot) {
+        if (!std::getenv("SRHD_HOSTVIEW_SAVE_EVENTS")) return;
+        static std::atomic<unsigned long long> sequence{};
+        id_ = ++sequence;
+        for (const auto byte : slot.filename().u8string()) {
+            constexpr char hex[] = "0123456789abcdef";
+            name_ += hex[byte >> 4];
+            name_ += hex[byte & 15];
+        }
+        Emit("started");
+    }
+
+    ~SaveObservation() { Finish("rejected"); }
+
+    void Emit(const char* status, Fingerprint fingerprint = {}, const char* rotation = "") const {
+        if (!id_) return;
+        std::fprintf(stderr, "SRHD_HOSTVIEW_SAVE|%llu|%s|%s|%llu|%08x%s\n", id_, status,
+                     name_.c_str(), static_cast<unsigned long long>(fingerprint.size),
+                     static_cast<unsigned>(fingerprint.crc), rotation);
+    }
+
+    void Finish(const char* status, Fingerprint fingerprint = {}) {
+        Emit(status, fingerprint);
+        id_ = 0;
+    }
+
+    void CommitRotation(Fingerprint next, const fs::path& transaction, const Manifest& manifest) {
+        if (!id_) return;
+        std::ostringstream rotation;
+        rotation << '|' << transaction.filename().string() << '|';
+        const char* separator = "";
+        for (const auto& entry : manifest.entries) {
+            rotation << separator;
+            separator = ",";
+            if (entry.present)
+                rotation << std::dec << entry.fingerprint.size << ':' << std::hex << entry.fingerprint.crc;
+            else
+                rotation << '-';
+        }
+        Emit("committed", next, rotation.str().c_str());
+        id_ = 0;
+    }
+
+private:
+    unsigned long long id_{};
+    std::string name_;
+};
+#endif
 
 fs::path Original(const fs::path& transaction, std::size_t index) {
     return transaction / ("slot" + std::to_string(index + 1) + ".orig");
@@ -754,6 +809,9 @@ Result Rotate(const fs::path& source, const std::vector<fs::path>& slots,
               const Fault& fault) {
     if (slots.empty() || slots.size() > 32 || source.empty())
         return {false, false, {}, "invalid slot count or source"};
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+    SaveObservation observation(slots.front());
+#endif
     const auto directory = source.parent_path();
     if (!SafeDirectory(directory) || FileKind(source) != Kind::regular)
         return {false, false, {}, "unsafe save path or source"};
@@ -763,6 +821,9 @@ Result Rotate(const fs::path& source, const std::vector<fs::path>& slots,
             return {false, false, {}, "unexpected quicksave path or unsafe slot"};
     auto recovery = Recover(directory);
     if (!recovery.ok) return recovery;
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+    if (recovery.recovered) observation.Emit("recovered-prior");
+#endif
     std::string detail;
     if (!Step(fault, "read-new-save"))
         return {false, recovery.recovered, {}, "save.tmp read fault; original slots unchanged"};
@@ -815,6 +876,9 @@ Result Rotate(const fs::path& source, const std::vector<fs::path>& slots,
             return {false, recovery.recovered, transaction,
                     reason + "; automatic rollback FAILED: " + rollback.detail +
                     "; snapshots and save.tmp retained"};
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+        observation.Finish("restored");
+#endif
         return {false, true, transaction, reason + "; originals restored; save.tmp retained"};
     };
     for (std::size_t i = 0; i < slots.size(); ++i)
@@ -841,6 +905,9 @@ Result Rotate(const fs::path& source, const std::vector<fs::path>& slots,
         }
         return fail(detail);
     }
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+    observation.CommitRotation(new_save, transaction, manifest);
+#endif
     return {true, recovery.recovered, transaction,
             "quicksave slots committed; original snapshots retained"};
 }
@@ -969,21 +1036,11 @@ Result ReplaceGameSavePath(const char16_t* source, const char16_t* target, const
     const auto destination = GamePath(target);
 #if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
     if (std::getenv("SRHD_HOSTVIEW_SAVE_EVENTS")) {
-        static std::atomic<unsigned long long> sequence{};
-        const auto id = ++sequence;
-        const auto name = destination.filename().u8string();
-        std::string hex_name;
-        for (const auto byte : name) {
-            constexpr char hex[] = "0123456789abcdef";
-            hex_name += hex[byte >> 4];
-            hex_name += hex[byte & 15];
-        }
-        std::fprintf(stderr, "SRHD_HOSTVIEW_SAVE|%llu|started|%s|0|00000000\n", id, hex_name.c_str());
+        SaveObservation observation(destination);
         Fingerprint published;
         const auto result = ReplaceManualSave(temp, destination, fault, &published);
-        std::fprintf(stderr, "SRHD_HOSTVIEW_SAVE|%llu|%s|%s|%llu|%08x\n", id,
-            result.ok ? "committed" : result.recovered ? "restored" : "rejected", hex_name.c_str(),
-            static_cast<unsigned long long>(published.size), static_cast<unsigned>(published.crc));
+        observation.Finish(result.ok ? "committed" : result.recovered ? "restored" : "rejected",
+                           published);
         return result;
     }
 #endif
@@ -995,8 +1052,12 @@ Result RotateGamePaths(const char16_t* source, const char16_t* quick_slot_one,
     const auto temp = GamePath(source);
     const auto quick = GamePath(quick_slot_one);
     if (temp.filename() != "save.tmp" || quick != SlotPath(temp.parent_path(), 0) ||
-        extra_slots < 0 || extra_slots > 31)
+        extra_slots < 0 || extra_slots > 31) {
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+        SaveObservation observation(quick);
+#endif
         return {false, false, {}, "invalid game quicksave path or slot count"};
+    }
     std::vector<fs::path> slots;
     for (std::int32_t i = 0; i <= extra_slots; ++i)
         slots.push_back(SlotPath(temp.parent_path(), static_cast<std::size_t>(i)));

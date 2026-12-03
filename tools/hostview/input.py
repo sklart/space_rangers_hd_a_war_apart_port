@@ -1,6 +1,7 @@
 """Ordered input over the native host's acknowledged raw-pad mailbox."""
 import errno
 from pathlib import Path
+import sys
 import time
 
 
@@ -16,7 +17,16 @@ BUTTONS = {
 def publish(path: Path, data: str) -> None:
     temporary = path.with_suffix(".tmp")
     temporary.write_text(data, encoding="utf-8")
-    temporary.replace(path)
+    deadline = time.monotonic() + 0.1
+    while True:
+        try:
+            temporary.replace(path)
+            return
+        except PermissionError as error:
+            # Windows readers may briefly open the destination without delete sharing.
+            if getattr(error, "winerror", None) not in (5, 32) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.005)
 
 
 def send(directory, sequence, mask, touch=None, stick=None, right_stick=None):
@@ -33,7 +43,9 @@ def wait_ack(directory, process, sequence, mask, timeout):
             if (directory / "pad-ack.txt").read_text(encoding="ascii").strip() == expected:
                 return
         except OSError as error:
-            if error.errno not in (errno.ENOENT, errno.ENODATA):
+            # The Windows CRT can report EACCES while MoveFileEx replaces the acknowledgement.
+            transient_sharing = sys.platform == "win32" and error.errno == errno.EACCES
+            if not transient_sharing and error.errno not in (errno.ENOENT, errno.ENODATA):
                 raise
         if process.poll() is not None:
             break

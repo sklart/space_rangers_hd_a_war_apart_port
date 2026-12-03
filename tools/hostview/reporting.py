@@ -22,7 +22,7 @@ def report(directory, result):
         if (directory / engine / "result.json").is_file():
             native += f'<p><a href="{engine}/result.json">Результаты игрового стенда</a></p>'
     diagnostics = ""
-    for key in ("replay", "timing"):
+    for key in ("presentation", "replay", "timing", "quicksave"):
         if key in result:
             diagnostics += f"<pre>{escape(json.dumps(result[key], ensure_ascii=False, indent=2))}</pre>"
     if "step_log" in result:

@@ -14,9 +14,46 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 
 from hostview import scenario
+from hostview.battle import recorded_states, validate_replay_timing, verify_state_assertions
 from hostview.provenance import digest, resource_identity
 from hostview.replay import EVENT_LIMIT, recording
 from hostview.session import Campaign, campaign, focus_graph, run_scenario
+
+
+class BattleReplayAssertions(unittest.TestCase):
+    def test_records_battle_context_changes_with_game_time(self):
+        observations = recorded_states(
+            'ready\nHOSTVIEW_BATTLE_STATE {"mode":3,"paused":true,"time":0}\n'
+            'HOSTVIEW_BATTLE_STATE {"mode":3,"paused":true,"time":0,"frames":11}\n'
+            'HOSTVIEW_BATTLE_STATE {"mode":0,"paused":false,"time":30}\n'
+            'HOSTVIEW_BATTLE_STATE {"mode":1,"paused":false,"time":70,"fire_order":true}\n'
+        )
+        self.assertEqual(observations, [
+            {"mode": 3, "paused": True, "game_time_ms": 0},
+            {"mode": 0, "paused": False, "game_time_ms": 30},
+            {"mode": 1, "paused": False, "fire_order": True, "game_time_ms": 70},
+        ])
+
+    def test_replay_duration_covers_final_sample(self):
+        samples = [SimpleNamespace(op="sample", fields={"at_ms": 150})]
+        validate_replay_timing({"duration_ms": 250}, samples)
+        with self.assertRaisesRegex(ValueError, "duration"):
+            validate_replay_timing({"duration_ms": 100}, samples)
+        with self.assertRaisesRegex(ValueError, "timestamped"):
+            validate_replay_timing({"duration_ms": 250}, [SimpleNamespace(op="touch", fields={})])
+
+    def test_reuses_one_snapshot_for_related_fields_and_requires_observed_movement(self):
+        state = {"mode": 1, "selected_robots": 1, "robot_y": 130, "weapon_heat": 0}
+        moved = dict(state, robot_y=120)
+        fired = dict(moved, weapon_heat=5)
+        assertions = [{"field": "mode", "equals": 1}, {"field": "selected_robots", "equals": 1},
+                      {"mark": True}, {"field": "robot_y", "changed": True, "minimum_delta": -10},
+                      {"field": "weapon_heat", "changed": True}]
+        verify_state_assertions([state, moved, fired], assertions)
+        with self.assertRaisesRegex(ValueError, "robot_y"):
+            verify_state_assertions([state, dict(fired, robot_y=135)], assertions)
+        with self.assertRaisesRegex(ValueError, "weapon_heat"):
+            verify_state_assertions([state, moved], assertions)
 
 
 class ReplayReliability(unittest.TestCase):
@@ -37,9 +74,10 @@ class ReplayReliability(unittest.TestCase):
         self.binary.write_bytes(b"compiled")
         self.args = SimpleNamespace(game_root=self.game, config_root=self.config,
                                     save=self.slot, fps=30, seed=7, command="record")
-        self.native = {"build_id": "first", "compiled_sources_sha256": {"main.cpp": "test"}}
+        self.native = {"build_id": "first", "hostview_protocol": 3,
+                       "compiled_sources_sha256": {"main.cpp": "test"}}
         self.process = SimpleNamespace(poll=lambda: 0, returncode=0)
-        self.popen = self.start_patch("hostview.session.subprocess.Popen", return_value=self.process)
+        self.popen = self.start_patch("hostview.session.subprocess.Popen", side_effect=self.launch)
         self.start_patch("hostview.session.RUNS", self.root / "runs")
         self.start_patch("hostview.session.STAGING_ROOT", self.root)
         self.start_patch("hostview.provenance.library_identity", return_value={"libokgf.so": "okgf"})
@@ -56,6 +94,13 @@ class ReplayReliability(unittest.TestCase):
         self.addCleanup(context.stop)
         return context.start()
 
+    def launch(self, *args, **kwargs):
+        env = kwargs["env"]
+        if stats := env.get("SRHD_HOSTVIEW_PRESENTATION_STATS"):
+            fps = env["SRHD_HOSTVIEW_FPS_LIMIT"]
+            Path(stats).write_text(f"{fps} 4 2 34567 dummy\n", encoding="ascii")
+        return self.process
+
     def output(self, name):
         directory = self.root / "runs" / name
         (directory / "logs").mkdir(parents=True)
@@ -70,6 +115,21 @@ class ReplayReliability(unittest.TestCase):
         self.assertEqual(result["status"], "PASS")
         self.assertEqual(result["replay"]["differences"], [])
         self.popen.assert_called_once()
+        env = self.popen.call_args.kwargs["env"]
+        self.assertEqual(env["SDL_VIDEODRIVER"], "dummy")
+        self.assertEqual(env["SRHD_HOSTVIEW_FPS_LIMIT"], "30")
+        self.assertEqual(result["presentation"]["evidence"], "measured")
+        self.assertEqual(result["presentation"]["submitted_game_frames"], 4)
+        self.assertEqual(result["presentation"]["presented_frames"], 2)
+
+    def test_strict_rejects_build_without_headless_limiter(self):
+        self.native["hostview_protocol"] = 2
+        self.assertEqual(self.play()["status"], "BLOCKED")
+        self.popen.assert_not_called()
+
+    def test_strict_requires_native_presentation_evidence(self):
+        self.popen.side_effect = lambda *a, **k: self.process
+        self.assertEqual(self.play()["status"], "FAIL")
 
     def test_strict_different_binary_stops_before_spawn(self):
         self.binary.write_bytes(b"different")
@@ -172,6 +232,45 @@ class ReplayReliability(unittest.TestCase):
         self.assertIsNone(host.event("SaveCompleted", "Имя"))
         host.mark_events()
         self.assertIsNone(host.event("SaveCompleted", "Имя"))
+
+    def test_quicksave_checks_rotated_slots_and_preserved_backups(self):
+        stage = self.root / "stage"
+        slots = stage / "user/config/save"
+        backup = slots / ".e2e4-quicksave-backups/txn-01"
+        backup.mkdir(parents=True)
+        (backup / "manifest").write_bytes(b"fixture manifest")
+        (backup / "committed").write_bytes(b"complete\n")
+        data = "\0".join(("RSG64", "v168", "Quick", "", "", "", "", "EZ", "")).encode("utf-16-le")
+        old = b"previous save contents"
+        (slots / "QuickSave.sav").write_bytes(data)
+        (backup / "slot1.orig").write_bytes(old)
+        archived = slots / "QuickSave2.sav"
+        archived.write_bytes(old)
+        host = Campaign(self.process, stage, self.output("rotation"), {})
+        slot = "QuickSave.sav"
+        fields = f"{slot.encode().hex()}|{len(data)}|{zlib.crc32(data):08x}"
+        host.observe_save(f"SRHD_HOSTVIEW_SAVE|1|started|{fields}")
+        host.observe_save(f"SRHD_HOSTVIEW_SAVE|1|recovered-prior|{fields}")
+        self.assertEqual(host.event("SaveRecoveredPrior", slot=slot)["operation"], 1)
+        self.assertIsNone(host.event("SaveRestored", slot=slot))
+        host.observe_save(f"SRHD_HOSTVIEW_SAVE|1|committed|{fields}|txn-01|{len(old)}:{zlib.crc32(old):x},-,-")
+        (backup / "partial.tmp").touch()
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            host.event("SaveCompleted", slot=slot)
+        (backup / "partial.tmp").unlink()
+        for path in (archived, backup / "slot1.orig"):
+            path.write_bytes(b"!" + old[1:])
+            with self.assertRaisesRegex(ValueError, "CRC32"):
+                host.event("SaveCompleted", slot=slot)
+            path.write_bytes(old)
+        proof = host.event("SaveCompleted", slot=slot)
+        self.assertEqual(proof["operation"], 1)
+        self.assertEqual(proof["rotation"]["previous_slots"][0]["archived"]["sha256"], digest(archived))
+        self.assertIsNone(host.event("SaveCompleted", slot=slot))
+        for operation, status, event in ((2, "rejected", "SaveRejected"), (3, "restored", "SaveRestored")):
+            host.observe_save(f"SRHD_HOSTVIEW_SAVE|{operation}|started|{fields}")
+            host.observe_save(f"SRHD_HOSTVIEW_SAVE|{operation}|{status}|{fields}")
+            self.assertEqual(host.event(event, slot=slot)["operation"], operation)
 
     def test_old_event_and_old_focus_are_rejected(self):
         host = Campaign(self.process, self.root / "stage", self.output("old"), {})

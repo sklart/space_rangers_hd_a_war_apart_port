@@ -7,6 +7,7 @@
 #include "win32_compat_messages.hpp"
 #include "win32_compat_window.hpp"
 #include "campaign_text_entry.hpp"
+#include "host_pad_mailbox.hpp"
 #if defined(SRHD_PERFORMANCE_DIAGNOSTICS)
 #include "e2e515_perf.hpp"
 #endif
@@ -106,61 +107,19 @@ bool RouteKeyboard(const srhd_awa::platform::controller_text_input::Request& req
 void DriveRawPadMailbox(const std::filesystem::path& stage, const std::atomic<bool>& running) {
   std::uint64_t previous{};
   while (running.load()) {
-    std::ifstream file(stage / "pad-input.txt");
-    std::uint64_t sequence{}, mask{};
-    if ((file >> sequence >> mask) && sequence > previous && mask < (1u << 19)) {
-      srhd_awa::platform::input_platform::RawInput raw{};
-      raw.a = mask & 1; raw.b = mask & 2; raw.dpad_up = mask & 4; raw.dpad_down = mask & 8;
-      raw.dpad_left = mask & 16; raw.dpad_right = mask & 32; raw.r3 = mask & 64;
-      raw.l3 = mask & 128; raw.x = mask & 256; raw.plus = mask & 512;
-      raw.l = mask & 2048; raw.r = mask & 4096;
-      raw.y = mask & 8192;
-      raw.minus = mask & 16384;
-      raw.zr = mask & 65536;
-      raw.zl = mask & 131072;
-      if (mask & 1024) {
-        if (!(file >> raw.touch_x >> raw.touch_y) || raw.touch_x < 0 || raw.touch_x >= 1280 ||
-            raw.touch_y < 0 || raw.touch_y >= 720) {
-          std::this_thread::sleep_for(std::chrono::milliseconds(20));
-          continue;
-        }
-        raw.touch = true;
-      }
-      if (mask & 32768) {
-        if (!(file >> raw.stick_x >> raw.stick_y) || raw.stick_x < -32767 || raw.stick_x > 32767 ||
-            raw.stick_y < -32767 || raw.stick_y > 32767) {
-          std::this_thread::sleep_for(std::chrono::milliseconds(20));
-          continue;
-        }
-      }
-      if (mask & (1u << 18)) {
-        if (!(file >> raw.right_stick_x >> raw.right_stick_y) ||
-            raw.right_stick_x < -32767 || raw.right_stick_x > 32767 ||
-            raw.right_stick_y < -32767 || raw.right_stick_y > 32767) {
-          std::this_thread::sleep_for(std::chrono::milliseconds(20));
-          continue;
-        }
-      }
-      const auto revision = srhd_awa::platform::win32_compat::InjectHostInputTracked(raw);
+    if (const auto sample = srhd_awa::hostview::mailbox::Read(stage, previous)) {
+      const auto revision = srhd_awa::platform::win32_compat::InjectHostInputTracked(sample->raw);
       while (running.load() && !srhd_awa::platform::win32_compat::HostInputConsumed(revision))
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
       if (!running.load()) break;
-      previous = sequence;
+      previous = sample->sequence;
       // Host input protocol acknowledgement must not wait for the asynchronous
       // diagnostic writer: that would turn a short press into a held repeat.
-      {
-        const auto temporary = stage / "pad-ack.tmp";
-        std::ofstream ack(temporary);
-        ack << sequence << ' ' << mask << '\n';
-        ack.close();
-        std::error_code error;
-        if (ack) std::filesystem::rename(temporary, stage / "pad-ack.txt", error);
-        if (!ack || error)
-          srhd_awa::platform::stage_log::Log("FAIL HOST raw pad acknowledgement");
-      }
+      if (!srhd_awa::hostview::mailbox::Acknowledge(stage, *sample))
+        srhd_awa::platform::stage_log::Log("FAIL HOST raw pad acknowledgement");
       char marker[96]{};
       std::snprintf(marker, sizeof(marker), "HOST raw pad sequence=%llu mask=%llu",
-          static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(mask));
+          static_cast<unsigned long long>(sample->sequence), static_cast<unsigned long long>(sample->mask));
       srhd_awa::platform::stage_log::Log(marker);
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(20));

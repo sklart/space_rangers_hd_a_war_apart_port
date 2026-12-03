@@ -1,10 +1,12 @@
 import json
+import errno
 import struct
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zlib
 
 from PIL import Image
@@ -58,6 +60,14 @@ class HostViewContracts(unittest.TestCase):
             wait_ack(self.root, ActiveProcess(), 2, 0, .02)
         publish(ack, "2 0\n")
         wait_ack(self.root, ActiveProcess(), 2, 0, .02)
+
+    def test_ack_retries_windows_sharing_collision(self):
+        collision = PermissionError(errno.EACCES, "destination is being replaced")
+        with patch("hostview.input.sys.platform", "win32"), patch.object(
+            Path, "read_text", side_effect=[collision, "2 0\n"]
+        ) as read:
+            wait_ack(self.root, ActiveProcess(), 2, 0, .1)
+        self.assertEqual(read.call_count, 2)
 
     def test_simultaneous_input_and_release(self):
         pad = Pad(self.root, ActiveProcess())

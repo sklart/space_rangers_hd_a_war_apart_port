@@ -11,6 +11,7 @@ def main():
  parser=argparse.ArgumentParser(description=__doc__)
  parser.add_argument('--output',type=Path,default=BASE/'rangers-windows-2')
  parser.add_argument('--host-report',type=Path)
+ parser.add_argument('--deps-root',type=Path,default=BASE)
  parser.add_argument('--matrixlib-source',type=Path,default=BASE/'native-windows/core/source')
  parser.add_argument('--jobs',type=int,default=4)
  args=parser.parse_args();out=args.output.resolve()
@@ -47,8 +48,8 @@ def main():
    raise ValueError('host runtime header changed')
   prepare_runtime_overlay(ROOT/'upstream/cpp/runtime',runtime,portable_windows_host=True,product_windows_header=product_header)
   for path in runtime.glob('*.hpp'):shutil.copyfile(path,source_root/path.name)
-  image=BASE/'image-libs';image_source=BASE/'source-deps-retry';audio=BASE/'audio-libs/prefix'
-  sdl=BASE/'deps/sdl2/SDL2-2.30.11';jpeg=BASE/'source-deps/libjpeg-turbo-3.1.0/src'
+  deps=args.deps_root.resolve();image=deps/'image-libs';image_source=deps/'source-deps-retry';audio=deps/'audio-libs/prefix'
+  sdl=deps/'deps/sdl2/SDL2-2.30.11';jpeg=deps/'source-deps/libjpeg-turbo-3.1.0/src'
   shutil.copytree(sdl/'include',out/'SDL2')
   includes=[source_root,runtime,ROOT/'port/switch/platform',ROOT/'upstream/okgf/include',out,sdl/'include',audio/'include',
       image_source/'libpng-1.6.48',image/'png',jpeg,image/'jpeg',image_source/'zlib-1.3.2',image/'zlib',

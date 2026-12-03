@@ -10,6 +10,7 @@ void ConfigureHostedRoots(const char*,const char*,const char*);
 #include <tlhelp32.h>
 #include "platform_win32.hpp"
 #include "buffer_resources.hpp"
+#include "hostview_sdl.hpp"
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -20,6 +21,25 @@ IDirect3DDevice9* frame_device{};
 std::filesystem::path output_directory;
 unsigned frame_index{};
 template<class T> struct ComOwner {T* p{};~ComOwner(){if(p)p->Release();}};
+
+constexpr wchar_t battle_window_class[] = L"RangersHostViewBattle";
+LRESULT CALLBACK BattleWindow(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == WM_SIZE) {
+        RECT area{};
+        GetClientRect(window, &area);
+        const auto view = srhd_awa::platform::hostview_sdl::Viewport(
+            area.right, area.bottom, 1024, 768);
+        if (auto* content = GetDlgItem(window, 1); content && view.w && view.h)
+            SetWindowPos(content, nullptr, view.x, view.y, view.w, view.h,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
+    if (message == WM_CLOSE) {
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
 }
 
 std::array<std::size_t,4> ReadReferenceProcessResources(){
@@ -95,6 +115,7 @@ static void CaptureReferenceFrame(bool standard_viewport){
 }
 void CaptureOriginalMapFrame(){CaptureReferenceFrame(true);}
 void CaptureHostViewBattleFrame(){CaptureReferenceFrame(false);}
+unsigned HostViewBattleFrameCount(){return frame_index;}
 static LONG CALLBACK TraceEngineException(EXCEPTION_POINTERS* info){
     if(info->ExceptionRecord->ExceptionCode==0xe06d7363u || info->ExceptionRecord->ExceptionCode==EXCEPTION_ACCESS_VIOLATION){
         void* stack[24]{};const auto count=CaptureStackBackTrace(0,24,stack,nullptr);
@@ -183,28 +204,51 @@ static void CheckVideoProviders(srhd_awa::matrixgame::platform3g::Win32Window& w
     }
 }
 int RunOriginalWindowsGame(void*,void*,std::uintptr_t,std::uintptr_t,
-    srhd_awa::matrixgame::platform3g::Window&,srhd_awa::matrixgame::platform3g::Device&);
+    srhd_awa::matrixgame::platform3g::Window&,srhd_awa::matrixgame::platform3g::Device&,bool);
 int main(int argc,char** argv){
-    if(argc!=4)return 2;
+    const bool interactive=argc==5 && std::strcmp(argv[4],"--interactive")==0;
+    if(argc!=4 && !interactive)return 2;
     output_directory=std::filesystem::path(argv[1]);
     std::setvbuf(stdout,nullptr,_IONBF,0);
     auto* handler=AddVectoredExceptionHandler(1,TraceEngineException);
     struct HandlerOwner{void* value;~HandlerOwner(){if(value)RemoveVectoredExceptionHandler(value);}} own_handler{handler};
     const auto module=GetModuleHandleW(nullptr);
-    const auto hwnd=CreateWindowExW(0,L"STATIC",L"MatrixGame E2E-5.20",WS_OVERLAPPEDWINDOW,0,0,640,480,nullptr,nullptr,module,nullptr);
+    HWND parent=nullptr;
+    if(interactive){
+        WNDCLASSW cls{};
+        cls.lpfnWndProc=BattleWindow;cls.hInstance=module;cls.lpszClassName=battle_window_class;
+        cls.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));
+        cls.hbrBackground=reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+        if(!RegisterClassW(&cls))return 77;
+        RECT outer{0,0,1280,720};
+        const auto style=WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN;
+        if(!AdjustWindowRect(&outer,style,FALSE))return 77;
+        parent=CreateWindowExW(0,battle_window_class,L"Rangers HostView – MatrixGame",style,
+            CW_USEDEFAULT,CW_USEDEFAULT,outer.right-outer.left,outer.bottom-outer.top,nullptr,nullptr,module,nullptr);
+        if(!parent)return 77;
+    }
+    struct WindowOwner{HWND h;~WindowOwner(){if(h)DestroyWindow(h);}} own_parent{parent};
+    const auto hwnd=CreateWindowExW(0,L"STATIC",L"MatrixGame",
+        parent?WS_CHILD|WS_VISIBLE:WS_OVERLAPPEDWINDOW,0,0,1024,768,parent,
+        parent?reinterpret_cast<HMENU>(1):nullptr,module,nullptr);
     if(!hwnd){std::printf("CreateWindow failed %lu\n",GetLastError());return 77;}
-    struct WindowOwner{HWND h;~WindowOwner(){DestroyWindow(h);}} own_window{hwnd};
+    WindowOwner own_window{hwnd};
     auto* api=Direct3DCreate9(D3D_SDK_VERSION);if(!api)return 77;
     struct ApiOwner{IDirect3D9*p;~ApiOwner(){p->Release();}} own_api{api};
     D3DPRESENT_PARAMETERS pp{};pp.Windowed=TRUE;pp.SwapEffect=D3DSWAPEFFECT_DISCARD;
     pp.hDeviceWindow=hwnd;pp.BackBufferWidth=1024;pp.BackBufferHeight=768;
     IDirect3DDevice9* raw=nullptr;
-    auto hr=api->CreateDevice(0,D3DDEVTYPE_HAL,hwnd,D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,&raw);
+    auto hr=api->CreateDevice(0,D3DDEVTYPE_HAL,parent?parent:hwnd,D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,&raw);
     std::printf("D3D9 HAL CreateDevice HRESULT=%08lx\n",hr);
     if(FAILED(hr))return 77;
     struct DeviceOwner{IDirect3DDevice9*p;~DeviceOwner(){p->Release();}} own_device{raw};
     frame_device=raw;
-    RECT client{0,0,1024,768};if(!AdjustWindowRect(&client,WS_OVERLAPPEDWINDOW,FALSE) || !SetWindowPos(hwnd,nullptr,0,0,client.right-client.left,client.bottom-client.top,SWP_NOMOVE|SWP_NOZORDER))return 78;
+    if(parent){ShowWindow(parent,SW_SHOWNORMAL);SendMessageW(parent,WM_SIZE,0,0);}
+    else {
+        RECT client{0,0,1024,768};
+        if(!AdjustWindowRect(&client,WS_OVERLAPPEDWINDOW,FALSE) || !SetWindowPos(hwnd,nullptr,0,0,
+            client.right-client.left,client.bottom-client.top,SWP_NOMOVE|SWP_NOZORDER))return 78;
+    }
     namespace p=srhd_awa::matrixgame::platform3g;
     p::Win32Window window(hwnd);p::D3D9Device device(raw,p::D3D9Device::PresentationAccess::Exclusive);
     ConfigureHostedRoots(argv[2],argv[3],argv[1]);
@@ -213,9 +257,12 @@ int main(int argc,char** argv){
     int result=0;
     for(int entry=0;entry<1;++entry){
         std::printf("original Init entry=%d\n",entry);
-        result=RunOriginalWindowsGame(module,hwnd,reinterpret_cast<std::uintptr_t>(api),reinterpret_cast<std::uintptr_t>(raw),window,device);
+        result=RunOriginalWindowsGame(module,hwnd,reinterpret_cast<std::uintptr_t>(api),
+            reinterpret_cast<std::uintptr_t>(raw),window,device,interactive);
         raw->GetGammaRamp(0,&after);
+        if(result)return result;
         if(!CallerGammaVerified() || device.OutstandingStateLeases() || window.OutstandingTimerLeases())return 12;
+        if(interactive)return 0;
         RECT restored{};GetWindowRect(hwnd,&restored);
         if(restored.right-restored.left<1024 || restored.bottom-restored.top<768)return 14;
         ComOwner<IDirect3DSurface9> restored_target,restored_depth;

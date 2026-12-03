@@ -230,7 +230,7 @@ class Campaign:
             return 0
 
     def observe_save(self, line):
-        _, operation, status, encoded, size, crc = line.split("|")
+        _, operation, status, encoded, size, crc, *rotation = line.split("|")
         operation = int(operation)
         slot = bytes.fromhex(encoded).decode("utf-8")
         if not slot or Path(slot).name != slot or "\\" in slot or not slot.endswith(".sav"):
@@ -240,6 +240,24 @@ class Campaign:
             self.save_transactions[slot] = {"operation": operation, "status": status, "slot": slot}
             self.save_trace.append(self.save_transactions[slot].copy())
         elif prior and prior["operation"] == operation and prior["status"] == "started":
+            if status == "recovered-prior":
+                prior["recovered_prior"] = True
+                self.save_trace.append(dict(prior, status=status))
+                return
+            if status not in ("committed", "rejected", "restored"):
+                return
+            if rotation:
+                transaction, snapshots = rotation
+                entries = snapshots.split(",")
+                if (status != "committed" or slot != "QuickSave.sav" or
+                        not re.fullmatch(r"txn-\d{2}", transaction) or not 1 <= len(entries) <= 32 or
+                        any(not re.fullmatch(r"-|\d+:[0-9a-f]{1,8}", entry) for entry in entries)):
+                    raise ValueError("invalid native quicksave rotation receipt")
+                originals = []
+                for entry in entries:
+                    size_s, _, crc_s = entry.partition(":")
+                    originals.append((int(size_s), int(crc_s, 16)) if crc_s else None)
+                prior["rotation"] = {"transaction": transaction, "originals": originals}
             prior.update(status=status, bytes=int(size), crc32=int(crc, 16))
             self.save_trace.append(prior.copy())
 
@@ -255,12 +273,14 @@ class Campaign:
         self.save_floor = max((item["operation"] for item in self.save_transactions.values()), default=0)
         self.quest_floor = self.quest_state()
 
-    def saved_event(self, description):
+    def saved_event(self, description=None, slot=None):
         for item in self.save_transactions.values():
             if item["operation"] <= self.save_floor or item["status"] != "committed" or item.get("delivered"):
                 continue
+            if slot is not None and item["slot"] != slot:
+                continue
             _, published = self.verify_save_transaction(item)
-            if published["description"] == description:
+            if description is None or published["description"] == description:
                 item["delivered"] = True
                 return {"operation": item["operation"], "slot": item["slot"], **published}
         return None
@@ -273,7 +293,48 @@ class Campaign:
         published = committed_save(path, item["bytes"], item["crc32"])
         if self.slot_identity(path) != identity:
             raise ValueError("committed save file changed during verification")
+        if "rotation" in item:
+            published["rotation"] = self.verify_rotation(path.parent, item["rotation"])
         return path, published
+
+    def verify_rotation(self, saves, receipt):
+        root = saves / ".e2e4-quicksave-backups"
+        transaction = root / receipt["transaction"]
+        if any(path.is_symlink() or not path.is_dir() for path in (root, transaction)):
+            raise ValueError("quicksave backup directory is missing or unsafe")
+        expected = {"manifest", "committed"}
+        originals = receipt["originals"]
+        verified = []
+
+        def verify(path, fingerprint):
+            if fingerprint is None:
+                if os.path.lexists(path):
+                    raise ValueError(f"unexpected quicksave file: {path.name}")
+                return None
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"quicksave file is missing or unsafe: {path.name}")
+            identity = self.slot_identity(path)
+            result = committed_save(path, *fingerprint, read_description=False)
+            if self.slot_identity(path) != identity:
+                raise ValueError(f"quicksave file changed during verification: {path.name}")
+            return result
+
+        for index, fingerprint in enumerate(originals, 1):
+            backup = transaction / f"slot{index}.orig"
+            snapshot = verify(backup, fingerprint)
+            if snapshot is not None:
+                expected.add(backup.name)
+            archived = None
+            if index < len(originals):
+                archived = verify(saves / f"QuickSave{index + 1}.sav", fingerprint)
+                if archived != snapshot:
+                    raise ValueError("rotated quicksave differs from the original backup")
+            verified.append({"backup": snapshot, "archived": archived})
+        if ({path.name for path in transaction.iterdir()} != expected or
+                any(path.is_symlink() or not path.is_file() for path in transaction.iterdir()) or
+                (transaction / "committed").read_bytes() != b"complete\n"):
+            raise ValueError("quicksave transaction contains incomplete or unexpected files")
+        return {"transaction": receipt["transaction"], "previous_slots": verified}
 
     def latest_manual_checkpoint(self):
         excluded = ("autosave.sav", "turnsave.sav", "quicksave.sav")
@@ -299,9 +360,10 @@ class Campaign:
 
     def event(self, name, description=None, slot=None):
         if name == "SaveCompleted":
-            return self.saved_event(description)
-        if name in ("SaveStarted", "SaveRejected", "SaveRestored"):
-            status = name.removeprefix("Save").lower()
+            return self.saved_event(description, slot)
+        if name in ("SaveStarted", "SaveRejected", "SaveRestored", "SaveRecoveredPrior"):
+            status = ("recovered-prior" if name == "SaveRecoveredPrior" else
+                      name.removeprefix("Save").lower())
             for record in self.save_trace:
                 token = (record["operation"], status)
                 if (record["operation"] > self.save_floor and record["status"] == status and
@@ -319,7 +381,7 @@ class Campaign:
             return {"generation": latest}
         return False
 
-    def restore_checkpoint(self, expected):
+    def restore_checkpoint(self, expected=None):
         """Load the single staged slot using the original menu and console input."""
         self.wait(lambda: self.screen == SCREENS["MainMenu"], "main menu for checkpoint", 90_000)
         self.mark_events()
@@ -338,10 +400,14 @@ class Campaign:
             time.sleep(0.1)
             self.pad.touch = None
             self.pad.submit(timeout=90)
+        loaded_screens = (SCREENS["Hangar"], SCREENS["Planet"], SCREENS["StarSystem"],
+                          SCREENS["Government"], SCREENS["Trade"])
         self.wait(lambda: self.observed_events["LoadCompleted"] > self.event_floor["LoadCompleted"]
-                  and self.screen == expected["screen"], "restored checkpoint and presented screen", 90_000)
-        if self.checkpoint != expected["state"]:
+                  and (self.screen in loaded_screens if expected is None else self.screen == expected["screen"]),
+                  "restored checkpoint and presented screen", 90_000)
+        if expected is not None and self.checkpoint != expected["state"]:
             raise ValueError("the restored checkpoint differs from the recorded game state")
+        return {"screen": self.screen, "state": self.checkpoint.copy()}
 
     def capture(self, name, screen=None, timeout=8000):
         self.inspect()
@@ -431,6 +497,9 @@ def campaign(args, run, *, interactive=False):
              (config / name for name in ("CFG.TXT", "Lang.txt", "newgame.txt", "controller.ini",
                                          "controller.ini.bak", "QuestComplate.dat"))
              if path.is_file()}
+    if quicksave_config := getattr(args, "quicksave_config", None):
+        files.pop(config / "CFG.TXT", None)
+        files[quicksave_config] = Path("user/config/CFG.TXT")
     if args.save:
         slot = args.save.resolve(strict=True)
         if slot.suffix.casefold() != ".sav" or not slot.is_file():
@@ -446,11 +515,23 @@ def campaign(args, run, *, interactive=False):
                 "focus_screen_binding": build_report.get("hostview_protocol", 1) >= 2,
                 "game_root": str(game), "backend": "linux-sdl2" if interactive else "linux-headless"}
     replay_check = getattr(args, "replay_check", None)
+    fps = getattr(args, "fps", None)
+    shared_presenter = build_report.get("hostview_protocol", 1) >= 3
+    uses_presenter = interactive or (shared_presenter and (replay_check is not None or fps is not None))
+    manifest["presentation"] = {
+        "fps_limit": fps,
+        "sink": "sdl-window" if interactive else "sdl-dummy" if uses_presenter else "capture-only",
+        "cadence": "rgb565-sdl" if uses_presenter else None,
+    }
     if replay_check is not None or getattr(args, "command", None) == "record" or getattr(args, "panel", False):
         manifest["replay_identity"] = replay_identity(
             binary, build_report, binary_hash, files, hashes, game, RUNS.parent / "resource-manifests",
-            manifest["fixture_seed"], getattr(args, "fps", None))
+            manifest["fixture_seed"], fps)
     publish(run / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    if fps is not None and not uses_presenter:
+        raise Unavailable("this host build cannot apply a presentation FPS limit in Headless")
+    if replay_check is not None and replay_check["mode"] != "legacy" and not uses_presenter:
+        raise Unavailable("this host build has no comparable Headless presentation backend")
     if replay_check is not None and replay_check["mode"] != "legacy":
         differences = replay_differences(replay_check["expected"], manifest["replay_identity"])
         replay_check["differences"] = differences
@@ -471,6 +552,11 @@ def campaign(args, run, *, interactive=False):
                    SRHD_HOSTVIEW_SAVE_EVENTS="1",
                    SRHD_HOSTVIEW_FOCUS="1",
                    SRHD_HOSTVIEW_STOP=str(stage / "stop-game"))
+        presentation_stats = stage / "presentation-stats.txt"
+        if uses_presenter:
+            env.update(SRHD_HOSTVIEW_PRESENTATION="1",
+                       SRHD_HOSTVIEW_FPS_LIMIT=str(fps or 0),
+                       SRHD_HOSTVIEW_PRESENTATION_STATS=str(presentation_stats))
         if not header_matches:
             env.update(E2E511_HOST_FRAMES=str(stage / "frames"), E2E515_HOST_FRAME_CAPTURE="1")
         if getattr(args, "observe_checkpoints", False):
@@ -484,8 +570,6 @@ def campaign(args, run, *, interactive=False):
             if getattr(args, "panel", False):
                 env.update(SRHD_HOSTVIEW_STATUS=str(stage / "host-status.txt"),
                            SRHD_HOSTVIEW_RESET=str(stage / "reset-input"))
-            if getattr(args, "fps", None):
-                env["SRHD_HOSTVIEW_FPS_LIMIT"] = str(args.fps)
             if getattr(args, "command", None) == "record":
                 env["SRHD_HOSTVIEW_RECORD_RAW"] = str(stage / "input-recording.txt")
                 if getattr(args, "after_load", False):
@@ -511,6 +595,23 @@ def campaign(args, run, *, interactive=False):
             yield session
         finally:
             session.stop(interactive=interactive, native_stop=header_matches)
+            session.presentation = dict(manifest["presentation"], evidence="unavailable")
+            if presentation_stats.is_file():
+                try:
+                    limit, submitted, presented, elapsed, driver = presentation_stats.read_text(
+                        encoding="ascii").split()
+                    limit, submitted, presented, elapsed = map(int, (limit, submitted, presented, elapsed))
+                    if not (0 <= presented <= submitted and limit in (0, 10, 15, 20, 30, 60) and elapsed >= 0):
+                        raise ValueError("invalid native presentation counters")
+                except (OSError, ValueError) as error:
+                    session.presentation.update(evidence="invalid", error=str(error))
+                else:
+                    session.presentation.update(
+                        evidence="measured", driver=driver, applied_limit=limit or None,
+                        submitted_game_frames=submitted, presented_frames=presented,
+                        present_interval_total_us=elapsed, simulation_rate="not measured",
+                        measured_fps=round((presented - 1) * 1_000_000 / elapsed, 2)
+                        if presented > 1 and elapsed else None)
             for path in (*session.logs[:2], session.focus_path, stage / "input-recording.txt",
                          stage / "input-recording.txt.limit"):
                 if path.is_file():
@@ -610,7 +711,10 @@ def execute(session, step, result):
     elif op in ("text", "cancel_text"):
         session.wait(lambda: session.osk() is not None, "game keyboard request", timeout)
         session.respond_to_osk(session.osk(), fields.get("value"))
-    elif op == "assert_checkpoint":
+    elif op in ("assert_checkpoint", "wait_checkpoint"):
+        if op == "wait_checkpoint":
+            session.wait(lambda: (session.checkpoint or {}).get(fields["field"]) == fields["equals"],
+                         f"checkpoint {fields['field']} = {fields['equals']}", timeout)
         value = (session.checkpoint or {}).get(fields["field"])
         if value != fields["equals"]:
             raise AssertionError(f"checkpoint {fields['field']}: {value!r} != {fields['equals']!r}")
@@ -654,7 +758,8 @@ def run_scenario(args, run, steps):
         result["step_log"] = "logs/steps.jsonl"
     restore = (getattr(args, "replay_check", None) or {}).get("restore_checkpoint")
     args.observe_checkpoints = restore is not None or any(
-        step.op == "assert_checkpoint" or step.fields.get("event") == "LoadCompleted" for step in steps)
+        step.op in ("assert_checkpoint", "wait_checkpoint") or step.fields.get("event") == "LoadCompleted"
+        for step in steps)
     args.observe_frames = any(step.op == "wait_frames" for step in steps)
     report(run, result)
     session = None
@@ -745,6 +850,14 @@ def run_scenario(args, run, steps):
         result.update(status="FAIL", error=str(error) or type(error).__name__)
     if session is not None and session.save_trace:
         result["save_transactions"] = session.save_trace
+    if session is not None:
+        result["presentation"] = getattr(session, "presentation", {})
+        if result["status"] == "PASS" and session.manifest["presentation"]["cadence"]:
+            measurement = result["presentation"]
+            if (measurement.get("evidence") != "measured" or
+                    measurement.get("applied_limit") != getattr(args, "fps", None) or
+                    not measurement.get("presented_frames")):
+                result.update(status="FAIL", error="presentation FPS limit was not confirmed by the renderer")
     result["elapsed_ms"] = round((time.monotonic() - session_start) * 1000)
     if "replay" in result:
         result["replay"]["differences"] = args.replay_check.get("differences", [])

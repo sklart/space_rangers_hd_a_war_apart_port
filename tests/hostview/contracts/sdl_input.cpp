@@ -1,4 +1,5 @@
 #include "hostview_sdl.hpp"
+#include "../../../port/matrixgame/native-engine/native_stick_policy.hpp"
 
 #include <array>
 #include <cassert>
@@ -17,6 +18,9 @@ extern "C" SDL_Window* __wrap_SDL_GetKeyboardFocus() {
 
 int main() {
   using namespace srhd_awa::platform::hostview_sdl;
+  const auto battle_view = Viewport(1280, 720, 1024, 768);
+  assert(battle_view.x == 160 && battle_view.y == 0 &&
+         battle_view.w == 960 && battle_view.h == 720);
   assert(SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"));
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) == 0);
   auto* window = SDL_CreateWindow("HostView input contract", 0, 0, 1280, 960, SDL_WINDOW_HIDDEN);
@@ -67,8 +71,51 @@ int main() {
   button(SDL_CONTROLLER_BUTTON_Y, 1);
   raw = adapter.Read();
   assert(raw.b && !raw.a && raw.x && !raw.y);
+  Input external(1024, 768);
+  const auto no_keys = [](SDL_Scancode) { return false; };
+  const auto displaced = [](const auto& value) {
+    using namespace srhd_awa::matrixgame::native_input;
+    return srhd_awa::platform::stick_axis::OutsideDeadzone(value.stick_x, value.stick_y, PointerDeadzone) ||
+           RobotAimDisplaced({value.right_stick_x, value.right_stick_y});
+  };
+  const auto read_physical = [&](bool active = true) { return external.ReadPhysical(active, no_keys, displaced); };
+  assert(ButtonMask(read_physical()) == 0);
+  button(SDL_CONTROLLER_BUTTON_A, 0);
+  button(SDL_CONTROLLER_BUTTON_Y, 0);
+  assert(ButtonMask(read_physical()) == 0);
+  button(SDL_CONTROLLER_BUTTON_B, 1);
+  assert(read_physical().a);
+  assert(ButtonMask(read_physical(false)) == 0);
+  assert(ButtonMask(read_physical()) == 0);
   assert(SDL_JoystickDetachVirtual(index) == 0);
   assert(ButtonMask(adapter.Read()) == 0);
+  assert(ButtonMask(read_physical()) == 0 && !external.ControllerConnected());
+  SDL_JoystickClose(joystick);
+
+  const auto new_index = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
+                                                  SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+  assert(new_index >= 0);
+  joystick = SDL_JoystickOpen(new_index);
+  assert(joystick);
+  axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, -32768);
+  axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 32767);
+  axis(SDL_CONTROLLER_AXIS_RIGHTX, 3000);
+  axis(SDL_CONTROLLER_AXIS_RIGHTY, 3000);
+  assert(!read_physical().zr && external.ControllerConnected());
+  axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, -32768);
+  assert(read_physical().right_stick_x == 0);
+  assert(read_physical().right_stick_y == 0); // Diagonal aim remains blocked after reconnect.
+  axis(SDL_CONTROLLER_AXIS_RIGHTX, 0);
+  axis(SDL_CONTROLLER_AXIS_RIGHTY, 0);
+  assert(read_physical().right_stick_x == 0);
+  axis(SDL_CONTROLLER_AXIS_RIGHTX, 4500);
+  const auto reconnected = read_physical();
+  assert(reconnected.right_stick_x == 4500);
+  axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 32767);
+  assert(read_physical().zr);
+  assert(SDL_JoystickDetachVirtual(new_index) == 0);
+  assert(!read_physical().zr && !external.ControllerConnected());
+  external.Close();
 
   SDL_Event click{};
   click.button.type = SDL_MOUSEBUTTONDOWN;
@@ -128,10 +175,12 @@ int main() {
     assert(std::filesystem::remove(file));
     assert(std::filesystem::remove(file + ".closed"));
   }
-  assert(std::filesystem::remove(recording_dir));
-
   SDL_SetWindowSize(window, 64, 48);
   const std::array<std::uint16_t, 64 * 48> pixels{};
+  const auto stats = recording_dir / "presentation.txt";
+  assert(SDL_setenv("SRHD_HOSTVIEW_PRESENTATION", "1", 1) == 0);
+  assert(SDL_setenv("SRHD_HOSTVIEW_PRESENTATION_STATS", stats.c_str(), 1) == 0);
+  assert(PresentationEnabled());
   const auto* fps_setting = std::getenv("SRHD_HOSTVIEW_FPS_LIMIT");
   const auto limit = fps_setting ? std::atoi(fps_setting) : 0;
   Presenter frames;
@@ -150,6 +199,21 @@ int main() {
   std::printf("SDL virtual input and RGB565 present: limit=%d interval_us=%lld\n",
               limit, static_cast<long long>(frames.interval_us));
   frames.Close();
+  std::ifstream receipt(stats);
+  int applied_limit = -1;
+  unsigned long long submitted = 0, presented = 0;
+  long long elapsed = 0;
+  std::string driver;
+  assert(receipt >> applied_limit >> submitted >> presented >> elapsed >> driver);
+  assert(applied_limit == limit && presented == 2 && driver == SDL_GetCurrentVideoDriver());
+  if (limit) {
+    assert(submitted > presented && elapsed >= 1'000'000 / limit);
+  } else {
+    assert(submitted == presented);
+  }
+  receipt.close();
+  assert(std::filesystem::remove(stats));
+  assert(std::filesystem::remove(recording_dir));
   SDL_DestroyWindow(window);
   SDL_Quit();
 }

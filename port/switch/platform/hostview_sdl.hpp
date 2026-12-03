@@ -1,7 +1,11 @@
 #pragma once
 
 #include "input_platform.hpp"
+#if __has_include(<SDL2/SDL.h>)
 #include <SDL2/SDL.h>
+#else
+#include <SDL.h>
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -14,6 +18,18 @@
 
 namespace srhd_awa::platform::hostview_sdl {
 inline bool Enabled() { return std::getenv("SRHD_HOSTVIEW_INTERACTIVE") != nullptr; }
+inline bool PresentationEnabled() {
+  return Enabled() || std::getenv("SRHD_HOSTVIEW_PRESENTATION") != nullptr;
+}
+
+inline int PresentationLimit() {
+  static const int limit = [] {
+    const auto* cap = std::getenv("SRHD_HOSTVIEW_FPS_LIMIT");
+    const int value = cap ? std::atoi(cap) : 0;
+    return value > 0 ? value : 0;
+  }();
+  return limit;
+}
 
 inline SDL_Rect Viewport(int width, int height, int game_width = 1280, int game_height = 720) {
   const auto content_width = std::min(width, height * game_width / game_height);
@@ -26,10 +42,8 @@ class Presenter {
  public:
   bool Present(SDL_Window* window, const void* pixels, int pitch, int width, int height) {
     using namespace std::chrono;
-    static const int limit = [] {
-      const auto* cap = std::getenv("SRHD_HOSTVIEW_FPS_LIMIT");
-      return cap ? std::atoi(cap) : 0;
-    }();
+    ++submitted;
+    const int limit = PresentationLimit();
     const auto now = steady_clock::now();
     if (limit > 0 && last_present_.time_since_epoch().count() &&
         now - last_present_ < microseconds(1'000'000 / limit)) return true;
@@ -53,15 +67,29 @@ class Presenter {
     const auto completed = steady_clock::now();
     if (last_present_.time_since_epoch().count())
       interval_us = duration_cast<microseconds>(completed - last_present_).count();
+    else first_present_ = completed;
     last_present_ = completed;
     ++presentations;
     return true;
   }
 
   std::int64_t interval_us{};
+  std::uint64_t submitted{};
   std::uint64_t presentations{};
 
   void Close() {
+    if (const auto* path = std::getenv("SRHD_HOSTVIEW_PRESENTATION_STATS")) {
+      if (auto* output = std::fopen(path, "w")) {
+        const auto elapsed_us = std::chrono::duration_cast<std::chrono::microseconds>(
+            last_present_ - first_present_).count();
+        const auto* driver = SDL_GetCurrentVideoDriver();
+        std::fprintf(output, "%d %llu %llu %lld %s\n", PresentationLimit(),
+            static_cast<unsigned long long>(submitted),
+            static_cast<unsigned long long>(presentations),
+            static_cast<long long>(elapsed_us), driver ? driver : "unknown");
+        std::fclose(output);
+      }
+    }
     if (texture_) SDL_DestroyTexture(texture_);
     if (renderer_) SDL_DestroyRenderer(renderer_);
     texture_ = nullptr;
@@ -72,6 +100,7 @@ class Presenter {
   SDL_Renderer* renderer_{};
   SDL_Texture* texture_{};
   int width_{}, height_{};
+  std::chrono::steady_clock::time_point first_present_;
   std::chrono::steady_clock::time_point last_present_;
 };
 
@@ -79,11 +108,18 @@ inline Presenter presenter;
 
 class Input {
  public:
+  explicit Input(int game_width = 1280, int game_height = 720)
+      : game_width_(game_width), game_height_(game_height) {}
+
+  void RequireNeutral() {
+    touch_ = false;
+    touch_edges_.clear();
+    neutral_required_ = true;
+  }
+
   void Event(const SDL_Event& event) {
     if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-      touch_ = false;
-      touch_edges_.clear();
-      neutral_required_ = true;
+      RequireNeutral();
     }
     if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_F11 && !event.key.repeat) {
       if (auto* window = SDL_GetWindowFromID(event.key.windowID))
@@ -103,54 +139,17 @@ class Input {
   }
 
   input_platform::RawInput Read() {
-    input_platform::RawInput raw;
     if (const auto* reset = std::getenv("SRHD_HOSTVIEW_RESET"); reset && std::remove(reset) == 0) {
-      touch_ = false;
-      touch_edges_.clear();
-      neutral_required_ = true;
+      RequireNeutral();
     }
-    if (controller_ && !SDL_GameControllerGetAttached(controller_)) {
-      Close();
-      neutral_required_ = true;
-    }
-    if (!controller_) {
-      for (int device = 0; device < SDL_NumJoysticks() && !controller_; ++device)
-        if (SDL_IsGameController(device)) controller_ = SDL_GameControllerOpen(device);
-    }
+    RefreshController();
     auto* window = SDL_GetKeyboardFocus();
     if (!window) {
-      neutral_required_ = true;
-      return raw;
+      RequireNeutral();
+      return {};
     }
-    const auto* key = SDL_GetKeyboardState(nullptr);
-    const auto pressed = [this](SDL_GameControllerButton button) {
-      return controller_ && SDL_GameControllerGetButton(controller_, button);
-    };
-    const auto axis = [this](SDL_GameControllerAxis value) {
-      return controller_ ? std::max<int>(-32767, SDL_GameControllerGetAxis(controller_, value)) : 0;
-    };
-    // SDL labels describe positions. Switch A is east and Switch B is south.
-    // The game applies its own confirm/cancel setting after this translation.
-    raw.a = key[SDL_SCANCODE_RETURN] || pressed(SDL_CONTROLLER_BUTTON_B);
-    raw.b = key[SDL_SCANCODE_ESCAPE] || pressed(SDL_CONTROLLER_BUTTON_A);
-    raw.x = key[SDL_SCANCODE_X] || pressed(SDL_CONTROLLER_BUTTON_Y);
-    raw.y = key[SDL_SCANCODE_Y] || pressed(SDL_CONTROLLER_BUTTON_X);
-    raw.l = key[SDL_SCANCODE_Q] || pressed(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
-    raw.r = key[SDL_SCANCODE_E] || pressed(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
-    raw.zl = key[SDL_SCANCODE_Z] || axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000;
-    raw.zr = key[SDL_SCANCODE_C] || axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000;
-    raw.plus = key[SDL_SCANCODE_P] || pressed(SDL_CONTROLLER_BUTTON_START);
-    raw.minus = key[SDL_SCANCODE_M] || pressed(SDL_CONTROLLER_BUTTON_BACK);
-    raw.l3 = key[SDL_SCANCODE_F2] || pressed(SDL_CONTROLLER_BUTTON_LEFTSTICK);
-    raw.r3 = key[SDL_SCANCODE_F3] || pressed(SDL_CONTROLLER_BUTTON_RIGHTSTICK);
-    raw.dpad_up = key[SDL_SCANCODE_UP] || pressed(SDL_CONTROLLER_BUTTON_DPAD_UP);
-    raw.dpad_down = key[SDL_SCANCODE_DOWN] || pressed(SDL_CONTROLLER_BUTTON_DPAD_DOWN);
-    raw.dpad_left = key[SDL_SCANCODE_LEFT] || pressed(SDL_CONTROLLER_BUTTON_DPAD_LEFT);
-    raw.dpad_right = key[SDL_SCANCODE_RIGHT] || pressed(SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
-    raw.stick_x = key[SDL_SCANCODE_D] ? 32767 : key[SDL_SCANCODE_A] ? -32767 : axis(SDL_CONTROLLER_AXIS_LEFTX);
-    raw.stick_y = key[SDL_SCANCODE_W] ? 32767 : key[SDL_SCANCODE_S] ? -32767 : -axis(SDL_CONTROLLER_AXIS_LEFTY);
-    raw.right_stick_x = axis(SDL_CONTROLLER_AXIS_RIGHTX);
-    raw.right_stick_y = -axis(SDL_CONTROLLER_AXIS_RIGHTY);
+    const auto* state = SDL_GetKeyboardState(nullptr);
+    auto raw = SampleButtons([state](SDL_Scancode code) { return state[code]; });
     int x{}, y{};
     const auto mouse = SDL_GetMouseState(&x, &y);
     if (touch_ && (mouse & SDL_BUTTON_LMASK)) {
@@ -166,15 +165,24 @@ class Input {
         raw.touch_y = edge->y;
       }
     }
-    if (neutral_required_) {
-      neutral_required_ = raw.a || raw.b || raw.x || raw.y || raw.l || raw.r || raw.zl || raw.zr ||
-          raw.l3 || raw.r3 || raw.plus || raw.minus || raw.dpad_up || raw.dpad_down ||
-          raw.dpad_left || raw.dpad_right || raw.touch || std::abs(raw.stick_x) > 5500 ||
-          std::abs(raw.stick_y) > 5500 || std::abs(raw.right_stick_x) > 5500 ||
-          std::abs(raw.right_stick_y) > 5500;
+    const bool sticks_displaced = std::abs(raw.stick_x) > 5500 || std::abs(raw.stick_y) > 5500 ||
+        std::abs(raw.right_stick_x) > 5500 || std::abs(raw.right_stick_y) > 5500;
+    return Filter(raw, (mouse & SDL_BUTTON_LMASK) != 0, sticks_displaced);
+  }
+
+  template<class KeyState, class SticksDisplaced>
+  input_platform::RawInput ReadPhysical(bool active, KeyState key, SticksDisplaced displaced) {
+    RefreshController();
+    if (!active) {
+      RequireNeutral();
       return {};
     }
-    return raw;
+    const auto raw = SampleButtons(key);
+    return Filter(raw, false, neutral_required_ && displaced(raw));
+  }
+
+  bool ControllerConnected() const {
+    return controller_ && SDL_GameControllerGetAttached(controller_);
   }
 
   void Close() {
@@ -185,6 +193,62 @@ class Input {
   }
 
  private:
+  void RefreshController() {
+    if (controller_ && !SDL_GameControllerGetAttached(controller_)) {
+      Close();
+      neutral_required_ = true;
+    }
+    if (!controller_) {
+      for (int device = 0; device < SDL_NumJoysticks() && !controller_; ++device)
+        if (SDL_IsGameController(device)) controller_ = SDL_GameControllerOpen(device);
+      if (controller_) RequireNeutral();
+    }
+  }
+
+  template<class KeyState>
+  input_platform::RawInput SampleButtons(KeyState key) const {
+    input_platform::RawInput raw;
+    const auto pressed = [this](SDL_GameControllerButton button) {
+      return controller_ && SDL_GameControllerGetButton(controller_, button);
+    };
+    const auto axis = [this](SDL_GameControllerAxis value) {
+      return controller_ ? std::max<int>(-32767, SDL_GameControllerGetAxis(controller_, value)) : 0;
+    };
+    // SDL labels describe positions. Switch A is east and Switch B is south.
+    // The game applies its own confirm/cancel setting after this translation.
+    raw.a = key(SDL_SCANCODE_RETURN) || pressed(SDL_CONTROLLER_BUTTON_B);
+    raw.b = key(SDL_SCANCODE_ESCAPE) || pressed(SDL_CONTROLLER_BUTTON_A);
+    raw.x = key(SDL_SCANCODE_X) || pressed(SDL_CONTROLLER_BUTTON_Y);
+    raw.y = key(SDL_SCANCODE_Y) || pressed(SDL_CONTROLLER_BUTTON_X);
+    raw.l = key(SDL_SCANCODE_Q) || pressed(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+    raw.r = key(SDL_SCANCODE_E) || pressed(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+    raw.zl = key(SDL_SCANCODE_Z) || axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000;
+    raw.zr = key(SDL_SCANCODE_C) || axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000;
+    raw.plus = key(SDL_SCANCODE_P) || pressed(SDL_CONTROLLER_BUTTON_START);
+    raw.minus = key(SDL_SCANCODE_M) || pressed(SDL_CONTROLLER_BUTTON_BACK);
+    raw.l3 = key(SDL_SCANCODE_F2) || pressed(SDL_CONTROLLER_BUTTON_LEFTSTICK);
+    raw.r3 = key(SDL_SCANCODE_F3) || pressed(SDL_CONTROLLER_BUTTON_RIGHTSTICK);
+    raw.dpad_up = key(SDL_SCANCODE_UP) || pressed(SDL_CONTROLLER_BUTTON_DPAD_UP);
+    raw.dpad_down = key(SDL_SCANCODE_DOWN) || pressed(SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+    raw.dpad_left = key(SDL_SCANCODE_LEFT) || pressed(SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+    raw.dpad_right = key(SDL_SCANCODE_RIGHT) || pressed(SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+    raw.stick_x = key(SDL_SCANCODE_D) ? 32767 : key(SDL_SCANCODE_A) ? -32767 : axis(SDL_CONTROLLER_AXIS_LEFTX);
+    raw.stick_y = key(SDL_SCANCODE_W) ? 32767 : key(SDL_SCANCODE_S) ? -32767 : -axis(SDL_CONTROLLER_AXIS_LEFTY);
+    raw.right_stick_x = axis(SDL_CONTROLLER_AXIS_RIGHTX);
+    raw.right_stick_y = -axis(SDL_CONTROLLER_AXIS_RIGHTY);
+    return raw;
+  }
+
+  input_platform::RawInput Filter(const input_platform::RawInput& raw, bool mouse_held, bool sticks_displaced) {
+    if (neutral_required_) {
+      neutral_required_ = raw.a || raw.b || raw.x || raw.y || raw.l || raw.r || raw.zl || raw.zr ||
+          raw.l3 || raw.r3 || raw.plus || raw.minus || raw.dpad_up || raw.dpad_down ||
+          raw.dpad_left || raw.dpad_right || raw.touch || mouse_held || sticks_displaced;
+      return {};
+    }
+    return raw;
+  }
+
   void QueueTouch(std::optional<SDL_Point> point) {
     if (touch_edges_.size() == 32) {
       touch_edges_.clear();
@@ -195,21 +259,22 @@ class Input {
     touch_edges_.push_back(point);
   }
 
-  static bool TouchAt(SDL_Window* window, int x, int y, input_platform::RawInput& raw, bool clamp = false) {
+  bool TouchAt(SDL_Window* window, int x, int y, input_platform::RawInput& raw, bool clamp = false) const {
     if (!window) return false;
     int width{}, height{};
     SDL_GetWindowSize(window, &width, &height);
-    const auto view = Viewport(width, height);
+    const auto view = Viewport(width, height, game_width_, game_height_);
     if (view.w <= 0 || view.h <= 0) return false;
     const SDL_Point point{x, y};
     if (!clamp && !SDL_PointInRect(&point, &view)) return false;
     raw.touch = true;
-    raw.touch_x = std::clamp(x - view.x, 0, view.w - 1) * 1280 / view.w;
-    raw.touch_y = std::clamp(y - view.y, 0, view.h - 1) * 720 / view.h;
+    raw.touch_x = std::clamp(x - view.x, 0, view.w - 1) * game_width_ / view.w;
+    raw.touch_y = std::clamp(y - view.y, 0, view.h - 1) * game_height_ / view.h;
     return true;
   }
 
   SDL_GameController* controller_{};
+  int game_width_, game_height_;
   bool touch_{}, neutral_required_{true};
   std::deque<std::optional<SDL_Point>> touch_edges_;
 };
@@ -217,7 +282,7 @@ class Input {
 inline Input input;
 
 inline unsigned ButtonMask(const input_platform::RawInput& raw) {
-  return raw.a | (raw.b << 1) | (raw.dpad_up << 2) | (raw.dpad_down << 3) |
+  return unsigned(raw.a) | (raw.b << 1) | (raw.dpad_up << 2) | (raw.dpad_down << 3) |
       (raw.dpad_left << 4) | (raw.dpad_right << 5) | (raw.r3 << 6) | (raw.l3 << 7) |
       (raw.x << 8) | (raw.plus << 9) | (raw.l << 11) | (raw.r << 12) | (raw.y << 13) |
       (raw.minus << 14) | (raw.zr << 16) | (raw.zl << 17);

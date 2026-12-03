@@ -15,8 +15,10 @@ import sysconfig
 import time
 
 from hostview import scenario
+from hostview import battle as battle_session
 from hostview.capture import ppm_to_png
 from hostview.input import publish
+from hostview.provenance import digest
 from hostview.reporting import report
 from hostview.replay import DIAGNOSTIC_LABEL, MAX_RECORDING_MS, recording
 from hostview.session import HOST_BUILD, ROOT, Unavailable, campaign, checked_build, new_run, run_scenario
@@ -156,7 +158,10 @@ def interactive(args, output):
         host.inspect()
         if status != 0:
             raise RuntimeError(f"SDL campaign exited with code {status}")
-    result.update(status="PASS", exit=status)
+    result.update(status="PASS", exit=status, presentation=host.presentation)
+    if (args.fps is not None and
+            (host.presentation.get("applied_limit") != args.fps or not host.presentation.get("presented_frames"))):
+        raise RuntimeError("presentation FPS limit was not confirmed by the renderer")
     if args.command == "record":
         if after_load and initial_checkpoint is None:
             raise Unavailable("the selected checkpoint was not loaded before the session exited")
@@ -293,13 +298,91 @@ def campaign_route(args, output):
             "error": evidence.get("error", ""), "frames": frames}
 
 
+def campaign_quicksave(args, output):
+    """Prove load, original QuickSave, and reload in two separate native processes."""
+    source = args.save.resolve(strict=True)
+    if source.suffix.casefold() != ".sav":
+        raise ValueError("--save requires a .sav file")
+    args.observe_checkpoints = True
+    before = digest(source)
+    primary = "QuickSave.sav"
+    initial = output / "fixture" / primary
+    initial.parent.mkdir()
+    original_config = (args.config_root or args.game_root).resolve() / "CFG.TXT"
+    settings = original_config.read_bytes() if original_config.is_file() else b""
+    unicode_settings = settings.startswith((b"\xff\xfe", b"\xfe\xff"))
+    if unicode_settings:
+        byte_order = "utf-16-le" if settings.startswith(b"\xff\xfe") else "utf-16-be"
+        encoded = settings[2:].decode(byte_order).encode("utf-8")
+    else:
+        encoded = settings
+    encoded = re.sub(rb"(?im)^[ \t]*QuickSaveExtraSlots[ \t]*=[^\r\n]*", b"", encoded)
+    encoded += b"\r\nQuickSaveExtraSlots=2\r\n"
+    args.quicksave_config = initial.parent / "CFG.TXT"
+    args.quicksave_config.write_bytes(settings[:2] + encoded.decode("utf-8").encode(byte_order)
+                                      if unicode_settings else encoded)
+    shutil.copyfile(source, initial)
+    if digest(initial) != before:
+        raise ValueError("quicksave fixture copy does not match the input")
+    args.save = initial
+    with campaign(args, output) as first:
+        original = first.restore_checkpoint()
+        first.mark_events()
+        first.pad.buttons = {"ZL", "ZR", "MINUS"}
+        first.pad.submit(timeout=30)
+        first.pad.buttons.clear()
+        first.pad.submit(timeout=30)
+        started = first.wait(lambda: first.event("SaveStarted", slot=primary), "quicksave started")
+        saved = first.wait(lambda: first.event("SaveCompleted", slot=primary), "quicksave committed", 90_000)
+        previous = saved["rotation"]["previous_slots"]
+        if (saved["operation"] != started["operation"] or len(previous) != 3 or
+                previous[0]["backup"]["sha256"] != before or
+                previous[0]["archived"]["sha256"] != before or
+                any(item["backup"] is not None or item["archived"] is not None for item in previous[1:])):
+            raise ValueError("quicksave evidence does not match the observed start, rotation and original fixture")
+    args.save = output / "user/config/save" / primary
+    if digest(args.save) != saved["sha256"] or (args.save.parent / "save.tmp").exists():
+        raise ValueError("published quicksave changed or its temporary file was retained after shutdown")
+    reload = output / "reload"
+    (reload / "logs").mkdir(parents=True)
+    (reload / "frames").mkdir()
+    with campaign(args, reload) as second:
+        restored = second.restore_checkpoint(original)
+    if (digest(source) != before or
+            ((original_config.read_bytes() if original_config.is_file() else b"") != settings)):
+        raise ValueError("original save fixture or settings changed on disk")
+    return {"status": "PASS", "fixture_sha256": before, "quicksave": saved,
+            "before": original, "after_reload": restored,
+            "save_transactions": first.save_trace, "original_inputs_unchanged": True}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     compile_host = commands.add_parser("build")
     compile_host.add_argument("--jobs", type=int, choices=(1, 2), default=2)
     compile_host.add_argument("--host-build", type=Path, default=HOST_BUILD)
-    for mode in ("play", "run", "record", "replay", "route"):
+    compile_battle = commands.add_parser("battle-build")
+    compile_battle.add_argument("--jobs", type=int, choices=(1, 2), default=2)
+    compile_battle.add_argument("--host-build", type=Path, default=HOST_BUILD)
+    compile_battle.add_argument("--deps-root", type=Path, default=battle_session.WINDOWS_DEPS,
+                                help="root of the prepared Windows x64 dependencies")
+    for mode in ("battle-play", "battle-run", "battle-replay"):
+        play_battle = commands.add_parser(mode)
+        if mode != "battle-play":
+            play_battle.add_argument("scenario", type=Path)
+        play_battle.add_argument("--game-root", type=Path, default=ROOT / "windows/Space Rangers HD A War Apart")
+        play_battle.add_argument("--build-manifest", type=Path)
+        play_battle.add_argument("--fixture", type=Path)
+        play_battle.add_argument("--map", default="Winter1_1e")
+        play_battle.add_argument("--capture", action="store_true")
+        play_battle.add_argument("--record", action="store_true")
+        if mode == "battle-play":
+            play_battle.add_argument("--panel", action="store_true")
+        else:
+            play_battle.set_defaults(panel=False)
+        play_battle.add_argument("--fps", type=int, choices=(10, 15, 20, 30, 60))
+    for mode in ("play", "run", "record", "replay", "route", "quicksave"):
         cmd = commands.add_parser(mode)
         if mode in ("run", "replay"):
             cmd.add_argument("scenario", type=Path)
@@ -312,7 +395,7 @@ def main():
         cmd.add_argument("--host-build", type=Path, default=HOST_BUILD)
         cmd.add_argument("--game-root", type=Path, default=ROOT / "windows/Space Rangers HD A War Apart")
         cmd.add_argument("--config-root", type=Path)
-        cmd.add_argument("--save", type=Path)
+        cmd.add_argument("--save", type=Path, required=mode == "quicksave")
         cmd.add_argument("--seed", type=fixture_seed)
         cmd.add_argument("--allow-different-build", action="store_true")
         if mode == "route":
@@ -324,9 +407,10 @@ def main():
             cmd.add_argument("--save-name", default="HostView")
             cmd.add_argument("--expect-checkpoint", type=Path)
             cmd.add_argument("--capture", action="store_true")
+        if mode in ("play", "record", "run"):
+            cmd.add_argument("--fps", type=int, choices=(10, 15, 20, 30, 60))
         if mode in ("play", "record"):
             cmd.add_argument("--panel", action="store_true")
-            cmd.add_argument("--fps", type=int, choices=(10, 15, 20, 30, 60))
         if mode == "record":
             cmd.add_argument("--after-load", action="store_true")
     battle = commands.add_parser("battle")
@@ -344,9 +428,9 @@ def main():
     visual.add_argument("--exact-file", action="store_true")
     visual.add_argument("--reference-spec", type=Path)
     args = parser.parse_args()
-    if args.command == "build":
+    if args.command in ("build", "battle-build"):
         try:
-            return build(args)
+            return build(args) if args.command == "build" else battle_session.build(args)
         except Unavailable as error:
             parser.exit(2, f"{error}\n")
     if args.command in ("play", "record"):
@@ -433,8 +517,12 @@ def main():
             result = interactive(args, output)
         elif args.command == "battle":
             result = matrixgame(args, output)
+        elif args.command in ("battle-play", "battle-run", "battle-replay"):
+            result = battle_session.play(args, output)
         elif args.command == "route":
             result = campaign_route(args, output)
+        elif args.command == "quicksave":
+            result = campaign_quicksave(args, output)
         else:
             settings = {"region": args.region, "masks": args.mask, "tolerance": args.tolerance,
                         "maximum_changed": args.maximum_changed, "exact_file": args.exact_file}

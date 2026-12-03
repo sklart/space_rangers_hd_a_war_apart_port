@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "steps": [
+    {"op": "press", "buttons": ["A"], "ms": 160},
+    {"op": "wait_frames", "count": 2},
+    {"op": "touch", "x": 511, "y": 419},
+    {"op": "wait_checkpoint", "field": "selection", "equals": 5},
+    {"op": "touch", "x": 1173, "y": 596},
+    {"op": "wait_checkpoint", "field": "paused", "equals": true},
+    {"op": "touch", "x": 974, "y": 516},
+    {"op": "touch", "x": 1050, "y": 530},
+    {"op": "wait_checkpoint", "field": "robots", "equals": 2},
+    {"op": "press", "buttons": ["MINUS"]},
+    {"op": "wait_checkpoint", "field": "selected_robots", "equals": 1},
+    {"op": "down", "buttons": ["ZL"]},
+    {"op": "touch_observed_target", "target": "unselected_robot"},
+    {"op": "up", "buttons": ["ZL"]},
+    {"op": "wait_checkpoint", "field": "selected_robots", "equals": 2},
+    {"op": "touch", "x": 105, "y": 661},
+    {"op": "press", "buttons": ["B"]},
+    {"op": "wait_checkpoint", "field": "order", "equals": 1},
+    {"op": "assert_checkpoint", "field": "ordered_robots", "equals": 2},
+    {"op": "mark_checkpoint"},
+    {"op": "wait_checkpoint_delta", "field": "robot_y", "minimum_delta": -30},
+    {"op": "shot", "name": "squad-moving"},
+    {"op": "touch", "x": 103, "y": 625},
+    {"op": "touch_observed_target", "target": "attack"},
+    {"op": "touch_observed_target", "target": "hostile"},
+    {"op": "wait_checkpoint", "field": "order", "equals": 3},
+    {"op": "assert_checkpoint", "field": "ordered_robots", "equals": 2},
+    {"op": "shot", "name": "squad-attack"}
+  ]
+}

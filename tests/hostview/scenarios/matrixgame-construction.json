@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "steps": [
+    {"op": "press", "buttons": ["A"], "ms": 160},
+    {"op": "wait_frames", "count": 2},
+    {"op": "touch", "x": 511, "y": 419},
+    {"op": "wait_frames", "count": 2},
+    {"op": "assert_checkpoint", "field": "selection", "equals": 5},
+    {"op": "shot", "name": "selected-base"},
+    {"op": "touch", "x": 1173, "y": 596},
+    {"op": "wait_frames", "count": 2},
+    {"op": "assert_checkpoint", "field": "paused", "equals": true},
+    {"op": "shot", "name": "constructor"},
+    {"op": "assert_checkpoint", "field": "resources", "equals": 4296},
+    {"op": "touch", "x": 1050, "y": 530},
+    {"op": "wait_checkpoint", "field": "construction_queue", "equals": 1},
+    {"op": "assert_checkpoint", "field": "resources", "equals": 4269},
+    {"op": "wait_checkpoint", "field": "robots", "equals": 1},
+    {"op": "shot", "name": "robot-built"}
+  ]
+}

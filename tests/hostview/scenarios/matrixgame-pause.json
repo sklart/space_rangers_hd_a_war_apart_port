@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "steps": [
+    {"op": "assert_checkpoint", "field": "paused", "equals": true},
+    {"op": "press", "buttons": ["A"], "ms": 160},
+    {"op": "wait_frames", "count": 2},
+    {"op": "assert_checkpoint", "field": "paused", "equals": false},
+    {"op": "press", "buttons": ["PLUS"], "ms": 140},
+    {"op": "wait_frames", "count": 2},
+    {"op": "assert_checkpoint", "field": "paused", "equals": true},
+    {"op": "press", "buttons": ["PLUS"], "ms": 140},
+    {"op": "wait_frames", "count": 2},
+    {"op": "assert_checkpoint", "field": "paused", "equals": false},
+    {"op": "shot", "name": "battle-resumed"}
+  ]
+}

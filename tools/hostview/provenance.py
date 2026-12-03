@@ -156,7 +156,8 @@ def replay_identity(binary, build_report, binary_hash, files, hashes, game, cach
         "controller": controller_identity(files, config),
         "language": {"override": config.get("Lang.txt"), "configuration": config.get("CFG.TXT")},
         "seed": seed,
-        "presentation": {"size": [1280, 720], "pixel_format": "RGB565", "fps": fps},
+        "presentation": {"size": [1280, 720], "pixel_format": "RGB565", "fps": fps,
+                         "cadence": "rgb565-sdl"},
     }
 
 
@@ -164,5 +165,9 @@ def replay_differences(expected, actual):
     if (not isinstance(expected, dict) or set(expected) != IDENTITY_FIELDS or
             expected.get("schema") != IDENTITY_VERSION):
         raise ValueError("unsupported or incomplete replay identity")
+    expected = dict(expected)
+    if isinstance(expected["presentation"], dict) and "cadence" not in expected["presentation"]:
+        # Version 1.1 recording already used this cadence in its SDL window.
+        expected["presentation"] = dict(expected["presentation"], cadence="rgb565-sdl")
     return [{"field": field, "recorded": expected[field], "current": actual[field]}
             for field in sorted(IDENTITY_FIELDS) if expected[field] != actual[field]]

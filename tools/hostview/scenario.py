@@ -30,6 +30,11 @@ FIELDS = {
     "sample": ({"buttons", "left", "right", "touch"}, {"at_ms", "timeout_ms"}),
     "text": ({"value"}, {"timeout_ms", "at_ms"}), "cancel_text": (set(), {"timeout_ms", "at_ms"}),
     "assert_checkpoint": ({"field", "equals"}, set()),
+    "wait_checkpoint": ({"field", "equals"}, {"timeout_ms"}),
+    "mark_checkpoint": (set(), set()),
+    "assert_checkpoint_changed": ({"field"}, set()),
+    "wait_checkpoint_delta": ({"field", "minimum_delta"}, {"timeout_ms"}),
+    "touch_observed_target": ({"target"}, {"ms", "timeout_ms"}),
     "assert_save_exists": ({"description"}, set()),
     "wait_save": ({"description"}, {"timeout_ms"}),
     "wait_frames": ({"count"}, {"timeout_ms"}),
@@ -52,7 +57,7 @@ def read_document(path):
     return json.loads(data)
 
 
-def read(path, *, document=None):
+def read(path, *, document=None, checkpoint_fields=None):
     data = read_document(path) if document is None else document
     if not isinstance(data, dict) or type(data.get("version")) is not int:
         raise ValueError("invalid scenario version")
@@ -116,12 +121,16 @@ def read(path, *, document=None):
                         or len(value.encode("utf-16-le")) > 8192):
                     raise ValueError("invalid keyboard text")
             if op == "wait_event":
-                slot_events = ("SaveStarted", "SaveRejected", "SaveRestored")
-                if fields["event"] not in (*slot_events, "SaveCompleted", "LoadCompleted",
+                slot_events = ("SaveStarted", "SaveRejected", "SaveRestored", "SaveCompleted",
+                               "SaveRecoveredPrior")
+                if fields["event"] not in (*slot_events, "LoadCompleted",
                                           "ArcadeStarted", "QuestCompleted"):
                     raise ValueError("unknown observed event")
-                if ("description" in fields) != (fields["event"] == "SaveCompleted"):
-                    raise ValueError("only SaveCompleted needs a description")
+                if fields["event"] == "SaveCompleted":
+                    if "description" not in fields and "slot" not in fields:
+                        raise ValueError("SaveCompleted needs a description or slot")
+                elif "description" in fields:
+                    raise ValueError("only SaveCompleted accepts a description")
                 if "slot" in fields and (fields["event"] not in slot_events or
                                          not isinstance(fields["slot"], str) or
                                          not re.fullmatch(r"[^\\/:\x00-\x1f]+\.sav", fields["slot"])):
@@ -130,11 +139,34 @@ def read(path, *, document=None):
                 name = fields["description"]
                 if not isinstance(name, str) or not name.strip() or any(ord(char) < 32 for char in name):
                     raise ValueError("invalid save description")
-            if op == "assert_checkpoint":
-                if fields["field"] not in ("turn", "money", "star", "planet", "inventory_count", "inventory_hash"):
+            if op in ("assert_checkpoint", "wait_checkpoint"):
+                allowed = (checkpoint_fields if checkpoint_fields is not None else
+                           {"turn": int, "money": int, "star": int, "planet": int,
+                            "inventory_count": int, "inventory_hash": str})
+                name = fields["field"]
+                if not isinstance(name, str) or name not in allowed:
                     raise ValueError("unknown checkpoint field")
-                if not isinstance(fields["equals"], (int, str)) or isinstance(fields["equals"], bool):
-                    raise ValueError("expected an integer or string checkpoint value")
+                if type(fields["equals"]) is not allowed[name]:
+                    raise ValueError("checkpoint value must have the field's type")
+            if op in ("mark_checkpoint", "assert_checkpoint_changed", "wait_checkpoint_delta",
+                      "touch_observed_target") and checkpoint_fields is None:
+                raise ValueError("this scenario does not support checkpoint comparisons")
+            if op == "touch_observed_target" and fields["target"] not in (
+                "aim", "turret_owner", "turret_menu", "turret_type", "turret_place",
+                "unselected_robot", "attack", "hostile", "turret_focus",
+                "base", "base_focus", "robot_menu", "quantity_up", "robot_build"
+            ):
+                raise ValueError("unknown observed target")
+            if op in ("assert_checkpoint_changed", "wait_checkpoint_delta"):
+                name = fields["field"]
+                if not isinstance(name, str) or name not in checkpoint_fields:
+                    raise ValueError("unknown checkpoint field")
+                if op == "wait_checkpoint_delta":
+                    if checkpoint_fields[name] is not int:
+                        raise ValueError("checkpoint delta requires an integer field")
+                    bounded(fields["minimum_delta"], -1_000_000, 1_000_000)
+                    if fields["minimum_delta"] == 0:
+                        raise ValueError("checkpoint delta must be nonzero")
             if op == "stick":
                 if fields["side"] not in ("left", "right"):
                     raise ValueError("unknown stick")

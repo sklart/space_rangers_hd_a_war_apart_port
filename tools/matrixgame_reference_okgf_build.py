@@ -8,6 +8,7 @@ def main():
  parser=argparse.ArgumentParser(description=__doc__)
  parser.add_argument('--output',type=Path,default=BASE/'okgf-windows')
  parser.add_argument('--product',action='store_true')
+ parser.add_argument('--deps-root',type=Path,default=BASE)
  parser.add_argument('--jobs',type=int,default=4)
  args=parser.parse_args();output=args.output.resolve()
  if args.jobs<1:parser.error('--jobs must be positive')
@@ -30,8 +31,9 @@ def main():
   cmake.write_text(text.replace('add_library(okgf SHARED','add_library(okgf STATIC',1),encoding='utf8')
   platform=source/'src/platform_win32.c';text=platform.read_text(encoding='utf8');before='IDxDiagProvider_Initialize(provider, &params)';assert text.count(before)==1
   platform.write_text(text.replace(before,'provider->lpVtbl->Initialize(provider, &params)',1),encoding='utf8')
-  img=BASE/'image-libs';src=BASE/'source-deps-retry';jpeg=BASE/'source-deps/libjpeg-turbo-3.1.0/src'
-  flags='/experimental:c11atomics /I'+str(img/'jpeg')+' /I'+str(img/'png')+' /I'+str(img/'zlib')
+  deps=args.deps_root.resolve();img=deps/'image-libs';src=deps/'source-deps-retry';jpeg=deps/'source-deps/libjpeg-turbo-3.1.0/src'
+  includes=' '.join(f'/I"{img / name}"' for name in ('jpeg','png','zlib'))
+  flags='/experimental:c11atomics '+includes
   run('configure',[CMAKE,'-S',source,'-B',output,'-G','Ninja','-DCMAKE_MAKE_PROGRAM='+str(NINJA),
       '-DCMAKE_C_COMPILER='+str(compiler(env)),'-DCMAKE_BUILD_TYPE=Release','-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded',
       '-DOKGF_MATH_BACKEND=NATIVE','-DPNG_PNG_INCLUDE_DIR='+str(src/'libpng-1.6.48'),

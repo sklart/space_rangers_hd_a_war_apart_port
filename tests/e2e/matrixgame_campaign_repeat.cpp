@@ -59,6 +59,7 @@ void CheckOriginalFlameCookie(CMatrixMapStatic*);
 #include "buffer_resources.hpp"
 #include <cstdlib>
 #ifdef _WIN32
+#include "hostview/matrixgame_interactive.hpp"
 std::array<std::size_t,4> ReadReferenceProcessResources();
 std::array<std::size_t,4> ReadReferenceHeapResources();
 #endif
@@ -817,7 +818,7 @@ void DetachRangersReferenceWindow();
 #endif
 
 int RunOriginalWindowsGame(void* module,void* hwnd,std::uintptr_t api,std::uintptr_t raw,
- platform3g::Window& window,platform3g::Device& device)try{
+ platform3g::Window& window,platform3g::Device& device,bool interactive)try{
  HostClean();MatrixClean();Empty();const auto cwd=std::filesystem::current_path();
  diagnostic::Journal journal(std::filesystem::path(output_root)/"journals","E602-Gov-original-FRun",hosted_map_source_sha);diagnostic::Binding journal_binding(journal);
  {
@@ -852,18 +853,25 @@ int RunOriginalWindowsGame(void* module,void* hwnd,std::uintptr_t api,std::uintp
     ~GovernmentLoop(){GI_MessageLoop::PopMessageLoop(gov);if(!previous_stack){assert(pas::list_count(GI_MessageLoop::MessageLoopStack)==0);pas::free(GI_MessageLoop::MessageLoopStack);GI_MessageLoop::MessageLoopStack=nullptr;}GlobalsV::CurrentScreenId=previous;}
    } active(gov);
    gov->OnOpen();gov->OnClose();
+   std::u16string selected_map=u"winter1_1e.cmap";
+   if(interactive)if(const auto* chosen=std::getenv("SRHD_HOSTVIEW_BATTLE_MAP")){
+    selected_map.clear();for(const unsigned char ch:std::string_view(chosen)){
+     selected_map+=ch>='A' && ch<='Z'?char16_t(ch+'a'-'A'):char16_t(ch);
+    }
+    selected_map+=u".cmap";
+   }
    int index=-1;
    for(int i=0;i<Globals::RobotMapDefinitions.length();++i){
     std::u16string normalized(pas::view(Globals::RobotMapDefinitions[i].Map));for(auto& ch:normalized)if(ch>=u'A' && ch<=u'Z')ch+=u'a'-u'A';
     std::u16string_view name(normalized);const auto slash=name.find_last_of(u"/\\");if(slash!=name.npos)name.remove_prefix(slash+1);
-    if(name==u"winter1_1e.cmap"){assert(index<0);index=i;}
+    if(name==selected_map){assert(index<0);index=i;}
    }
    if(index<0){
     for(int i=0;i<Globals::RobotMapDefinitions.length();++i){const auto value=static_cast<pas::AnsiString>(Globals::RobotMapDefinitions[i].Map);std::printf("GOV_MAP id=%d path=%.*s\n",Globals::RobotMapDefinitions[i].Id,int(value.length()),reinterpret_cast<const char*>(value.data()));}
-    throw std::runtime_error("real Gov definition for desert1_3e.cmap absent");
+    throw std::runtime_error("selected map is absent from the original Gov definitions");
    }
    RangersCallerPresentation caller_presentation(window,device,[&]{return window.Attach(&platform3g::WindowProcedure);});
-   const int battle_count=BattleRunCount();
+   const int battle_count=interactive?1:BattleRunCount();
    for(int battle_index=0;battle_index<battle_count;++battle_index){
     campaign_build_commands=0;campaign_order_polls=0;campaign_design_selected=false;campaign_last_squad_time=-30000;
     std::printf("GOV_FRUN battle_index=%d begin\n",battle_index+1);
@@ -876,11 +884,24 @@ int RunOriginalWindowsGame(void* module,void* hwnd,std::uintptr_t api,std::uintp
    constexpr int difficulty=MATRIXGAME_GOV_DIFFICULTY;static_assert(difficulty>=1 && difficulty<=3);
    gov->PlanetBattleMapId=map_id;fGov::GovernmentBattleDifficulty=difficulty;gov->PendingTransition=1;
    GR_Main::ApplyGammaRamp(GR_Main::DisplayBrightness,GR_Main::DisplayContrast);CaptureCallerGammaBeforeBattle();
+   std::printf("GOV_FRUN entry_boundary=OnOpen map_id=%d difficulty=%d real_campaign_planet=PASS ui_autosave_handler=NOT_RUN\n",map_id,difficulty);
+   if(interactive){
+#ifdef _WIN32
+    srhd_awa::hostview::play_battle(hwnd, [](void* screen){static_cast<fGov::TfGov*>(screen)->OnOpen();}, gov);
+    if(!caller_presentation.WindowOwned() || caller_presentation.BattleActive())
+     throw std::runtime_error("interactive battle did not release its caller lease");
+    VerifyCallerGammaAfterBattle();
+    MatrixClean();
+    gov->OnClose();
+    break;
+#else
+    throw std::runtime_error("interactive MatrixGame needs Windows D3D9");
+#endif
+   }
    Driver backend;
 #ifdef _WIN32
    backend.measured_device=&device;backend.measured_battle=battle_index+1;
 #endif
-   std::printf("GOV_FRUN entry_boundary=OnOpen map_id=%d difficulty=%d real_campaign_planet=PASS ui_autosave_handler=NOT_RUN\n",map_id,difficulty);
    {native_loop::Scope loop(backend);gov->OnOpen();}
    assert(caller_presentation.WindowOwned() && !caller_presentation.BattleActive());std::puts("CALLER_LEASE natural_return_window_owned=PASS battle_lease_released=PASS");
    VerifyCallerGammaAfterBattle();MatrixClean();assert(!GR_Main::RobotBattleActive && !GlobalsV::MemorySnapshotActive && !aSaveLoad::MemorySnapshotBuffer);
