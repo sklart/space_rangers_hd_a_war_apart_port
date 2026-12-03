@@ -285,7 +285,7 @@ target_include_directories(matrixgame-native-cache PUBLIC "${CMAKE_CURRENT_LIST_
 target_include_directories(matrixgame-native-cache BEFORE PUBLIC
     "${ENGINE_SOURCE}/MatrixLib/3G" "${ENGINE_SOURCE}/MatrixLib/Base"
     "${ENGINE_SOURCE}/MatrixLib/Bitmap" "${ENGINE_SOURCE}/MatrixGame/src")
-target_include_directories(matrixgame-native-cache PRIVATE "${ENGINE_SOURCE}/MatrixGame")
+target_include_directories(matrixgame-native-cache PRIVATE "${ENGINE_SOURCE}/MatrixGame" "${PORT_ROOT}/port/switch/platform")
 if(WIN32)
     enable_language(RC)
     set(MATRIXGAME_D3DX9_ROOT "" CACHE PATH "Root of the official Microsoft.DXSDK.D3DX package (or legacy SDK)")
@@ -410,7 +410,6 @@ if(MATRIXGAME_DEVKITPRO)
         "${ENGINE_SOURCE}/MatrixLib/3G/OriginalNativeLoop.cpp"
         "${ENGINE_SOURCE}/MatrixGame/src/OriginalNativeForm.cpp")
     target_include_directories(matrixgame-native-cache PRIVATE "${MATRIXGAME_DEVKITPRO}/libnx/include")
-    target_include_directories(matrixgame-native-cache PRIVATE "${PORT_ROOT}/port/switch/platform")
     target_link_directories(matrixgame-native-cache PUBLIC "${MATRIXGAME_DEVKITPRO}/libnx/lib")
     # materials.cmake selects the SDK once for every native consumer.
     target_link_libraries(matrixgame-native-cache PUBLIC ${MATRIXGAME_DEKO_LIBRARY} nx)

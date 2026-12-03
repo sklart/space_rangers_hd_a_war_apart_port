@@ -2765,6 +2765,24 @@
      light.Type = D3DLIGHT_DIRECTIONAL;  // D3DLIGHT_POINT;//D3DLIGHT_DIRECTIONAL;
      light.Diffuse.r = GetColorR(g_MatrixMap->m_LightMainColorObj);
      light.Diffuse.g = GetColorG(g_MatrixMap->m_LightMainColorObj);
+@@ -868,7 +871,7 @@
+                 robot->BigBoom();
+                 return;
+             }
+-            if (isKeyPressed(KA_UNIT_ENTER) || isKeyPressed(KA_UNIT_ENTER_ALT))
++            if (vk == g_Config.m_KeyActions[KA_UNIT_ENTER] || vk == g_Config.m_KeyActions[KA_UNIT_ENTER_ALT])
+             {
+                 //"Esc", "Пробел","Enter" - Войти и выйти из робота.
+                 g_IFaceList->LiveRobot();
+@@ -882,7 +885,7 @@
+ 
+                 if (ps->GetCurGroup() && (ps->m_CurrSel == ROBOT_SELECTED || ps->m_CurrSel == GROUP_SELECTED)) {
+                     //Стратегический режим - выбрана группа
+-                    if (isKeyPressed(KA_UNIT_ENTER) || isKeyPressed(KA_UNIT_ENTER_ALT))
++                    if (vk == g_Config.m_KeyActions[KA_UNIT_ENTER] || vk == g_Config.m_KeyActions[KA_UNIT_ENTER_ALT])
+                     {
+                         //"Esc", "Пробел","Enter" - Войти и выйти из робота.
+                         CMatrixMapStatic *obj = ps->GetCurGroup()->GetObjectByN(ps->GetCurSelNum());
 @@ -1355,7 +1358,7 @@
          }
          else if (/*vk == VK_T*/ 0) {
@@ -5330,7 +5348,7 @@
 +                robot->BigBoom();
 +                return;
 +            }
-+            if (isKeyPressed(KA_UNIT_ENTER) || isKeyPressed(KA_UNIT_ENTER_ALT))
++            if (vk == g_Config.m_KeyActions[KA_UNIT_ENTER] || vk == g_Config.m_KeyActions[KA_UNIT_ENTER_ALT])
 +            {
 +                //"Esc", "Пробел","Enter" - Войти и выйти из робота.
 +                g_IFaceList->LiveRobot();
@@ -5344,7 +5362,7 @@
 +
 +                if (ps->GetCurGroup() && (ps->m_CurrSel == ROBOT_SELECTED || ps->m_CurrSel == GROUP_SELECTED)) {
 +                    //Стратегический режим - выбрана группа
-+                    if (isKeyPressed(KA_UNIT_ENTER) || isKeyPressed(KA_UNIT_ENTER_ALT))
++                    if (vk == g_Config.m_KeyActions[KA_UNIT_ENTER] || vk == g_Config.m_KeyActions[KA_UNIT_ENTER_ALT])
 +                    {
 +                        //"Esc", "Пробел","Enter" - Войти и выйти из робота.
 +                        CMatrixMapStatic *obj = ps->GetCurGroup()->GetObjectByN(ps->GetCurSelNum());

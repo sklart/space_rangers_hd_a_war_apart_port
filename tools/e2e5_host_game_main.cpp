@@ -70,7 +70,7 @@ void DriveRawPadMailbox(const std::filesystem::path& stage, const std::atomic<bo
   while (running.load()) {
     std::ifstream file(stage / "pad-input.txt");
     std::uint64_t sequence{}, mask{};
-    if ((file >> sequence >> mask) && sequence > previous && mask < (1u << 16)) {
+    if ((file >> sequence >> mask) && sequence > previous && mask < (1u << 18)) {
       srhd_awa::platform::input_platform::RawInput raw{};
       raw.a = mask & 1; raw.b = mask & 2; raw.dpad_up = mask & 4; raw.dpad_down = mask & 8;
       raw.dpad_left = mask & 16; raw.dpad_right = mask & 32; raw.r3 = mask & 64;
@@ -78,6 +78,8 @@ void DriveRawPadMailbox(const std::filesystem::path& stage, const std::atomic<bo
       raw.l = mask & 2048; raw.r = mask & 4096;
       raw.y = mask & 8192;
       raw.minus = mask & 16384;
+      raw.zr = mask & 65536;
+      raw.zl = mask & 131072;
       if (mask & 1024) {
         if (!(file >> raw.touch_x >> raw.touch_y) || raw.touch_x < 0 || raw.touch_x >= 1280 ||
             raw.touch_y < 0 || raw.touch_y >= 720) {

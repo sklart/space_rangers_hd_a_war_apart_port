@@ -4,6 +4,7 @@
 #include "../../switch/platform/controller_connection.hpp"
 #include "../../switch/platform/held_input.hpp"
 #include "native_cursor.hpp"
+#include "native_battle_pad.hpp"
 #include "native_touch_gesture.hpp"
 #include <switch.h>
 namespace srhd_awa::matrixgame::native_input {
@@ -26,6 +27,7 @@ private:
     int aim_origin_x_{},aim_origin_y_{};
     platform::HeldUntilRelease<std::bitset<256>> blocked_keyboard_;
     platform::ControllerReconnectGate pad_input_;
+    BattlePadContextGate pad_context_;
     platform::HeldUntilRelease<unsigned> blocked_mouse_,blocked_touch_;
     bool keyboard_known_{},mouse_known_{},touch_known_{};
     float pointer_x_{},pointer_y_{};std::uint32_t touch_id_{};bool touching_{};

@@ -10,6 +10,7 @@ import re
 import shutil
 import struct
 import subprocess
+import tempfile
 import time
 import uuid
 import zlib
@@ -41,13 +42,15 @@ def main():
     parser.add_argument('--load-save', type=Path, help='Load a copied build fixture in a separate fresh process')
     parser.add_argument('--advance-turns', type=int, default=0)
     parser.add_argument('--normal-exit', action='store_true',
-                        help='After a copied map-save route, leave campaign and quit through native menus; verify process exit')
+                        help='After a copied map-save or standalone arcade route, quit through native menus and verify process exit')
     parser.add_argument('--quit-main-menu', action='store_true',
                         help='Quit the initial main menu without loading or generating a world')
     parser.add_argument('--arcade-pad', action='store_true',
                         help='Open a standalone arena and check manual stick takeover, pause, resume and exit')
     parser.add_argument('--arcade-selector', action='store_true',
                         help='Also verify category changes and scrolling of the original arcade catalog')
+    parser.add_argument('--arcade-weapons', action='store_true',
+                        help='Also verify native weapon switching and held fire while steering and around pause')
     parser.add_argument('--quest-answers', type=quest_answer, nargs='+', metavar='ANSWER',
                         help='Use zero-based rows or answer prefixes separated by |, optionally conditioned as page text=>answer')
     parser.add_argument('--quest-follow-single', type=int, default=0, metavar='LIMIT',
@@ -86,9 +89,23 @@ def main():
                         help='Select neighbouring stars with L/R and clear the preview with Y on the original galaxy screen')
     parser.add_argument('--system-camera', action='store_true',
                         help='Pan the original system map and return the camera to the player ship with Minus')
+    parser.add_argument('--system-targets', action='store_true',
+                        help='Cycle original system-map objects, inspect the player ship and issue a planet landing order')
+    parser.add_argument('--system-landing', action='store_true',
+                        help='Continue through real turns after selecting a planet and verify its ID in a new save after landing')
+    parser.add_argument('--system-docking', action='store_true',
+                        help='Take off from the original station, select it via L/R, dock and reopen its hangar')
+    parser.add_argument('--system-scan', action='store_true',
+                        help='Scan a real local ship placed in range in memory and return to the system map via gamepad')
+    parser.add_argument('--planet-departure', action='store_true',
+                        help='Load a verified uninhabited planet save and take off via the original UI')
     args = parser.parse_args()
-    if args.arcade_selector:
+    if args.arcade_selector or args.arcade_weapons:
         args.arcade_pad = True
+    if args.system_landing or args.system_docking:
+        args.system_targets = True
+    if args.system_landing and args.system_docking:
+        parser.error('landing and docking require separate fixtures')
     if not 0 <= args.intro_hold_seconds <= 60 or (args.intro_hold_seconds and not args.campaign):
         parser.error('--intro-hold-seconds requires --campaign and a duration between 0 and 60')
     if args.trade_roundtrip:
@@ -122,18 +139,26 @@ def main():
                             args.advance_turns or args.resave_name or args.normal_exit or args.ship_inventory or
                             args.ship_storage or args.hangar_service):
         parser.error('--galaxy-pad requires a separate --load-save route')
-    if args.system_camera and (not args.load_save or args.planet_cycles or args.trade_dialog or args.interstellar or
+    if (args.system_camera or args.system_targets or args.system_scan) and (not args.load_save or args.planet_cycles or args.trade_dialog or args.interstellar or
                                args.advance_turns or args.resave_name or args.normal_exit or args.ship_inventory or
                                args.ship_storage or args.hangar_service or args.galaxy_pad):
-        parser.error('--system-camera requires a separate --load-save route')
+        parser.error('system-map checks require a separate --load-save route')
+    if sum((args.system_camera, args.system_targets, args.system_scan)) > 1:
+        parser.error('camera, target and scanner checks require separate map routes')
+    if args.planet_departure and (not args.load_save or not args.expect_checkpoint or args.system_targets or
+                                  args.system_camera or args.galaxy_pad or args.planet_cycles or args.trade_dialog or
+                                  args.advance_turns or args.interstellar or args.normal_exit or args.resave_name or
+                                  args.ship_inventory or args.ship_storage or args.hangar_service or args.system_scan):
+        parser.error('--planet-departure requires a separate --load-save and --expect-checkpoint route')
     if args.save and not args.campaign:
         parser.error('--save requires --campaign')
     if args.fail_save_once and not (args.save or args.resave_name):
         parser.error('--fail-save-once requires a save route')
     if args.load_save and (args.campaign or args.save):
         parser.error('--load-save is a separate fresh-process route')
-    if args.normal_exit and (not args.load_save or args.resave_name or args.planet_cycles or args.trade_dialog or args.interstellar):
-        parser.error('--normal-exit requires a copied map-save route without other panel/save scenarios')
+    if args.normal_exit and not args.arcade_pad and (
+            not args.load_save or args.resave_name or args.planet_cycles or args.trade_dialog or args.interstellar):
+        parser.error('--normal-exit requires --arcade-pad or a copied map-save route without other panel/save scenarios')
     if args.quit_main_menu and (args.load_save or args.campaign or args.save or args.normal_exit or args.quest_answers or args.arcade_pad):
         parser.error('--quit-main-menu is a separate initial-menu route')
     if args.arcade_pad and (args.load_save or args.campaign or args.quest_answers):
@@ -220,7 +245,6 @@ def main():
     env.update(E2E5_GAME_ROOT=str(args.game_root.resolve()), SDL_VIDEODRIVER='dummy',
                SDL_AUDIODRIVER='dummy', LD_LIBRARY_PATH=str((BUILD / 'okgf').resolve()),
                E2E515_HOST_PAD_MAILBOX='1', E2E515_FOCUS_TRACE='1',
-               E2E515_FOCUS_SNAPSHOT=str((stage / 'focus.txt').resolve()),
                E2E511_HOST_FRAMES=str(frames.resolve()))
     if args.campaign:
         env['E2E515_HOST_ROUTE_OSK'] = '1'
@@ -232,16 +256,29 @@ def main():
         env['E2E515_STORAGE_FIXTURE'] = '1'
     if args.hangar_service:
         env['E2E515_HANGAR_SERVICE_FIXTURE'] = '1'
-    if args.scene_cycles or args.planet_cycles or args.ship_inventory or args.ship_storage or args.hangar_service or args.trade_dialog or args.expect_checkpoint or args.galaxy_pad or args.system_camera or args.interstellar or args.advance_turns or args.quest_answers or args.arcade_pad:
+    if args.scene_cycles or args.planet_cycles or args.ship_inventory or args.ship_storage or args.hangar_service or args.trade_dialog or args.expect_checkpoint or args.galaxy_pad or args.system_camera or args.system_targets or args.system_scan or args.interstellar or args.advance_turns or args.quest_answers or args.arcade_pad:
         env['E2E515_HOST_FRAME_CAPTURE'] = '1'
     if args.arcade_pad:
         env['E2E515_ARCADE_TRACE'] = '1'
+    if args.arcade_weapons:
+        env['E2E515_ARCADE_WEAPON_TRACE'] = '1'
     if args.system_camera:
         env['E2E515_SYSTEM_CAMERA_TRACE'] = '1'
+    if args.system_targets or args.system_scan:
+        env['E2E515_SYSTEM_TARGET_TRACE'] = '1'
+    if args.system_scan:
+        env.update(E2E515_SYSTEM_SCAN_TRACE='1', E2E515_SCANNER_FIXTURE='1', E2E515_FLIGHT_ROUTE='1')
+    if args.system_docking:
+        env.update(E2E515_SYSTEM_DOCK_TRACE='1', E2E515_FLIGHT_ROUTE='1')
     if args.galaxy_pad:
         env['E2E515_GALAXY_SNAPSHOT'] = str((stage / 'galaxy.json').resolve())
     if args.interstellar or args.advance_turns:
         env.update(E2E515_FLIGHT_ROUTE='1', E2E515_GALAXY_SNAPSHOT=str((stage / 'galaxy.json').resolve()))
+    if args.planet_departure:
+        env['E2E515_FLIGHT_ROUTE'] = '1'
+    if args.system_landing:
+        landing_save_name = 'Посадка'
+        env.update(E2E515_FLIGHT_ROUTE='1', E2E515_HOST_ROUTE_OSK='1', E2E515_HOST_SAVE_NAME=landing_save_name)
     if args.resave_name:
         env.update(E2E515_HOST_ROUTE_OSK='1', E2E515_HOST_SAVE_NAME=args.resave_name)
     if args.save or args.load_save:
@@ -264,7 +301,12 @@ def main():
         (OUTPUT / 'result.json').write_text(content)
 
     publish_report()
-    with (stage / 'stdout.log').open('wb') as out, (stage / 'stderr.log').open('wb') as err:
+    with (tempfile.TemporaryDirectory(prefix='srhd-focus-') as focus_directory,
+          (stage / 'stdout.log').open('wb') as out, (stage / 'stderr.log').open('wb') as err):
+        # DrvFS can reject an atomic replacement while another process reads the old file.
+        # Keep the live snapshot on the host temp filesystem and archive it after exit.
+        focus_path = Path(focus_directory) / 'focus.txt'
+        env['E2E515_FOCUS_SNAPSHOT'] = str(focus_path)
         process = subprocess.Popen([str(binary)], cwd=stage, env=env, stdout=out, stderr=err)
 
         def lines():
@@ -325,10 +367,8 @@ def main():
 
         def read_focus():
             try:
-                return (stage / 'focus.txt').read_text()
-            except OSError as error:
-                if error.errno not in (errno.ENODATA, errno.ENOENT):
-                    raise
+                return focus_path.read_text(encoding='utf-8')
+            except FileNotFoundError:
                 return ''
 
         def graph():
@@ -348,7 +388,7 @@ def main():
             scope, selected, nodes = graph()
             return scope, selected, len(nodes)
 
-        def raw(mask, duration=.17, touch=None, stick=None):
+        def raw(mask, duration=.17, touch=None, stick=None, expected_action=None):
             nonlocal sequence
             sequence += 1
             at = 0 if switch_effective else len(lines())
@@ -374,7 +414,7 @@ def main():
                 time.sleep(duration)
                 return
             wait(lambda text: f'HOST raw pad sequence={sequence} mask={mask}' in text, 'raw HID delivery')
-            action = {1: 'Confirm', 2: 'Cancel', 4: 'NavigateUp', 8: 'NavigateDown',
+            action = expected_action or {1: 'Confirm', 2: 'Cancel', 4: 'NavigateUp', 8: 'NavigateDown',
                       16: 'NavigateLeft', 32: 'NavigateRight',
                       64: 'OpenControllerSettings', 128: 'ToggleNavigationMode', 256: 'Inspect',
                       2048: 'PrevTab', 4096: 'NextTab', 8192: 'OpenContextAction',
@@ -384,8 +424,8 @@ def main():
                      'game polls raw button ' + action)
             time.sleep(duration)
 
-        def pulse(mask, duration=.17):
-            raw(mask, duration)
+        def pulse(mask, duration=.17, expected_action=None):
+            raw(mask, duration, expected_action=expected_action)
             raw(0)
 
         def accept_exit_confirmation(parent):
@@ -455,6 +495,13 @@ def main():
                 raise
             if process.returncode != 0 or 'Game shutdown complete' not in game_messages():
                 raise RuntimeError('Native shutdown did not finish successfully')
+
+        def quit_main_menu_with_pad():
+            select('Exit'); parent = state()[0]; pulse(1)
+            accept_exit_confirmation(parent)
+            started = time.monotonic()
+            final_quit_confirmation()
+            return round(time.monotonic() - started, 3)
 
         def capture(screen, label):
             samples = report.setdefault('scene_frames', [])
@@ -778,10 +825,34 @@ def main():
                               normal_shutdown_route='initial main menu -> quit -> accept',
                               status='PASS')
             elif args.arcade_pad:
+                primary_fire = 65536
+                secondary_fire = 131072
+                analog_stick = 32768
+                flight_stick = (18000, 24000)
+
                 def arcade_state():
                     match = re.search(r'^arcade state view=(\d+) autopilot=([01]) paused=([01]) ticks=(\d+)$',
                                       read_focus(), re.MULTILINE)
                     return tuple(map(int, match.groups())) if match else None
+
+                def arcade_weapons():
+                    match = re.search(
+                        r'^arcade weapons primary=(?P<primary>-?\d+) secondary=(?P<secondary>-?\d+) '
+                        r'primary_tick=(?P<primary_tick>-?\d+) secondary_tick=(?P<secondary_tick>-?\d+) '
+                        r'turning=(?P<turning>[01]) moving=(?P<moving>[01])$',
+                        read_focus(), re.MULTILINE)
+                    return {name: int(value) for name, value in match.groupdict().items()} if match else None
+
+                def expect_arcade_weapons(predicate, description):
+                    observed = None
+
+                    def matches(_text):
+                        nonlocal observed
+                        observed = arcade_weapons()
+                        return observed is not None and predicate(observed)
+
+                    wait(matches, description)
+                    return observed
 
                 select('LoadAB'); at = len(lines()); pulse(1)
                 wait(lambda text: 'screen dispatch id=40 ' in text[at:] and
@@ -799,21 +870,21 @@ def main():
                                      re.fullmatch(r'Arena\d+', node[2])), -1)
 
                     wait(lambda _text: arcade_selector(), 'first original arcade category')
-                    original = arcade_selector()
+                    initial_category = arcade_selector()
                     pulse(4096)
-                    wait(lambda _text: (value := arcade_selector()) and value[0] == 1 - original[0],
+                    wait(lambda _text: (value := arcade_selector()) and value[0] == 1 - initial_category[0],
                          'R switches original arcade category')
                     pulse(2048)
-                    wait(lambda _text: arcade_selector() == original, 'L returns to first arcade category')
+                    wait(lambda _text: arcade_selector() == initial_category, 'L returns to first arcade category')
                     select('Arena0')
                     visible = [int(node[2][5:]) for node in graph()[2] if re.fullmatch(r'Arena\d+', node[2])]
                     last = max(visible) + 1
-                    if last >= original[2]:
+                    if last >= initial_category[2]:
                         raise RuntimeError('Arcade fixture needs an arena below the first visible page')
                     for index in range(1, last + 1):
                         pulse(8, 0)
                         wait(lambda _text: focused_arena() == index, 'D-pad advances in the arcade list')
-                    if arcade_selector()[1] != original[1]:
+                    if arcade_selector()[1] != initial_category[1]:
                         raise RuntimeError('Focused row changed the selected arena before confirmation')
                     capture(40, 'arcade-pad-list-scrolled')
                     pulse(1)
@@ -823,29 +894,68 @@ def main():
                         pulse(4, 0)
                         wait(lambda _text: focused_arena() == index, 'D-pad returns through the arcade list')
                     pulse(1)
-                    wait(lambda _text: arcade_selector() == original, 'original default arena restored for flight')
-                    report['arcade_selector_verified'] = dict(category=original[0], last_checked=last)
+                    wait(lambda _text: arcade_selector() == initial_category, 'original default arena restored for flight')
+                    report['arcade_selector_verified'] = dict(category=initial_category[0], last_checked=last)
                 select('ButStart'); pulse(1)
                 wait(lambda _text: (value := arcade_state()) and value[:3] == (0, 0, 0),
                      'original arcade in manual flight', 120)
                 capture(21, 'arcade-pad-ready')
                 pulse(16384)
                 wait(lambda _text: (value := arcade_state()) and value[:3] == (0, 1, 0), 'Minus engages autopilot')
-                raw(32768, .25, stick=(18000, 24000))
+                raw(analog_stick, .25, stick=flight_stick)
                 raw(0)
                 wait(lambda _text: (value := arcade_state()) and value[:3] == (0, 0, 0), 'left stick takes over from autopilot')
                 capture(21, 'arcade-pad-manual')
-                pulse(512)
+                held_after_pause = 0
+                if args.arcade_weapons:
+                    initial_weapons = expect_arcade_weapons(bool, 'player ship weapon state')
+                    if min(initial_weapons['primary'], initial_weapons['secondary']) < 0:
+                        raise RuntimeError('Arcade fixture requires both primary and secondary weapons')
+                    for button, weapon in ((2048, 'primary'), (4096, 'secondary')):
+                        pulse(button, expected_action='Cycle' + weapon.capitalize() + 'Weapon')
+                        selected_weapons = expect_arcade_weapons(
+                            lambda value: value[weapon] >= 0 and value[weapon] != initial_weapons[weapon],
+                            'original arcade cycles ' + weapon + ' weapon')
+                    raw(analog_stick | primary_fire | secondary_fire, 0, stick=flight_stick)
+                    first_fire = expect_arcade_weapons(
+                        lambda value: value['turning'] and value['moving'] and
+                        value['primary_tick'] > selected_weapons['primary_tick'] and
+                        value['secondary_tick'] > selected_weapons['secondary_tick'],
+                        'both weapons fire while steering')
+                    held_fire = expect_arcade_weapons(
+                        lambda value: value['turning'] and value['moving'] and
+                        value['primary_tick'] > first_fire['primary_tick'],
+                        'held primary trigger fires again while steering')
+                    raw(512 | primary_fire, 0)
+                    held_after_pause = primary_fire
+                else:
+                    pulse(512)
                 wait(lambda _text: (value := arcade_state()) and value[2] == 1, 'Plus pauses arcade simulation')
                 paused = arcade_state()[3]
-                raw(32768, .3, stick=(18000, 24000))
-                raw(0)
+                paused_weapons = expect_arcade_weapons(bool, 'paused weapon state') if args.arcade_weapons else None
+                raw(analog_stick | held_after_pause, .3, stick=flight_stick)
+                raw(held_after_pause)
                 if arcade_state()[2:] != (1, paused):
                     raise RuntimeError('Arcade simulation advanced during pause with held steering')
                 capture(21, 'arcade-pad-paused')
-                pulse(2)
+                raw(2 | held_after_pause)
+                raw(held_after_pause)
                 wait(lambda _text: (value := arcade_state()) and value[2] == 0 and value[3] > paused,
                      'B resumes arcade simulation')
+                if args.arcade_weapons:
+                    wait(lambda _text: (value := arcade_state()) and value[3] >= paused + 40,
+                         'arcade clock advances with trigger held after resume')
+                    if expect_arcade_weapons(bool, 'weapon state after resume')['primary_tick'] != paused_weapons['primary_tick']:
+                        raise RuntimeError('Arcade fired a held trigger on resume before release')
+                    raw(0)
+                    raw(primary_fire, 0)
+                    after_resume = expect_arcade_weapons(
+                        lambda value: value['primary_tick'] > paused_weapons['primary_tick'],
+                        'fresh press fires after resume')
+                    raw(0)
+                    report['arcade_weapons_verified'] = dict(initial=initial_weapons, selected=selected_weapons,
+                                                            first_fire=first_fire, held_fire=held_fire,
+                                                            paused=paused_weapons, after_resume=after_resume)
                 parent = state()[0]
                 pulse(2)
                 wait(lambda _text: state()[0] != parent and state()[2] == 2, 'original arcade exit confirmation')
@@ -854,6 +964,13 @@ def main():
                 wait(lambda text: 'screen dispatch id=40 ' in text[at:] and
                      any(node[2] == 'ButStart' for node in graph()[2]), 'arcade returns to selector after confirmation')
                 capture(40, 'arcade-pad-returned')
+                if args.normal_exit:
+                    select('ButCancel'); at = len(lines()); pulse(1)
+                    wait(lambda text: 'screen dispatch id=1 ' in text[at:] and
+                         any(node[2] == 'Exit' for node in graph()[2]), 'native arcade selector returns to main menu')
+                    report.update(normal_shutdown_seconds=quit_main_menu_with_pad(),
+                                  normal_shutdown_verified=True,
+                                  normal_shutdown_route='arena -> selector -> main menu -> quit -> accept')
                 report.update(status='PASS', arcade_autopilot_takeover=True, arcade_pause_resume=True,
                               scope='standalone original arena, continuous stick takes control, pause, resume and exit via raw gamepad')
             elif args.quest_answers:
@@ -1059,6 +1176,19 @@ def main():
                         raise RuntimeError('Loaded world checkpoint differs from saved state')
                     report['checkpoint_comparison_verified'] = True
                     capture(report['restored_screen'], 'restored-save-screen')
+                if args.planet_departure:
+                    if report['restored_screen'] != 6 or not loaded['planet']:
+                        raise RuntimeError('Planet departure requires a genuine uninhabited planet state')
+                    select('ButTakeoff')
+                    at = len(lines()); pulse(1)
+                    wait(lambda text: 'screen dispatch id=16 ' in text[at:] and
+                         bool(checkpoints('E2E515_FLIGHT|')), 'original takeoff from the landed planet', 120)
+                    departure = checkpoints('E2E515_FLIGHT|')[-1]
+                    if departure['planet'] or departure['star'] != loaded['star'] or departure['turn'] < loaded['turn']:
+                        raise RuntimeError('Planet takeoff did not return to space in the same system')
+                    capture(16, 'system-return-from-landed-planet')
+                    report.update(planet_departure_verified=True, departure=departure,
+                                  scope='fresh-process reload of the landed planet and original takeoff via raw gamepad')
                 if args.ship_storage:
                     def storage_state():
                         match = re.search(r'ship storage first=(\d+) held_medicine=(\d+) cargo_medicine=(\d+)', read_focus())
@@ -1372,6 +1502,165 @@ def main():
                             capture(34, operation + '-completed')
                         report.update(status='PASS', trade_roundtrip=operations,
                                       scope='copied save, original one-unit purchase and sale, numeric conservation; hardware pending')
+                if args.system_scan:
+                    report['status'] = 'RUNNING'
+                    enter_system_map(report['restored_screen'])
+                    scan_fixture = 'E2E515_SCAN_FIXTURE|'
+                    wait(lambda _text: bool(checkpoints(scan_fixture)), 'prepared real ship within radar range')
+                    target = checkpoints(scan_fixture)[-1]
+                    report['scanner_fixture'] = target
+                    select('PS_Scaner'); pulse(1)
+                    wait(lambda _text: 'system scanner armed=1\n' in read_focus(), 'original scanner mode is armed')
+                    seen = set()
+                    for _ in range(24):
+                        pulse(4096)
+                        snapshot = read_focus()
+                        match = re.search(r'^system target kind=1 id=(\d+) .* selected=1$', snapshot, re.MULTILINE)
+                        if match:
+                            chosen = int(match[1])
+                            if chosen == target['id']:
+                                break
+                            if chosen in seen:
+                                raise RuntimeError(f'Scanner skipped the fixture ship among {sorted(seen)}')
+                            seen.add(chosen)
+                    else:
+                        raise RuntimeError('No fixture ship was selected with the scanner armed')
+                    capture(16, 'system-scanner-target')
+                    at = len(lines()); pulse(1)
+                    wait(lambda text: 'screen dispatch id=12 ' in text[at:] and
+                         f"system scanner result={target['id']}\n" in read_focus(),
+                         'original scanner inspects the chosen ship', 120)
+                    capture(12, 'system-scanner-result')
+                    at = len(lines()); pulse(2)
+                    wait(lambda text: 'screen dispatch id=16 ' in text[at:] and
+                         'system scanner armed=0\n' in read_focus(), 'B returns from scanner to orders')
+                    capture(16, 'system-scanner-return')
+                    report.update(status='PASS', scanned_ship=target['id'],
+                                  scope='original scanner arming, target selection, inspection and return by raw gamepad')
+                if args.system_targets:
+                    def target_state():
+                        match = re.search(r'^system target kind=(\d+) id=(\d+) player=(\d+) order=(\d+) '
+                                          r'landing=(\d+) selected=([01])$', read_focus(), re.MULTILINE)
+                        return tuple(map(int, match.groups())) if match else None
+
+                    def docking_state():
+                        match = re.search(r'^system docking current=(\d+) target=(\d+)$',
+                                          read_focus(), re.MULTILINE)
+                        return tuple(map(int, match.groups())) if match else None
+
+                    report['status'] = 'RUNNING'
+                    if args.system_docking:
+                        if report['restored_screen'] != 4:
+                            raise RuntimeError('Docking requires a station hangar save')
+                        wait(lambda _text: (value := docking_state()) and value[0], 'initial native docked station')
+                        initial_station = docking_state()[0]
+                    enter_system_map(report['restored_screen'])
+                    wait(lambda _text: target_state(), 'original system-map object state')
+                    before = target_state()
+                    pulse(4096)
+                    wait(lambda _text: (value := target_state()) and value[0] and value[-1],
+                         'R exposes native object information')
+                    first = target_state()
+                    pulse(4096)
+                    wait(lambda _text: (value := target_state()) and value[:2] != first[:2] and value[-1],
+                         'R advances to another object')
+                    second = target_state()
+                    pulse(2048)
+                    wait(lambda _text: target_state() == first, 'L returns to the previous native object')
+                    capture(16, 'system-selected-object')
+
+                    def find_system_target(predicate):
+                        seen = set()
+                        for _ in range(40):
+                            current = target_state()
+                            if current and current[-1] and predicate(current):
+                                return current
+                            if current and current[-1]:
+                                if current[:2] in seen:
+                                    break
+                                seen.add(current[:2])
+                            pulse(4096)
+                        raise RuntimeError(f'No requested visible object among {sorted(seen)}')
+
+                    own_ship = find_system_target(lambda value: value[0] == 1 and value[1] == value[2])
+                    if own_ship[3:5] != before[3:5] or second[3:5] != before[3:5]:
+                        raise RuntimeError('Cycling system-map objects changed the ship order')
+                    at = len(lines()); pulse(8192)
+                    wait(lambda text: 'screen dispatch id=10 ' in text[at:] and state()[2] > 0,
+                         'Y invokes native ship inspection on the selected object')
+                    capture(10, 'system-selected-ship-inspection')
+                    at = len(lines()); pulse(2)
+                    wait(lambda text: 'screen dispatch id=16 ' in text[at:] and target_state(),
+                         'B returns from ship inspection to system map')
+                    if args.system_docking:
+                        find_system_target(lambda value: value[:2] == (1, initial_station))
+                        capture(16, 'system-selected-station')
+                        pulse(1)
+                        wait(lambda _text: docking_state() == (0, initial_station) and
+                             (value := target_state()) and value[3] == 2 and not value[-1],
+                             'original docking order points to the chosen station')
+                        report['docking_order_verified'] = initial_station
+                        capture(16, 'system-station-docking-order')
+                        at = len(lines())
+                        select('PM_EndTurn'); pulse(1)
+                        wait(lambda text: 'screen dispatch id=20 ' in text[at:] and
+                             (value := docking_state()) and value[0] == initial_station,
+                             'native station arrival with the selected station as DockedTo', 120)
+                        capture(20, 'system-docked-at-station')
+                        select('PR_Hangar')
+                        at = len(lines()); pulse(1)
+                        wait(lambda text: restored_screen(text[at:]) == 4 and
+                             (value := docking_state()) and value[0] == initial_station,
+                             'original hangar opens at the same station', 120)
+                        capture(4, 'system-docked-station-hangar')
+                        report.update(status='PASS', station_docking_verified=initial_station,
+                                      scope='native station takeoff, selection, docking and hangar via raw gamepad')
+                    else:
+                        planet = find_system_target(lambda value: value[0] == 2)
+                        capture(16, 'system-selected-planet')
+                        pulse(1)
+                        wait(lambda _text: (value := target_state()) and value[3:5] == (2, planet[1]) and not value[-1],
+                             'A issues the original landing order for the selected planet')
+                        capture(16, 'system-selected-planet-order')
+                        report.update(system_targets=dict(first=first[:2], second=second[:2],
+                                                          inspected_ship=own_ship[1], landing_planet=planet[1]),
+                                      scope='original system-map object information, ship inspection and landing order via raw gamepad')
+                        if args.system_landing:
+                            def map_turns():
+                                return checkpoints('E2E515_FLIGHT|')
+
+                            wait(lambda _text: bool(map_turns()), 'initial world state before executing landing')
+                            previous_turn = map_turns()[-1]['turn']
+                            report['landing_order_turn'] = previous_turn
+                            trace = report.setdefault('landing_intermediate_turns', [])
+                            for _ in range(10):
+                                at = len(lines())
+                                select('PM_EndTurn'); pulse(1)
+                                observed = wait(
+                                    lambda text: restored_screen(text[at:]) in (5, 6) or
+                                    ((turns := map_turns()) and turns[-1]['turn'] > previous_turn),
+                                    'original turn advances or opens the landed planet', 120)
+                                landed_screen = restored_screen(observed[at:])
+                                if landed_screen in (5, 6):
+                                    break
+                                current = map_turns()[-1]
+                                previous_turn = current['turn']
+                                trace.append(current)
+                            else:
+                                raise RuntimeError('Original ship did not reach the selected planet in ten turns')
+                            capture(landed_screen, 'system-landed-on-planet')
+                            saved = save_world(landing_save_name,
+                                               'HOST OSK save fixture call=1 result=Accept',
+                                               'HOST OSK save fixture call=2 initial_matches=1 result=Cancel')
+                            checkpoint = saved['saved_checkpoint']
+                            if checkpoint['planet'] != planet[1] or checkpoint['ship'] != own_ship[1] or (
+                                    checkpoint['turn'] <= loaded['turn'] or checkpoint['star'] != loaded['star']):
+                                raise RuntimeError('The newly saved world does not match the ordered landing')
+                            saved.pop('new_process_reload_verified')
+                            report.update(saved, landed_screen=landed_screen, landing_arrival_turn=checkpoint['turn'],
+                                          landing_verified=True,
+                                          scope='original system-map selection, turns, planet arrival and persisted world via raw gamepad')
+                        report['status'] = 'PASS'
                 if args.system_camera:
                     def camera_state():
                         match = re.search(r'^system camera x=(-?\d+) y=(-?\d+) ship_x=(-?\d+) ship_y=(-?\d+) '
@@ -1558,12 +1847,8 @@ def main():
                     at = len(lines()); pulse(1)
                     wait(lambda text: 'screen dispatch id=1 ' in text[at:] and
                          any(node[2] == 'Exit' for node in graph()[2]), 'native campaign exit to main menu', 90)
-                    select('Exit'); parent = state()[0]; pulse(1)
-                    accept_exit_confirmation(parent)
-                    started = time.monotonic()
-                    final_quit_confirmation()
                     report.update(normal_shutdown_verified=True,
-                                  normal_shutdown_seconds=round(time.monotonic() - started, 3),
+                                  normal_shutdown_seconds=quit_main_menu_with_pad(),
                                   normal_shutdown_route='map -> game menu -> accept -> main menu -> quit -> accept',
                                   status='PASS')
         except Exception as error:
@@ -1574,6 +1859,8 @@ def main():
                 process.kill()
             process.wait()
             report['returncode'] = process.returncode
+            if focus_path.exists():
+                shutil.copyfile(focus_path, stage / 'focus.txt')
     report['source_configs_unchanged'] = all(
         hashlib.sha256((args.config_root / name).read_bytes()).hexdigest() == digest
         for name, digest in original.items())

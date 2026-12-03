@@ -11,6 +11,8 @@ def main():
  parser.add_argument('--game-root',type=Path,default=ROOT/'windows/Space Rangers HD A War Apart')
  parser.add_argument('--fixture',type=Path,default=BASE/'gov-frun-runtime-1/native-input')
  parser.add_argument('--timeout',type=int,default=300)
+ parser.add_argument('--require-pad-checks',action='store_true',
+                     help='Require gamepad dialogue, pause and camera evidence from both battles')
  args=parser.parse_args();out=args.output.resolve()
  if (ROOT/'build').resolve() not in out.parents or args.timeout<1:parser.error('use a new directory under build and positive timeout')
  if out.exists():raise RuntimeError('runtime output already exists')
@@ -40,6 +42,14 @@ def main():
    raise RuntimeError('missing statistics or caller ownership after one of the battles')
   if 'original_campaign_UI_script_host_cleanup=PASS' not in log or 'device/timer leases empty' not in log:
    raise RuntimeError('campaign or presentation cleanup did not complete')
+  if args.require_pad_checks:
+   markers=('initial_dialog_confirmed_without_gameplay_click', 'menu_resume_and_right_stick_camera_movement',
+            'direct_robot_movement_turn_aim_fire_and_exit',
+            'outcome_and_statistics_confirmed_without_held_replay')
+   for marker in markers:
+    if log.count(f'BATTLE_PAD {marker}=PASS')!=2:
+     raise RuntimeError(f'missing gamepad evidence in one of the battles: {marker}')
+   result['battle_pad_verified']=True
   if any(sha(Path(path))!=digest for path,digest in before.items()):
    raise RuntimeError('battle fixture changed during runtime')
   result.update(completed_battles=2,outcomes=list(map(int,outcomes)),

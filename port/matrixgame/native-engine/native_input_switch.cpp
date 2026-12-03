@@ -40,7 +40,7 @@ void SwitchInput::Attach(){
     saved_keys_=ReadEngineKeys();
     // Idempotent libnx peripheral activation; no service shutdown or Npad policy change.
     hidInitializeMouse();hidInitializeKeyboard();padInitializeDefault(&pad_);
-    pad_input_={};
+    pad_input_={};pad_context_={};
     router_.Reset();keyboard_known_=mouse_known_=touch_known_=touching_=false;touch_gesture_.Cancel();zoom_repeat_.Reset();
     last_ms_=Milliseconds64();pointer_x_=float(cursor_.Read().x);pointer_y_=float(cursor_.Read().y);restore_position_=true;attached_=true;
 }
@@ -85,7 +85,8 @@ bool SwitchInput::SampleRobotAimForDisplay(unsigned width,unsigned height,bool a
        (g_MatrixMap->m_Flags&MMFLAG_DIALOG_MODE))return false;
     auto pad=pad_;
     const auto sample=switch_hid::SamplePad(pad);
-    if(!pad_input_.CanSampleRight(sample.source))return false;
+    if(!pad_input_.CanSampleRight(sample.source) ||
+       !pad_context_.CanSampleRight(ResolveBattlePadContext(false,g_MatrixMap,true)))return false;
     const auto stick=sample.right;
     const auto now=Milliseconds64();
     const auto since=aim_late_ms_?aim_late_ms_:last_ms_;
@@ -164,37 +165,30 @@ void SwitchInput::Poll(unsigned width,unsigned height,bool active){
             static_cast<unsigned>(pad.source.connected),static_cast<unsigned>(pad.source.style),
             static_cast<unsigned>(pad.source.ports_and_styles));
     }
-    Sample controller;
-    const auto buttons=filtered.buttons;
-    controller.buttons=((buttons&HidNpadButton_A)?1u:0u)|((buttons&HidNpadButton_B)?2u:0u);
-    const auto left_stick=filtered.left_allowed?pad.left:HidAnalogStickState{};
-    const auto right_stick=filtered.right_allowed?pad.right:HidAnalogStickState{};
     const bool ui=CurrentUiTarget()!=nullptr;
-    const bool direct_robot=DirectRobot();
+    const auto context=ResolveBattlePadContext(ui,g_MatrixMap,DirectRobot());
+    const bool direct_robot=context==BattlePadContext::DirectRobot;
+    const bool left_displaced=filtered.left_allowed &&
+        platform::stick_axis::OutsideDeadzone(pad.left.x,pad.left.y,PointerDeadzone);
+    const bool right_displaced=filtered.right_allowed && RobotAimDisplaced({pad.right.x,pad.right.y});
+    const auto accepted=pad_context_.Filter(context,filtered.buttons,left_displaced,right_displaced);
+    const auto buttons=accepted.buttons;
+    const auto pressed=[buttons](std::uint64_t mask){return (buttons&mask)!=0;};
+    const auto left_stick=filtered.left_allowed && accepted.left_allowed?pad.left:HidAnalogStickState{};
+    const auto right_stick=filtered.right_allowed && accepted.right_allowed?pad.right:HidAnalogStickState{};
     robot_turn::axis=active && direct_robot?
         robot_turn::TurnFraction(left_stick.x,platform::controller_profiles::RobotTurnSensitivity()):0.f;
     const auto battle_sticks=MapBattleSticks({left_stick.x,left_stick.y},{right_stick.x,right_stick.y},direct_robot);
-    if(ui){
-        const std::pair<std::uint64_t,unsigned> ui_keys[]={{HidNpadButton_Left,37},{HidNpadButton_Right,39},{HidNpadButton_Up,38},{HidNpadButton_Down,40},
-            {HidNpadButton_L,33},{HidNpadButton_R,34},{HidNpadButton_X,13},{HidNpadButton_Y,32},{HidNpadButton_Minus,9},{HidNpadButton_ZL,16},{HidNpadButton_ZR,17}};
-        for(auto [mask,key]:ui_keys)if(buttons&mask)controller.keys.set(key);
-    }else{
-    auto bind=[&](std::uint64_t mask,EKeyAction action){if(buttons&mask){const auto key=g_Config.m_KeyActions[action];if(key)controller.keys.set(key);}};
-    bind(HidNpadButton_Left,KA_SCROLL_LEFT);bind(HidNpadButton_Right,KA_SCROLL_RIGHT);
-    bind(HidNpadButton_Up,KA_SCROLL_UP);bind(HidNpadButton_Down,KA_SCROLL_DOWN);
-    bind(HidNpadButton_ZL,KA_SHIFT);bind(HidNpadButton_ZR,KA_FIRE);
-    bind(HidNpadButton_L,KA_ROTATE_LEFT);bind(HidNpadButton_R,KA_ROTATE_RIGHT);
-    bind(HidNpadButton_X,KA_UNIT_ENTER);bind(HidNpadButton_Y,KA_ORDER_CANCEL);
-    const auto scroll=battle_sticks.camera;
-    auto action=[&](bool held,EKeyAction value){if(held){const auto key=g_Config.m_KeyActions[value];if(key)controller.keys.set(key);}};
-    action(scroll.left,KA_SCROLL_LEFT);action(scroll.right,KA_SCROLL_RIGHT);
-    action(scroll.up,KA_SCROLL_UP);action(scroll.down,KA_SCROLL_DOWN);
-    const auto move=battle_sticks.robot;
-    action(move.up,KA_UNIT_FORWARD);action(move.down,KA_UNIT_BACKWARD);
-    controller.wheel=zoom_repeat_.Update(buttons&HidNpadButton_StickR,buttons&HidNpadButton_StickL,now);
-    }
-    if(ui)zoom_repeat_.Reset();
-    if(buttons&HidNpadButton_Plus)controller.keys.set(27);
+    auto controller=MapBattlePad({
+        .a=pressed(HidNpadButton_A),.b=pressed(HidNpadButton_B),
+        .x=pressed(HidNpadButton_X),.y=pressed(HidNpadButton_Y),
+        .plus=pressed(HidNpadButton_Plus),.minus=pressed(HidNpadButton_Minus),
+        .l=pressed(HidNpadButton_L),.r=pressed(HidNpadButton_R),
+        .zl=pressed(HidNpadButton_ZL),.zr=pressed(HidNpadButton_ZR),
+        .left=pressed(HidNpadButton_Left),.right=pressed(HidNpadButton_Right),
+        .up=pressed(HidNpadButton_Up),.down=pressed(HidNpadButton_Down)},battle_sticks,context,g_Config);
+    if(ui || context==BattlePadContext::ConfirmDialog)zoom_repeat_.Reset();
+    else controller.wheel=zoom_repeat_.Update(pressed(HidNpadButton_StickR),pressed(HidNpadButton_StickL),now);
     // The main Rangers port uses the left stick for its UI pointer. Keep the
     // right stick available too, and retain its separate battle mapping.
     StickPoint stick=battle_sticks.pointer;
@@ -214,7 +208,14 @@ void SwitchInput::Poll(unsigned width,unsigned height,bool active){
         pointer_y_=std::clamp(pointer_y_+motion.y,0.f,float(height-1));
         controller.point=true;controller.x=int(pointer_x_);controller.y=int(pointer_y_);}
     router_.Feed(Source::Pad,controller,now);
-    if(active && !ui && !direct_robot){
+    const auto resulting_context=ResolveBattlePadContext(CurrentUiTarget()!=nullptr,g_MatrixMap,DirectRobot());
+    const bool changed=pad_context_.Rebase(resulting_context,filtered.buttons,left_displaced,right_displaced);
+    if(changed){
+        router_.Feed(Source::Pad,{},now);
+        robot_turn::axis=0;
+        zoom_repeat_.Reset();
+    }
+    if(active && !changed && context==BattlePadContext::Battle){
         auto keyboard=[&](EKeyAction primary,EKeyAction alternate){
             const auto a=g_Config.m_KeyActions[primary],b=g_Config.m_KeyActions[alternate];
             return (a && router_.SourceHasKey(Source::Keyboard,unsigned(a))) || (b && router_.SourceHasKey(Source::Keyboard,unsigned(b)));

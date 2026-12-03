@@ -3266,7 +3266,7 @@
      int m_ShadowSize;          // texture size for proj
 --- a/MatrixGame/src/MatrixRobot.cpp
 +++ b/MatrixGame/src/MatrixRobot.cpp
-@@ -1,3 +1,30 @@
+@@ -1,3 +1,28 @@
 +#include "Texture.hpp"
 +#include "ShadowProj.hpp"
 +#include "renderer_ops.hpp"
@@ -3287,9 +3287,7 @@
 +namespace actor_math=srhd_awa::matrixgame::actor_geometry;
 +namespace actor_translation=srhd_awa::matrixgame::minimap_geometry;
 +namespace actor_texture=srhd_awa::matrixgame::legacy_texture;
-+#ifdef __SWITCH__
 +#include "robot_turn_sensitivity.hpp"
-+#endif
 +#include "big_buffer_bridge.hpp"
 +#include "math_types.hpp"
 +#include "memory_ops.hpp"
@@ -3297,7 +3295,7 @@
  // MatrixGame - SR2 Planetary battles engine
  // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
  // Licensed under GPLv2 or any later version
-@@ -39,7 +66,7 @@
+@@ -39,7 +64,7 @@
      if (!FLAG(m_Flags, CAN_BE_DRAWN))
          return;
  
@@ -3306,7 +3304,7 @@
  
      m_bl.SetAlpha(a);
      m_b0.SetAlpha(a);
-@@ -104,6 +131,13 @@
+@@ -104,6 +129,13 @@
      }
  }
  
@@ -3320,7 +3318,7 @@
  CMatrixRobotAI::CMatrixRobotAI()
    : CMatrixRobot()
  #ifdef _DEBUG
-@@ -142,7 +176,7 @@
+@@ -142,7 +174,7 @@
      m_defHitPoint = Float2Int(m_HitPoint);
      m_nLastCollideFrame = 0;
  
@@ -3329,7 +3327,7 @@
      m_WeaponsCnt = 0;
  
      m_WeaponDir = D3DXVECTOR3(0, 0, 0);
-@@ -234,7 +268,7 @@
+@@ -234,7 +266,7 @@
                  m_Unit[i].u1.s2.m_TTL = 0;
                  CMatrixEffect::CreateKonusSplash(
                          hitpos, D3DXVECTOR3(0, 0, 1), 10, 5, FSRND(M_PI), 1000, true,
@@ -3338,7 +3336,7 @@
                  if (m_Unit[i].Smoke().effect) {
                      ((CMatrixEffectSmoke *)m_Unit[i].Smoke().effect)->SetTTL(1000);
                      m_Unit[i].Smoke().Unconnect();
-@@ -264,7 +298,7 @@
+@@ -264,7 +296,7 @@
          const D3DXVECTOR3 &pos1 = m_Unit[i].m_Graph->VO()->GetFrameGeoCenter(m_Unit[i].m_Graph->GetVOFrame());
          *(D3DXVECTOR3 *)&m1._41 = pos1;
          *(D3DXVECTOR3 *)&m2._41 = -pos1;
@@ -3347,7 +3345,7 @@
          *mat = m2 * m0 * m1;
  
          mat->_41 = pos->x;
-@@ -667,7 +701,7 @@
+@@ -667,7 +699,7 @@
                      data.norm * (data.nearest->GetRadius() * 0.5f + m_Core->m_Radius * 0.5f - dist);
          }
  
@@ -3356,28 +3354,24 @@
          // m_Core->m_TerainColor = LIC(tc,g_MatrixMap->m_Terrain2ObjectTargetColor,
          // g_MatrixMap->m_Terrain2ObjectInfluence);
          m_Core->m_TerainColor = 0xFFFFFFFF;
-@@ -972,6 +1006,20 @@
+@@ -972,6 +1004,16 @@
          RotateRobot(dest);
          RESETFLAG(m_ObjectState, ROBOT_FLAG_ROT_LEFT | ROBOT_FLAG_ROT_RIGHT);
      }
-+#ifdef __SWITCH__
-+    else if (this == g_MatrixMap->GetPlayerSide()->GetArcadedObject()) {
-+        const float turn=srhd_awa::platform::robot_turn::axis;
-+        if (turn != 0.0f) {
-+            D3DXMATRIX rotation;
-+            D3DXMatrixRotationZ(&rotation, turn * m_maxRotationSpeed * m_SyncMul);
-+            D3DXVECTOR3 target=m_Forward * 16.0f;
-+            D3DXVec3TransformCoord(&target, &target, &rotation);
-+            target.x+=m_PosX;
-+            target.y+=m_PosY;
-+            RotateRobot(target);
-+        }
++    else if (const float turn=srhd_awa::platform::robot_turn::axis;
++             turn != 0.0f && this == g_MatrixMap->GetPlayerSide()->GetArcadedObject()) {
++        D3DXMATRIX rotation;
++        D3DXMatrixRotationZ(&rotation, turn * m_maxRotationSpeed * m_SyncMul);
++        D3DXVECTOR3 target=m_Forward * 16.0f;
++        D3DXVec3TransformCoord(&target, &target, &rotation);
++        target.x+=m_PosX;
++        target.y+=m_PosY;
++        RotateRobot(target);
 +    }
-+#endif
      DCP();
  
      if (FLAG(g_MatrixMap->m_Flags, MMFLAG_AUTOMATIC_MODE) || m_Side != PLAYER_SIDE)
-@@ -1446,7 +1494,7 @@
+@@ -1446,7 +1488,7 @@
  
                  // float cos = vPosNorm.x*vDir.x + vPosNorm.y*vDir.y + /*vPosNorm.z*/vDir.z*vDir.z;
  
@@ -3386,7 +3380,7 @@
                  //            CDText::T("angle", angle);
                  //            CDText::T("cos", cos);
                  if (angle > BARREL_TO_SHOT_ANGLE && m_Weapons[nC].GetWeaponType() != WEAPON_REPAIR) {
-@@ -2741,7 +2789,7 @@
+@@ -2741,7 +2783,7 @@
  
      int calc_for_x = -COLLIDE_FIELD_R * 2;
      int calc_for_y = -COLLIDE_FIELD_R * 2;
@@ -3395,7 +3389,7 @@
      memset(corners, -1, sizeof(corners));
  
      for (int cnt = 0; cnt < 4; cnt++) {
-@@ -2794,7 +2842,7 @@
+@@ -2794,7 +2836,7 @@
  
          for (int y = y0; y < y1; ++y, smm += g_MatrixMap->m_SizeMove.x - (x1 - x0)) {
              for (int x = x0; x < x1; ++x, ++smm) {
@@ -3404,7 +3398,7 @@
                  if (corner == 0xFF)
                      continue;
  
-@@ -3196,18 +3244,18 @@
+@@ -3196,18 +3238,18 @@
          {
              if (isKeyPressed(KA_UNIT_LEFT) || isKeyPressed(KA_UNIT_RIGHT))
              {
@@ -3426,7 +3420,7 @@
  {
      // byte corner = smm->GetType(m_Unit[0].u1.s1.m_Kind-1);
  
-@@ -3401,8 +3449,8 @@
+@@ -3401,8 +3443,8 @@
          if (angle == 1) {
              // r
              // u
@@ -3437,7 +3431,7 @@
              if (cell.x < (g_MatrixMap->m_SizeMove.x - 1))
                  a1 = (smm + 1)->GetType(m_Unit[0].u1.s1.m_Kind - 1);
              if (cell.y > 0)
-@@ -3423,8 +3471,8 @@
+@@ -3423,8 +3465,8 @@
          else if (angle == 2) {
              // r
              // d
@@ -3448,7 +3442,7 @@
              if (cell.x < (g_MatrixMap->m_SizeMove.x - 1))
                  a1 = (smm + 1)->GetType(m_Unit[0].u1.s1.m_Kind - 1);
              if (cell.y < (g_MatrixMap->m_SizeMove.y - 1))
-@@ -3445,8 +3493,8 @@
+@@ -3445,8 +3487,8 @@
          else if (angle == 4) {
              // l
              // d
@@ -3459,7 +3453,7 @@
              if (cell.x > 0)
                  a1 = (smm - 1)->GetType(m_Unit[0].u1.s1.m_Kind - 1);
              if (cell.y < (g_MatrixMap->m_SizeMove.y - 1))
-@@ -3467,8 +3515,8 @@
+@@ -3467,8 +3509,8 @@
          else if (angle == 8) {
              // l
              // u
@@ -3470,7 +3464,7 @@
              if (cell.x > 0)
                  a1 = (smm - 1)->GetType(m_Unit[0].u1.s1.m_Kind - 1);
              if (cell.y > 0)
-@@ -4020,7 +4068,7 @@
+@@ -4020,7 +4062,7 @@
  //        {
  //            m_Forward.z = 0;
  //            SinCos(a, &m_Forward.x, &m_Forward.y);
@@ -3479,7 +3473,7 @@
  //            m_Unit[i].m_Angle = 0;
  //            m_HullForward = m_Forward;
  //        } else
-@@ -4059,7 +4107,7 @@
+@@ -4059,7 +4101,7 @@
      CMatrixMapStatic *hit,
      const D3DXVECTOR3 &pos,
      uintptr_t user,
@@ -3488,7 +3482,7 @@
  {
      CMatrixMapStatic *obj = CMatrixMapStatic::GetFirstLogic();
      while (obj) {
-@@ -4672,7 +4720,7 @@
+@@ -4672,7 +4714,7 @@
      }
  
      if (m_OrdersInPool > 0) {
@@ -3497,7 +3491,7 @@
      }
      m_OrdersInPool++;
      return m_OrdersList;
-@@ -4681,7 +4729,7 @@
+@@ -4681,7 +4723,7 @@
  // void CMatrixRobotAI::AddOrderToEnd(const SOrder &order)
  //{
  //    if(m_OrdersInPool > 0){
@@ -3506,7 +3500,7 @@
  //    }
  //    m_OrdersList[m_OrdersInPool-1] = order;
  //    m_OrdersInPool++;
-@@ -4694,7 +4742,8 @@
+@@ -4694,7 +4736,8 @@
      m_OrdersList[pos].Release();
  
      --m_OrdersInPool;
@@ -3516,7 +3510,7 @@
  }
  
  void CMatrixRobotAI::RemoveOrder(OrderType order) {
-@@ -4714,7 +4763,7 @@
+@@ -4714,7 +4757,7 @@
      SOrder tmp_order;
      tmp_order = m_OrdersList[0];
  

@@ -5,6 +5,7 @@
 #include "stage_log.hpp"
 #include "controller_text_entry.hpp"
 #include "user_root.hpp"
+#include "units/EC_Struct.hpp"
 #include "units/GI_MessageBox.hpp"
 #include "units/GI_GraphButton.hpp"
 #include "units/GI_Label.hpp"
@@ -28,13 +29,18 @@
 #include "types/fGoodsShop2.hpp"
 #include "types/fCount2.hpp"
 #include "types/aShip.hpp"
+#include "types/aRuins.hpp"
+#include "types/aPlanet.hpp"
+#include "types/SE_Planet.hpp"
 #include "types/GI_Image.hpp"
 #if defined(E2E5_HOST_SDL_WINDOW)
 #include "types/aItem.hpp"
 #include "types/GI_Window.hpp"
 #include "types/fHangar.hpp"
+#include "types/fScaner.hpp"
 #include "types/ab_MainForm.hpp"
 #include "units/ab_Global.hpp"
+#include "units/ab_Ship.hpp"
 #endif
 #include "units/EC_Str.hpp"
 #include "units/fShip2.hpp"
@@ -51,6 +57,7 @@
 #include <cstdlib>
 #include <sstream>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 namespace srhd_awa::platform::controller_ui {
@@ -58,6 +65,7 @@ using controller_actions::Action;
 using controller_actions::Context;
 using controller_messages::Edge;
 struct Entry { controller_focus::Node node; GI_MessageLoop::TObjectGI* control; };
+using SystemObjectId = std::pair<bool, std::uint32_t>; // planet flag and original object ID
 class Scope;
 inline thread_local Scope* active{};
 inline bool PreferencesFocus(GI_MessageLoop::TMessageLoopGI* loop);
@@ -231,6 +239,7 @@ public:
   const std::uint64_t serial{++scope_serial};
   std::string trace_snapshot;
   std::optional<WindowsSdk::TPoint> ship_inspection;
+  std::optional<SystemObjectId> system_target;
   std::optional<WindowsSdk::TRect> painted_focus;
   bool focus{}, available{}, quest_answer_initialized{};
 };
@@ -267,12 +276,19 @@ inline void TraceGraph(Scope& state) {
     utf16(pas::view(quest->CurrentText));
   }
 #if defined(E2E5_HOST_SDL_WINDOW)
+  static const bool trace_arcade_weapons = std::getenv("E2E515_ARCADE_WEAPON_TRACE") != nullptr;
   if (std::getenv("E2E515_ARCADE_TRACE")) {
     if (auto* arcade = pas::class_cast_if<ab_MainForm::TfAB*>(state.owner)) {
       snapshot << "arcade state view=" << static_cast<unsigned>(ab_Global::ArcadeViewMode)
                << " autopilot=" << static_cast<unsigned>(ab_Global::ArcadeAutopilotEnabled)
                << " paused=" << static_cast<unsigned>(arcade->SimulationPaused)
                << " ticks=" << ab_Global::ArcadeTickCount / 8 * 8 << '\n';
+      if (const auto* ship = ab_Ship::PlayerArcadeShip; trace_arcade_weapons && ship) {
+        snapshot << "arcade weapons primary=" << ship->PrimaryWeapon << " secondary=" << ship->SecondaryWeapon
+                 << " primary_tick=" << ship->LastPrimaryFireTick << " secondary_tick=" << ship->LastSecondaryFireTick
+                 << " turning=" << (ship->TurnInput != 0)
+                 << " moving=" << (ship->Velocity.X != 0 || ship->Velocity.Y != 0) << '\n';
+      }
     }
     if (auto* selector = pas::class_cast_if<fLoadAB::TfLoadAB*>(state.owner)) {
       snapshot << "arcade selector category=" << selector->Category << " selected=" << selector->SelectedIndex
@@ -289,6 +305,32 @@ inline void TraceGraph(Scope& state) {
                << " order=" << static_cast<unsigned>(player->Order)
                << " focus=" << input_platform::UiFocusMode() << '\n';
     }
+  }
+  if (std::getenv("E2E515_SYSTEM_TARGET_TRACE")) if (auto* map = pas::class_cast_if<fStarMap::TfStarMap*>(state.owner)) {
+    if (auto* player = aPlayer::GetPlayer(); player && map->Mode == fStarMap::smmOrders) {
+      const auto* ship = pas::class_cast_if<aShip::TShip*>(map->DisplayedObject);
+      const auto* planet = pas::class_cast_if<aPlanet::TPlanet*>(map->DisplayedObject);
+      const auto* landing = player->Order == aShip::soLand ?
+          pas::class_cast_if<aPlanet::TPlanet*>(player->OrderTarget) : nullptr;
+      snapshot << "system target kind=" << (ship ? 1 : planet ? 2 : 0)
+               << " id=" << (ship ? static_cast<std::uint32_t>(ship->Id) : planet ? planet->Id : 0)
+               << " player=" << static_cast<std::uint32_t>(player->Id)
+               << " order=" << static_cast<unsigned>(player->Order)
+               << " landing=" << (landing ? landing->Id : 0)
+               << " selected=" << state.system_target.has_value() << '\n';
+    }
+  }
+  if (std::getenv("E2E515_SYSTEM_DOCK_TRACE")) if (auto* player = aPlayer::GetPlayer()) {
+    const auto* target = player->Order == aShip::soLand ?
+        pas::class_cast_if<aShip::TShip*>(player->OrderTarget) : nullptr;
+    snapshot << "system docking current=" << (player->DockedTo ? player->DockedTo->Id : 0)
+             << " target=" << (target ? target->Id : 0) << '\n';
+  }
+  if (std::getenv("E2E515_SYSTEM_SCAN_TRACE")) {
+    if (const auto* map = pas::class_cast_if<fStarMap::TfStarMap*>(state.owner))
+      snapshot << "system scanner armed=" << static_cast<unsigned>(map->ScannerSelectionActive) << '\n';
+    if (const auto* scanner = pas::class_cast_if<fScaner::TfScaner*>(state.owner); scanner && scanner->ShipToInspect)
+      snapshot << "system scanner result=" << scanner->ShipToInspect->Id << '\n';
   }
   static const bool trace_inventory = std::getenv("E2E515_INVENTORY_TRACE") != nullptr;
   if (trace_inventory) if (auto* ship = pas::class_cast_if<fShip2::TfShip2*>(state.owner)) {
@@ -396,7 +438,7 @@ inline void Refresh(GI_MessageLoop::TMessageLoopGI* loop) {
   }
   const bool selection_changed = state.selected != previous_selection;
   if (selection_changed) selection = controller_focus::Find(state.graph, state.selected);
-  const bool visible = selection && input_platform::UiFocusMode();
+  const bool visible = selection && !state.system_target && input_platform::UiFocusMode();
   const auto damage = visible ? FocusDamage(*selection) : WindowsSdk::TRect{};
   bool repaint = selection_changed;
   if (const auto& previous = state.painted_focus; previous &&
@@ -782,6 +824,128 @@ inline bool NavigateGalaxy(GI_MessageLoop::TMessageLoopGI* loop, Action action) 
   return true;
 }
 
+inline SystemObjectId SystemTargetId(const aShip::TShip* ship) {
+  return {false, static_cast<std::uint32_t>(ship->Id)};
+}
+
+inline SystemObjectId SystemTargetId(const aPlanet::TPlanet* planet) {
+  return {true, planet->Id};
+}
+
+inline void ClearSystemTarget(Scope& state) {
+  if (!state.system_target) return;
+  state.system_target.reset();
+  InvalidateFocus(state.owner, state.selected);
+}
+
+inline bool NavigateSystemTargets(Scope& state, Action action) {
+  const bool cycle = action == Action::PrevTab || action == Action::NextTab;
+  const bool activate = action == Action::Confirm || action == Action::OpenContextAction;
+  if (!cycle && (!state.system_target || !activate)) {
+    ClearSystemTarget(state);
+    return false;
+  }
+  auto* map = pas::class_cast_if<fStarMap::TfStarMap*>(state.owner);
+  if (!map || map->Mode != fStarMap::smmOrders || !map->MapControls || !map->MapControls->Active ||
+      !map->MainPanel || map->MainPanel->NavigationLocked || !map->CursorControl ||
+      !aGalaxy::PlayerStar || !aPlayer::GetPlayer()) {
+    ClearSystemTarget(state);
+    return false;
+  }
+  struct Target {
+    SystemObjectId id;
+    pas::Object* object;
+    WindowsSdk::TPoint world;
+    int radius;
+    bool can_center;
+  };
+  const auto& bounds = GR_Main::ScrollInteriorRect;
+  if (bounds.Left >= bounds.Right || bounds.Top >= bounds.Bottom) return false;
+  std::vector<Target> targets;
+  const auto collect_targets = [&](auto* list, auto* type) {
+    using Object = std::remove_pointer_t<decltype(type)>;
+    for (int index = 0; index < pas::list_count(list); ++index) {
+      auto* object = pas::list_at<Object>(list, index);
+      if (!object || !object->Graphic || !object->Graphic->IsAttachedToSpace()) continue;
+      if (map->ScannerSelectionActive) {
+        if constexpr (std::is_same_v<Object, aShip::TShip>) {
+          if (object == aPlayer::GetPlayer() || object->NoScan || pas::class_cast_if<aRuins::TRuins*>(object)) continue;
+        } else {
+          continue;
+        }
+      }
+      const auto id = SystemTargetId(object);
+      if (!cycle && state.system_target != id) continue;
+      auto position = object->Graphic->Position;
+      int radius = 0;
+      if constexpr (std::is_same_v<Object, aPlanet::TPlanet>) {
+        if (!object->Graphic->IsRuins) {
+          position = object->GetPosition();
+          radius = object->GraphicRadius;
+        }
+      }
+      const auto world = EC_Struct::TruncatePointF(position);
+      const auto center = map->MapControls->ToAbsolutePoint(world);
+      const bool visible = center.X + radius >= bounds.Left && center.X - radius < bounds.Right &&
+          center.Y + radius >= bounds.Top && center.Y - radius < bounds.Bottom;
+      const bool can_center = cycle && (radius > 0 || object == static_cast<pas::Object*>(aPlayer::GetPlayer()));
+      if (visible || can_center) targets.push_back({id, object, world, radius, can_center});
+    }
+  };
+  collect_targets(aGalaxy::PlayerStar->Ships, static_cast<aShip::TShip*>(nullptr));
+  collect_targets(aGalaxy::PlayerStar->Planets, static_cast<aPlanet::TPlanet*>(nullptr));
+  // The host game already resolves overlap, occlusion and hit testing.
+  // Prefer object centres and allow a visible part of a planet to be targeted.
+  const auto precedes = [action](const Target& left, const Target& right) {
+    return action == Action::PrevTab ? left.id > right.id : left.id < right.id;
+  };
+  std::sort(targets.begin(), targets.end(), precedes);
+  if (cycle && state.system_target) {
+    const auto first = std::upper_bound(targets.begin(), targets.end(),
+        Target{*state.system_target, nullptr, {}, 0, false}, precedes);
+    std::rotate(targets.begin(), first, targets.end());
+  }
+  const auto previous = map->GetCursorPoint();
+  // The current hover panel may cover the next object's hit area.
+  if (map->DisplayedObject) map->ShowObjectInfo(nullptr);
+  for (const auto& target : targets) {
+    const auto camera = map->GetMapCenter();
+    auto center = map->MapControls->ToAbsolutePoint(target.world);
+    const bool recenter = target.can_center &&
+        (center.X < bounds.Left || center.X >= bounds.Right || center.Y < bounds.Top || center.Y >= bounds.Bottom);
+    if (recenter) {
+      map->SetMapCenterManually(target.world);
+      center = map->MapControls->ToAbsolutePoint(target.world);
+    }
+    const auto step = target.radius / 2;
+    const WindowsSdk::TPoint offsets[]{{0, 0}, {step, 0}, {-step, 0}, {0, step}, {0, -step}};
+    for (const auto offset : offsets) {
+      const WindowsSdk::TPoint point{
+          std::clamp(center.X + offset.X, bounds.Left, bounds.Right - 1),
+          std::clamp(center.Y + offset.Y, bounds.Top, bounds.Bottom - 1)};
+      map->CursorControl->SetPosition(point);
+      if (map->FindObjectAtCursor() == target.object) {
+        win32_compat::WarpInputCursor(point.X, point.Y);
+        if (cycle) {
+          InvalidateFocus(map, state.selected);
+          state.system_target = target.id;
+          map->ShowObjectInfo(target.object);
+        } else {
+          ClearSystemTarget(state);
+          if (action == Action::Confirm) map->MapLeftButtonDown(map->MapControls, 0, point);
+          else map->MapRightButtonDown(map->MapControls, 0, point);
+        }
+        return true;
+      }
+      if (step == 0) break;
+    }
+    if (recenter) map->SetMapCenterManually(camera);
+  }
+  map->CursorControl->SetPosition(previous);
+  ClearSystemTarget(state);
+  return activate;
+}
+
 inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
                     std::uint32_t wparam, std::int32_t lparam) {
   if (message != controller_messages::kMessage) return false;
@@ -789,6 +953,7 @@ inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
   const auto action = static_cast<Action>(wparam);
   const auto edge = static_cast<Edge>(lparam);
   if (action == Action::ToggleNavigationMode) {
+    ClearSystemTarget(*active);
     CloseShipInspection(*active);
     InvalidateFocus(loop, active->selected);
     active->focus = edge == Edge::FocusMode;
@@ -798,6 +963,7 @@ inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
   }
   if (edge != Edge::Pressed && edge != Edge::Repeat) return true;
   if (action == Action::CenterCamera) {
+    ClearSystemTarget(*active);
     auto* map = pas::class_cast_if<fStarMap::TfStarMap*>(loop);
     if (edge == Edge::Pressed && map && map->Mode == fStarMap::smmOrders && map->CenterShipButton &&
         map->CenterShipButton->Active && !map->CenterShipButton->Disabled && aPlayer::GetPlayer())
@@ -840,6 +1006,7 @@ inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
   Refresh(loop);
   if (ScrollShipInventory(*active, action)) return true;
   if (NavigateGalaxy(loop, action)) return true;
+  if (NavigateSystemTargets(*active, action)) return true;
   if (auto* quest = pas::class_cast_if<fPlanetQuest::TfPlanetQuest*>(loop))
     if (NavigatePlanetQuest(quest, action, *active)) return true;
   if (auto* selector = pas::class_cast_if<fLoadQuest::TfLoadQuest*>(loop))
@@ -903,7 +1070,7 @@ inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
 }
 
 inline void Draw(GI_MessageLoop::TMessageLoopGI* loop) {
-  if (!active || active->owner != loop || !input_platform::UiFocusMode()) return;
+  if (!active || active->owner != loop || active->system_target || !input_platform::UiFocusMode()) return;
   const auto* node = controller_focus::Find(active->graph, active->selected);
   auto* buffer = GR_Main::ScreenRenderBuffer;
   if (!node || !buffer || !buffer->GetPixels() || buffer->Width <= 0 || buffer->Height <= 0 ||

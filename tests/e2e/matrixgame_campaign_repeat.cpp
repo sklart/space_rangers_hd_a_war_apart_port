@@ -11,6 +11,8 @@
 #include "engine_callbacks.hpp"
 #include "units/Robot.hpp"
 #include "types/aGalaxyStruct.hpp"
+#include <algorithm>
+#include <array>
 #include <set>
 #include <cwchar>
 void CheckOriginalFlameCookie(CMatrixMapStatic*);
@@ -27,6 +29,9 @@ void CheckOriginalFlameCookie(CMatrixMapStatic*);
 #include "native_form_backend.hpp"
 #include "native_loop.hpp"
 #include "native_input_engine.hpp"
+#include "native_battle_pad.hpp"
+#include "native_ui_target.hpp"
+#include "robot_turn_sensitivity.hpp"
 #include "applet_engine_events.hpp"
 #include "rangers_host_session.hpp"
 #include "engine_callbacks.hpp"
@@ -126,10 +131,131 @@ void CampaignPlayerCommands(){
 
 struct Driver final:native_loop::Backend {
  native_input::EngineSink input;platform3g::AppletEngineEvents events;
+ native_input::Router pad{input};
+ native_input::BattlePadContextGate pad_gate;
+ static constexpr std::uint64_t PadAccept=1, PadMenu=2, PadRobot=4, PadFire=8;
  unsigned pumps{},draws{};float camera_x{},camera_y{};int start_time{};
  void Key(std::uint8_t key){input.Key(true,key);input.Key(false,key);}
+ auto PadContext()const{
+  return native_input::ResolveBattlePadContext(native_input::CurrentUiTarget()!=nullptr,g_MatrixMap,
+      g_MatrixMap->GetPlayerSide()->IsRobotMode());
+ }
+ void Pad(std::uint64_t held,native_input::StickPoint right={},native_input::StickPoint left={}){
+  namespace turn=srhd_awa::platform::robot_turn;
+  const auto context=PadContext();
+  const bool direct=context==native_input::BattlePadContext::DirectRobot;
+  const bool left_displaced=srhd_awa::platform::stick_axis::OutsideDeadzone(left.x,left.y,native_input::PointerDeadzone);
+  const bool right_displaced=native_input::RobotAimDisplaced(right);
+  const auto accepted=pad_gate.Filter(context,held,left_displaced,right_displaced);
+  const auto left_stick=accepted.left_allowed?left:native_input::StickPoint{};
+  const auto sticks=native_input::MapBattleSticks(left_stick,accepted.right_allowed?right:native_input::StickPoint{},direct);
+  turn::axis=direct?turn::TurnFraction(left_stick.x,srhd_awa::platform::controller_profiles::RobotTurnSensitivity()):0.f;
+  auto sample=native_input::MapBattlePad(
+      {.a=bool(accepted.buttons&PadAccept),.x=bool(accepted.buttons&PadRobot),
+       .plus=bool(accepted.buttons&PadMenu),.zr=bool(accepted.buttons&PadFire)},sticks,context,g_Config);
+  if(direct){
+   const auto motion=native_input::RobotAimMotion(sticks.pointer,25.f,srhd_awa::platform::controller_profiles::RobotAimSensitivity());
+   aim_x+=motion.x;aim_y+=motion.y;
+   sample.point=motion.x!=0.f || motion.y!=0.f;sample.x=int(aim_x);sample.y=int(aim_y);
+  }
+  const auto now=(pumps+extra_ticks)*25;
+  pad.Feed(native_input::Source::Pad,sample,now);
+  if(pad_gate.Rebase(PadContext(),held,left_displaced,right_displaced)){
+   pad.Feed(native_input::Source::Pad,{},now);
+   turn::axis=0.f;
+  }
+ }
+ void PadPulse(std::uint64_t held){Pad(held);Pad(0);}
 
  unsigned extra_ticks{},issued_groups{},warming{};int natural_outcome{};SRobotGameState expected{};
+ float aim_x{},aim_y{};
+ bool robot_pad_verified{};
+ void VerifyRobotPad(){
+  auto* side=g_MatrixMap->GetPlayerSide();
+  auto* object=CMatrixMapStatic::GetFirstLogic();
+  while(object && !(object->IsLiveRobot() && object->GetSide()==PLAYER_SIDE &&
+      !object->AsRobot()->GetBase() && object->AsRobot()->GetMaxFireDist()>0.f))object=object->GetNextLogic();
+  if(!object)return;
+  auto* robot=object->AsRobot();
+  // Use one existing robot produced by the real campaign constructor.
+  auto* selection=side->GetCurSelGroup();
+  selection->RemoveAll();selection->AddObject(object,-4);
+  side->SetCurGroup(side->CreateGroupFromCurrent());side->Select(ROBOT,nullptr);
+  assert(side->GetCurGroup() && side->m_CurrSel==ROBOT_SELECTED);
+  Pad(0);
+  Pad(PadRobot|PadFire,{17000,0},{18000,26000});
+  assert(side->IsRobotMode() && side->GetArcadedObject()==object);
+  Pad(PadRobot|PadFire,{17000,0},{18000,26000});
+  assert(!Input::isKeyPressed(KA_FIRE) && !Input::isKeyPressed(KA_UNIT_FORWARD));
+  Pad(0);
+  for(unsigned step=0;step<18;++step)g_FormCur->Takt(25);
+  aim_x=float(g_ScreenX)/2.f;aim_y=float(g_ScreenY)/2.f;
+  pad.Warp(int(aim_x),int(aim_y));
+  g_FormCur->Takt(25);
+  Draw(*g_FormCur);
+  const auto cursor=g_MatrixMap->m_Cursor.GetPos();
+  const auto forward=robot->m_Forward;
+  const auto aim=g_MatrixMap->m_TraceStopPos;
+  const auto x=robot->m_PosX,y=robot->m_PosY;
+  bool fired=false, fire_order=false;
+  int peak_heat=0;
+  std::array<int,MAX_WEAPON_CNT> previous_heat{};
+  for(int i=0;i<MAX_WEAPON_CNT;++i)previous_heat[i]=robot->GetWeapon(i).m_Heat;
+  // The robot consumes IsFireWas in its own tick. A heat increase is the
+  // resulting state recorded by the engine when the weapon actually fires.
+  const auto observe_fire=[&]{
+   for(int i=0;i<MAX_WEAPON_CNT;++i){
+    const auto& weapon=robot->GetWeapon(i);
+    if(!weapon.IsEffectPresent())continue;
+    fired|=weapon.m_Heat>previous_heat[i];
+    peak_heat=std::max(peak_heat,weapon.m_Heat);
+    previous_heat[i]=weapon.m_Heat;
+   }
+  };
+  for(unsigned step=0;step<32;++step){
+   Pad(PadFire,{17000,0},{18000,26000});
+   assert(Input::isKeyPressed(KA_UNIT_FORWARD) && Input::isKeyPressed(KA_FIRE));
+   assert(!Input::isKeyPressed(KA_SCROLL_RIGHT));
+   Draw(*g_FormCur);
+   g_FormCur->Takt(25);
+   assert(side->GetArcadedObject()==object && object->IsLiveRobot());
+   fire_order|=robot->FindOrderLikeThat(ROT_FIRE);
+   observe_fire();
+  }
+  const auto moved_cursor=g_MatrixMap->m_Cursor.GetPos();
+  const auto moved_aim=g_MatrixMap->m_TraceStopPos;
+  assert(moved_cursor.x>cursor.x && (moved_aim.x!=aim.x || moved_aim.y!=aim.y || moved_aim.z!=aim.z));
+  assert(robot->m_PosX!=x || robot->m_PosY!=y);
+  assert(robot->m_Forward.x!=forward.x || robot->m_Forward.y!=forward.y);
+  assert(fire_order);
+  // Place the reticle in the weapon's firing arc for the projectile check.
+  // The earlier right-stick check moved it across the field while turning.
+  if(!fired){
+   auto aim_point=robot->GetGeoCenter()+robot->m_Forward*150.f;
+   aim_point.z=g_MatrixMap->GetZInterpolatedLand(aim_point.x,aim_point.y);
+   D3DXMATRIX world;
+   D3DXMatrixIdentity(&world);
+   const auto projected=g_MatrixMap->m_Camera.Project(aim_point,world);
+   assert(projected.x>0 && projected.x<g_ScreenX && projected.y>0 && projected.y<g_ScreenY);
+   aim_x=projected.x;aim_y=projected.y;pad.Warp(int(aim_x),int(aim_y));
+   for(unsigned step=0;step<80 && !fired;++step){
+    Pad(PadFire,{},{0,26000});
+    Draw(*g_FormCur);g_FormCur->Takt(25);
+    assert(side->GetArcadedObject()==object && object->IsLiveRobot());
+    observe_fire();
+   }
+  }
+  std::printf("BATTLE_PAD robot=%zu position_delta=%.3f,%.3f heading_delta=%.4f,%.4f cursor_delta=%d,%d aim_delta=%.3f,%.3f fire_order=%d fired=%d heat_peak=%d\n",
+      robot->UID, robot->m_PosX-x, robot->m_PosY-y, robot->m_Forward.x-forward.x, robot->m_Forward.y-forward.y,
+      moved_cursor.x-cursor.x,moved_cursor.y-cursor.y,moved_aim.x-aim.x,moved_aim.y-aim.y,fire_order,fired,peak_heat);
+  std::fflush(stdout);
+  assert(fired);
+  Pad(0);g_FormCur->Takt(25);
+  assert(!Input::isKeyPressed(KA_FIRE) && !robot->FindOrderLikeThat(ROT_FIRE));
+  PadPulse(PadRobot);assert(!side->IsArcadeMode() && !side->GetArcadedObject());
+  robot_pad_verified=true;
+  std::puts("BATTLE_PAD direct_robot_movement_turn_aim_fire_and_exit=PASS");
+ }
  void Issue(){
   std::set<int> groups;
   bool checked_cookie=false;
@@ -154,12 +280,14 @@ struct Driver final:native_loop::Backend {
   const auto* name=g_MatrixMap->m_DialogModeName;if(!name)return false;
   const bool win=std::wcscmp(name,TEMPLATE_DIALOG_WIN)==0,loss=std::wcscmp(name,TEMPLATE_DIALOG_LOOSE)==0;
   if(!win && !loss)throw std::runtime_error("unexpected dialog during bounded mission simulation");
-  assert(g_MatrixMap->IsPaused());natural_outcome=win?3:2;
+  assert(g_MatrixMap->IsPaused() && robot_pad_verified);natural_outcome=win?3:2;
   assert(bool(g_MatrixMap->m_Flags&MMFLAG_WIN)==win);
   Inventory();std::printf("COMPLETION_NATURAL_DIALOG state=%d map_time=%d ticks=%u\n",natural_outcome,g_MatrixMap->GetTime(),extra_ticks);
-  Key(13);assert(g_ExitState==natural_outcome);g_FormCur->Takt(25);
+  Pad(0);Pad(PadAccept);assert(g_ExitState==natural_outcome);g_FormCur->Takt(25);
   assert(g_MatrixMap->m_DialogModeName && std::wcscmp(g_MatrixMap->m_DialogModeName,TEMPLATE_DIALOG_STATISTICS)==0);
-  CGame::SaveResult(&expected);Key(13);assert(g_ExitState==natural_outcome && (g_Flags&GFLAG_EXITLOOP));
+  Pad(PadAccept);assert(!(g_Flags&GFLAG_EXITLOOP));Pad(0);
+  CGame::SaveResult(&expected);PadPulse(PadAccept);assert(g_ExitState==natural_outcome && (g_Flags&GFLAG_EXITLOOP));
+  std::puts("BATTLE_PAD outcome_and_statistics_confirmed_without_held_replay=PASS");
   std::puts("COMPLETION natural_win_loss_statistics_original_input_exit=PASS");return true;
  }
 
@@ -172,20 +300,33 @@ struct Driver final:native_loop::Backend {
     if(NaturalExit())return;
     if(g_MatrixMap->IsPaused())throw std::runtime_error("unexpected pause before mission outcome");
     if(extra_ticks>=120000){Inventory();throw std::runtime_error("natural mission outcome not reached within 3000000 ms extra simulation");}
+    if(!robot_pad_verified && extra_ticks%16==0)VerifyRobotPad();
     if(extra_ticks%200==0)CampaignPlayerCommands();g_FormCur->Takt(25);++extra_ticks;if(extra_ticks%2000==0)Inventory();
    }
    return;
   }
 
   switch(pumps){
-  case 1:events.FocusChanged(true);input.Move(400,300);assert(g_MatrixMap->IsPaused());start_time=g_MatrixMap->GetTime();break;
-  case 2:Key(13);assert(!g_MatrixMap->IsPaused());break;
+  case 1:events.FocusChanged(true);pad.Extent(1280,720);pad.Focus(true);pad.Warp(400,300);Pad(0);assert(g_MatrixMap->IsPaused());start_time=g_MatrixMap->GetTime();break;
+  case 2:
+   Pad(PadAccept,{26000,0});assert(!g_MatrixMap->IsPaused());Pad(PadAccept,{26000,0});
+   assert(!Input::isVKeyPressed(1) && !Input::isKeyPressed(KA_SCROLL_RIGHT));Pad(0);
+   std::puts("BATTLE_PAD initial_dialog_confirmed_without_gameplay_click=PASS");break;
   case 3:Key(19);assert(g_MatrixMap->IsPaused());break;
   case 4:Key(19);assert(!g_MatrixMap->IsPaused());break;
-  case 5:Key(27);assert(g_MatrixMap->IsPaused());break;
-  case 6:Key(27);assert(!g_MatrixMap->IsPaused());break;
-  case 7:{const auto xy=g_MatrixMap->m_Camera.GetXYStrategy();camera_x=xy.x;camera_y=xy.y;const auto key=g_Config.m_KeyActions[KA_SCROLL_RIGHT];assert(key);input.Key(true,key);assert(Input::isKeyPressed(KA_SCROLL_RIGHT));break;}
-  case 8:input.Key(false,g_Config.m_KeyActions[KA_SCROLL_RIGHT]);assert(!Input::isKeyPressed(KA_SCROLL_RIGHT));break;
+  case 5:Pad(PadMenu);assert(g_MatrixMap->IsPaused());Pad(PadMenu);assert(g_MatrixMap->IsPaused());Pad(0);break;
+  case 6:PadPulse(PadMenu);assert(!g_MatrixMap->IsPaused());break;
+  case 7:{const auto xy=g_MatrixMap->m_Camera.GetXYStrategy();camera_x=xy.x;camera_y=xy.y;Pad(0,{26000,0});assert(Input::isKeyPressed(KA_SCROLL_RIGHT));break;}
+  case 8:{
+   auto xy=g_MatrixMap->m_Camera.GetXYStrategy();
+   for(unsigned step=0;step<5 && xy.x==camera_x && xy.y==camera_y;++step){
+    g_FormCur->Takt(25);
+    xy=g_MatrixMap->m_Camera.GetXYStrategy();
+   }
+   assert(xy.x!=camera_x || xy.y!=camera_y);
+   Pad(0);assert(!Input::isKeyPressed(KA_SCROLL_RIGHT));
+   std::puts("BATTLE_PAD menu_resume_and_right_stick_camera_movement=PASS");break;
+  }
 
   default:assert(pumps<209);assert(!g_MatrixMap->IsPaused());break;
   }

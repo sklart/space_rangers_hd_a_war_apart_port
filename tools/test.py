@@ -103,7 +103,7 @@ def windows_battle_suite(output: Path, args) -> None:
                 "--engine", engine, "--rangers", rangers, "--okgf", okgf / "okgf.lib", "--output", link)
     run_checked(output, "battle-runtime", sys.executable, tools / "matrixgame_reference_two_battles_runtime.py",
                 "--binary", link / "gov-frun.exe", "--output", output / "runtime",
-                "--fixture", fixture, "--game-root", args.game_root)
+                "--fixture", fixture, "--game-root", args.game_root, "--require-pad-checks")
     if args.battle_fixture is None:
         inputs = json.loads((output / "battle-fixture-sources.json").read_bytes())
         for path, expected in inputs.items():

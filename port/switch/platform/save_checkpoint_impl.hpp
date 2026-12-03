@@ -13,6 +13,7 @@
 #include "units/System.hpp"
 #include "types/aItem.hpp"
 #include "types/aPlanet.hpp"
+#include "types/aRuins.hpp"
 #include "units/Globals.hpp"
 #include <algorithm>
 #include <array>
@@ -100,6 +101,27 @@ inline void Observe(aGalaxy::TGalaxy* galaxy, const char* phase) {
         if (event != "load") return;
     }
     if (event.starts_with("flight-")) {
+        static bool scan_fixture_ready = false;
+        if (!scan_fixture_ready && event == "flight-orders" && std::getenv("E2E515_SCANNER_FIXTURE")) {
+            auto* star = player->CurrentStar;
+            const auto offset = std::min<double>(220, player->GetRadarRange() / 2.0);
+            if (!star || offset < 60) throw std::runtime_error("scanner fixture needs an active radar and local system");
+            for (int i = 0; i < pas::list_count(star->Ships); ++i) {
+                auto* ship = pas::list_at<aShip::TShip>(star->Ships, i);
+                if (!ship || ship == player || ship->NoScan || !ship->InNormalSpace() ||
+                    pas::class_cast_if<aRuins::TRuins*>(ship) || !player->CanResolveObjectWithScanner(ship)) continue;
+                const auto previous = ship->Position;
+                ship->Position = player->Position;
+                ship->Position.X += static_cast<float>(offset);
+                star->RefreshSpaceObjectPositions();
+                std::fprintf(stderr,
+                    "E2E515_SCAN_FIXTURE|{\"id\":%d,\"old_x\":%.1f,\"old_y\":%.1f,\"x\":%.1f,\"y\":%.1f}\n",
+                    ship->Id, previous.X, previous.Y, ship->Position.X, ship->Position.Y);
+                scan_fixture_ready = true;
+                break;
+            }
+            if (!scan_fixture_ready) throw std::runtime_error("scanner fixture has no eligible local ship");
+        }
         auto* target = player->Order == aShip::soJump ? pas::class_cast_if<aGalaxy::TStar*>(player->OrderTarget) : nullptr;
         auto* tank = player->GetFuelTanks();
         std::fprintf(stderr,
