@@ -36,6 +36,32 @@ def classify(path: str, line: str, kind: str) -> tuple[str, str]:
             return "registry_token", "range-checked negative token registered by the dialog choice owner"
         if line == "if (save && parent && save->SelectedSlot != parent->UserValue &&":
             return "numeric_index", "save-manager row contains a slot index"
+        if kind == "ui_payload":
+            if line == ("pas::class_cast_if<fPlanetQuest::TfPlanetQuest*>(object->MessageLoop) "
+                        "&& object->UserValue &&"):
+                return "native_pointer_presence", (
+                    "TfPlanetQuest::AddChoice stores TfQuestA* as intptr_t; the controller tests "
+                    "presence and ChoiceMouseUp recovers the full pointer"
+                )
+            if line in {
+                "!pas::assigned(object->LeftButtonDownCallback) || object->UserValue < 0) return nullptr;",
+                "return selector && object->UserValue < selector->Entries.length() ? selector : nullptr;",
+            }:
+                return "numeric_index", (
+                    "fLoadQuest and fLoadAB row builders store an int32 Entries index; "
+                    "the selector verifies the lower and upper bounds"
+                )
+            if line == ('if (name.empty() && ArcadeSelectorRow(entry.control)) name = '
+                        '"Arena" + std::to_string(entry.control->UserValue);'):
+                return "numeric_index", "validated fLoadAB Entries index formatted as a navigation label"
+        if kind in {"ui_payload", "pointer_to_32_bit"} and line == (
+            "return selector->Entries[static_cast<std::int32_t>(row->UserValue)].RequiredAccess "
+            "<= selector->AccessLevel;"
+        ):
+            return "numeric_index", (
+                "QuestSelectorRow validated the int32 index from fLoadQuest before QuestEntryUnlocked "
+                "passes it to DynArray::operator[]"
+            )
     if kind == "ui_payload":
         if re.search(r"\b(?:UserIndex|UserValue)\s*=\s*(?:static_cast\s*<[^>]+>\s*\(\s*)?reinterpret_cast", line):
             return "confirmed_pointer_narrowing", "UI field assigned from a live pointer; inspect disposable override and every reader"
