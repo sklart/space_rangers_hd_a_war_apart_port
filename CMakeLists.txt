@@ -21,6 +21,14 @@ add_executable(switch-quicksave-test
     tests/compatibility/test_quicksave_transaction.cpp
     port/switch/platform/quicksave_transaction.cpp)
 target_link_libraries(switch-quicksave-test PRIVATE switch-user-storage ZLIB::ZLIB)
+add_executable(switch-save-replacement-test tests/compatibility/test_save_replace.cpp)
+target_include_directories(switch-save-replacement-test PRIVATE port/switch/platform)
+target_compile_features(switch-save-replacement-test PRIVATE cxx_std_20)
+add_executable(matrixgame-text-buffer-test
+    tests/test_matrixgame_text_buffer.cpp
+    port/matrixgame/native-engine/native_text.cpp)
+target_include_directories(matrixgame-text-buffer-test PRIVATE port/matrixgame/native-engine)
+target_compile_features(matrixgame-text-buffer-test PRIVATE cxx_std_20)
 add_executable(switch-save-queue-test tests/compatibility/test_save_queue.cpp)
 target_include_directories(switch-save-queue-test PRIVATE port/switch/platform)
 target_compile_features(switch-save-queue-test PRIVATE cxx_std_20)
@@ -84,7 +92,8 @@ foreach(target switch-audio-mixer-test switch-audio-stream-test switch-vorbis-re
     target_compile_features(${target} PRIVATE cxx_std_20)
 endforeach()
 
-set(host_test_targets switch-user-storage-test switch-quicksave-test switch-save-queue-test
+set(host_test_targets switch-user-storage-test switch-quicksave-test switch-save-replacement-test
+    matrixgame-text-buffer-test switch-save-queue-test
     switch-threading-test switch-hid-history-test switch-diagnostics-test switch-campaign-touch-test switch-campaign-actions-test
     switch-galaxy-generation-state-test switch-galaxy-generation-progress-test
     switch-arcade-steering-test switch-pointer-payload-test switch-config-bootstrap-test
@@ -111,6 +120,9 @@ endif()
 
 add_test(NAME switch-user-storage COMMAND switch-user-storage-test "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
 add_test(NAME switch-quicksave COMMAND switch-quicksave-test "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+add_test(NAME switch-save-replacement COMMAND switch-save-replacement-test
+    "${CMAKE_CURRENT_BINARY_DIR}/fixtures/save-replacement")
+add_test(NAME matrixgame-text-buffer COMMAND matrixgame-text-buffer-test)
 add_test(NAME switch-save-queue COMMAND switch-save-queue-test)
 add_test(NAME switch-threading COMMAND switch-threading-test)
 add_test(NAME switch-hid-history COMMAND switch-hid-history-test)

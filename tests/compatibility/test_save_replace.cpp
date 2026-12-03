@@ -1,6 +1,7 @@
 #include "save_replace.hpp"
 
 #include <cassert>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -36,7 +37,9 @@ int main(int argc, char** argv) {
         fs::rename(from, to, result);
         return !result;
     };
-    Write(target, "old");
+    Write(temp, "old");
+    assert(ReplaceWithBackup(temp, target, rename) == Status::success);
+    assert(Read(target) == "old" && !fs::exists(backup));
     Write(temp, "new");
     assert(ReplaceWithBackup(temp, target, rename) == Status::success);
     assert(Read(target) == "new" && Read(backup) == "old");
@@ -68,14 +71,33 @@ int main(int argc, char** argv) {
     assert(ReplaceWithBackup(temp, target, rename) == Status::missing_or_empty_temp);
     assert(Read(target) == "newer");
 
-#ifndef _WIN32
-    const auto link = root / "dangling.sav";
-    fs::create_symlink(root / "absent.sav", link);
+    const auto directory = root / "directory.sav";
+    assert(fs::create_directory(directory));
     Write(temp, "pending");
-    assert(ReplaceWithBackup(temp, link, rename) == Status::target_check_failed);
-    assert(fs::is_symlink(link) && Read(temp) == "pending");
-    fs::remove(link);
+    assert(ReplaceWithBackup(temp, directory, rename) == Status::target_check_failed);
+    assert(ReplaceWithBackup(directory, target, rename) == Status::missing_or_empty_temp);
+    assert(Read(target) == "newer" && Read(temp) == "pending");
+    fs::remove(directory);
+
+    for (const auto& referent : {target, root / "absent.sav"}) {
+        const auto link = root / "link.sav";
+        fs::create_symlink(referent, link, error);
+        if (error) {
+#ifdef _WIN32
+            constexpr int privilege_not_held = 1314;
+            if (error == std::errc::permission_denied || error == std::errc::operation_not_permitted ||
+                error == std::errc::operation_not_supported ||
+                (error.category() == std::system_category() && error.value() == privilege_not_held)) {
+                std::puts("SKIP symlink creation: unavailable on this Windows runner");
+                break;
+            }
 #endif
+            assert(!error);
+        }
+        assert(ReplaceWithBackup(temp, link, rename) == Status::target_check_failed);
+        assert(fs::is_symlink(link) && Read(temp) == "pending");
+        fs::remove(link);
+    }
 
     fs::remove(temp);
     fs::remove(target);
