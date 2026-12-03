@@ -630,7 +630,7 @@
         },
         "fSaveManager.cpp": {
           "before": "dec9e6dff89099bb8eac9548666231779472c30a235a2ba8f804fb4ffed94527",
-          "after": "2dc9726366a0d7f30de383a34af44b522d8466b2eae5975f12be659a457f10e9"
+          "after": "59ccaf9e074dce2a42fb16403e22bb427a7a8c3c0e309b906153738e9d3c1d41"
         },
         "types/fGameLoad.hpp": {
           "before": "595dee2a886b45da0b8bf91158dd8a55f7f4408486a01b2e8ef72f40ac0a0bdf",
@@ -708,7 +708,7 @@
         },
         "fGameMenu.cpp": {
           "before": "8e6c69d59e4378d645734e41ade344b765fd5d7764df9bbad0c1e9305dbfb720",
-          "after": "e7227ea8f5afa66f15abe5bff221ca55a278aece6ed0ce2cb0677fd7a85e89ef"
+          "after": "f4fd9b8128b40d0a419498e2faa1f7d2f376adbf278b6b0e1b108daacf8f1da3"
         },
         "fGameSettings.cpp": {
           "before": "4995ce0528a1801279f1cf51ba2796b7891fb74790ce9dd0f917c0c71d3b6d34",
@@ -752,7 +752,7 @@
         },
         "fPanelMain.cpp": {
           "before": "a7e7f42881aeb72fe16c66b02ffada3ec8e713468c22a63d41c1d546187c2930",
-          "after": "6b8fc5fa4440b290b6f3c115b43c3dd1c9ab676b4deeb4de2b55cd64724e9778"
+          "after": "058c86efec45e254164922fb6857331e5637583758da5aae3ac26715dc56b164"
         },
         "fPlanetNO.cpp": {
           "before": "4359c8509cf34767934ce8c148a1419d05da482f3d4a8762e6f24c0e2d0e0da4",

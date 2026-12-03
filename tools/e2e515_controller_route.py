@@ -10,6 +10,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -20,6 +21,24 @@ from e2e512_save_preview_probe import read_header
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'port/switch/build/e2e5-host-game/optimized'
 OUTPUT = ROOT / 'build/e2e515/controller-route'
+
+
+def corrupt_save_body(payload):
+    _, offset = read_header(payload)
+    for _ in range(2):
+        if offset + 4 > len(payload):
+            raise ValueError('Save is missing a preview length')
+        length, = struct.unpack_from('<I', payload, offset)
+        offset += 4 + length
+    if offset + 12 > len(payload):
+        raise ValueError('Save is missing the galaxy payload header')
+    _, _, length = struct.unpack_from('<IIi', payload, offset)
+    start = offset + 12
+    if not 0 < length <= len(payload) - start:
+        raise ValueError('Galaxy payload lies outside the save')
+    changed = bytearray(payload)
+    changed[start + length // 2] ^= 1
+    return changed
 
 
 def quest_answer(value):
@@ -40,7 +59,19 @@ def main():
     parser.add_argument('--save', action='store_true', help='After takeoff, save from the original UI using Unicode OSK')
     parser.add_argument('--fail-save-once', action='store_true', help='Refuse the first UI save with a private occupied temp directory, then retry')
     parser.add_argument('--load-save', type=Path, help='Load a copied build fixture in a separate fresh process')
+    parser.add_argument('--delete-save', type=Path,
+                        help='Copy a second fixture, cancel then confirm its deletion, and load the preserved --load-save slot')
+    parser.add_argument('--corrupt-save-recovery', action='store_true',
+                        help='Reject a copy with a corrupted galaxy payload, then load the intact slot')
+    parser.add_argument('--resave-existing', action='store_true',
+                        help='Select the existing slot before the duplicate-name save transaction')
     parser.add_argument('--advance-turns', type=int, default=0)
+    parser.add_argument('--stability', action='store_true',
+                        help='Measure a loaded campaign on Linux every five turns, with repeated UI transitions, save and normal exit')
+    parser.add_argument('--stability-station', action='store_true',
+                        help='Begin the stability run in a station hangar, trade at its market and take off before the turn loop')
+    parser.add_argument('--stability-arcade', action='store_true',
+                        help='After saving and leaving the campaign, enter and leave the same arcade arena twice before quitting')
     parser.add_argument('--normal-exit', action='store_true',
                         help='After a copied map-save or standalone arcade route, quit through native menus and verify process exit')
     parser.add_argument('--quit-main-menu', action='store_true',
@@ -63,11 +94,15 @@ def main():
                         help='Select a currently visible quest list row, zero-based from the top')
     parser.add_argument('--quest-outcome', choices=('success', 'failure'), default='success',
                         help='Expected result after the final quest answer')
+    parser.add_argument('--campaign-quest-id', type=int,
+                        help='Seed a base text quest at the current planet of a copied campaign save')
     parser.add_argument('--exit-backtrace', action='store_true',
                         help='On normal-exit timeout, attach local gdb once before cleanup (requires ptrace permission)')
     parser.add_argument('--map-move',type=int,nargs=2,metavar=('X','Y'),
                         help='Issue a real map tap before advancing a loaded map fixture')
     parser.add_argument('--resave-name', help='After loading, write a new slot using host OSK')
+    parser.add_argument('--resave-duplicate', action='store_true',
+                        help='Resave an unsuffixed manual fixture with its existing name and verify collision handling')
     parser.add_argument('--expect-checkpoint', type=Path, help='Compare the loaded state to a prior route result')
     parser.add_argument('--label', help='Separate result folder under build/e2e515')
     parser.add_argument('--scene-cycles', type=int, default=0, help='After campaign takeoff, repeat real ship/menu/modal/return transitions with requested frame captures')
@@ -76,6 +111,8 @@ def main():
                         help='Move an installed device to cargo, re-equip it and cancel a second pickup via gamepad')
     parser.add_argument('--ship-inventory-scroll', action='store_true',
                         help='Fill the compact hold with installed equipment via gamepad and verify scrolling both directions')
+    parser.add_argument('--ship-inventory-touch', action='store_true',
+                        help='Move and reinstall real ship equipment by tapping visible slots')
     parser.add_argument('--hangar-service', action='store_true',
                         help='Seed hull wear and low fuel in a copied hangar fixture, then repair and refuel via gamepad')
     parser.add_argument('--ship-storage', action='store_true',
@@ -85,6 +122,33 @@ def main():
     parser.add_argument('--interstellar', action='store_true', help='Take off, touch an observed reachable star, issue original jump, advance real turns and resave')
     parser.add_argument('--interstellar-pad', action='store_true',
                         help='Run the original flight route with star selection through L/R')
+    parser.add_argument('--campaign-arcade-entry', action='store_true',
+                        help='Use a copied Old Hyperspace campaign and enter the original arcade screen during a jump')
+    parser.add_argument('--campaign-arcade-return', action='store_true',
+                        help='Follow the Old Hyperspace route and verify return to the destination system')
+    parser.add_argument('--campaign-arcade-outcome', choices=('victory', 'defeat'),
+                        help='Seek an original hyperspace encounter and verify the requested campaign battle outcome')
+    parser.add_argument('--campaign-arcade-fixture', action='store_true',
+                        help='Create an Old Hyperspace slot through the original new game and save UI')
+    parser.add_argument('--local-runtime', action='store_true',
+                        help='Use a Linux temporary directory for the live input mailbox, then preserve all evidence under build/')
+    parser.add_argument('--quest-touch', action='store_true',
+                        help='Confirm the visible quest choices using the actual touch coordinates')
+    parser.add_argument('--quest-interstellar', action='store_true',
+                        help='Complete the campaign quest after a real jump to its destination and return to the issuer')
+    parser.add_argument('--info-search', metavar='TEXT',
+                        help='Open the original planet search, enter text and verify that cancelling preserves it')
+    info_filter = parser.add_mutually_exclusive_group()
+    info_filter.add_argument('--info-star-filter', action='store_true',
+                             help='Use the planet category star-name filter for --info-search')
+    info_filter.add_argument('--info-range-filter', action='store_true',
+                             help='Use the planet category distance filter for --info-search')
+    parser.add_argument('--journal-entry', metavar='TEXT',
+                        help='Open the original journal from the Jobs control and add a record with console input')
+    parser.add_argument('--campaign-help', action='store_true',
+                        help='Open the campaign help in default and swapped A/B profiles')
+    parser.add_argument('--resource-text-dialog', action='store_true',
+                        help='Exercise the original shared resource dialogue with the matching probe executable')
     parser.add_argument('--galaxy-pad', action='store_true',
                         help='Select neighbouring stars with L/R and clear the preview with Y on the original galaxy screen')
     parser.add_argument('--system-camera', action='store_true',
@@ -100,6 +164,8 @@ def main():
     parser.add_argument('--planet-departure', action='store_true',
                         help='Load a verified uninhabited planet save and take off via the original UI')
     args = parser.parse_args()
+    if args.campaign_arcade_fixture:
+        args.campaign = args.save = True
     if args.arcade_selector or args.arcade_weapons:
         args.arcade_pad = True
     if args.system_landing or args.system_docking:
@@ -110,18 +176,40 @@ def main():
         parser.error('--intro-hold-seconds requires --campaign and a duration between 0 and 60')
     if args.trade_roundtrip:
         args.trade_dialog = True
-    if args.ship_inventory_scroll:
+    if args.ship_inventory_scroll or args.ship_inventory_touch:
         args.ship_inventory = True
+    if args.campaign_arcade_outcome:
+        args.campaign_arcade_return = True
+    if args.campaign_arcade_return:
+        args.campaign_arcade_entry = True
+    if args.campaign_arcade_entry:
+        if not args.load_save or args.resave_name or args.normal_exit:
+            parser.error('--campaign-arcade-entry requires a copied save and observes entry without resaving')
+        args.interstellar_pad = True
     if args.interstellar_pad:
         args.interstellar = True
     if args.interstellar:
         if not args.load_save or args.advance_turns or args.trade_dialog or args.planet_cycles:
             parser.error('--interstellar requires --load-save and a separate flight route')
-        args.resave_name = args.resave_name or 'Перелёт Ёж 515'
+        if not args.campaign_arcade_entry:
+            args.resave_name = args.resave_name or 'Перелёт Ёж 515'
     if not 0 <= args.scene_cycles <= 10 or (args.scene_cycles and not args.campaign):
         parser.error('--scene-cycles requires --campaign and a count between 1 and 10')
     if not 0 <= args.planet_cycles <= 10 or (args.planet_cycles and not args.load_save):
         parser.error('--planet-cycles requires --load-save and a count between 1 and 10')
+    if args.info_search is not None and (not args.load_save or not args.info_search or args.resave_name):
+        parser.error('--info-search requires a copied save and a nonempty query with no save edit')
+    if args.info_star_filter and args.info_search is None:
+        parser.error('--info-star-filter requires --info-search')
+    if args.info_range_filter and not (args.info_search and re.fullmatch(r'[0-9]+', args.info_search)):
+        parser.error('--info-range-filter requires a numeric --info-search value')
+    if args.journal_entry is not None and (not args.load_save or not args.journal_entry or
+                                           args.resave_name or args.info_search is not None):
+        parser.error('--journal-entry requires a copied save and text in a separate route')
+    if args.resource_text_dialog and (not args.load_save or args.info_search or args.journal_entry or args.resave_name):
+        parser.error('--resource-text-dialog requires a copied save in a separate route')
+    if args.campaign_help and (not args.load_save or args.info_search or args.journal_entry or args.resave_name):
+        parser.error('--campaign-help requires a copied save in a separate route')
     if args.trade_dialog and not args.load_save:
         parser.error('--trade-dialog requires --load-save')
     if args.ship_inventory and (not args.load_save or args.planet_cycles or args.trade_dialog or args.interstellar or
@@ -157,15 +245,24 @@ def main():
     if args.load_save and (args.campaign or args.save):
         parser.error('--load-save is a separate fresh-process route')
     if args.normal_exit and not args.arcade_pad and (
-            not args.load_save or args.resave_name or args.planet_cycles or args.trade_dialog or args.interstellar):
+            not args.load_save or (args.resave_name and not args.stability) or
+            args.planet_cycles or args.trade_dialog or args.interstellar):
         parser.error('--normal-exit requires --arcade-pad or a copied map-save route without other panel/save scenarios')
     if args.quit_main_menu and (args.load_save or args.campaign or args.save or args.normal_exit or args.quest_answers or args.arcade_pad):
         parser.error('--quit-main-menu is a separate initial-menu route')
+    if args.quest_interstellar and args.campaign_quest_id is None:
+        parser.error('--quest-interstellar requires --campaign-quest-id')
     if args.arcade_pad and (args.load_save or args.campaign or args.quest_answers):
         parser.error('--arcade-pad requires a standalone initial-menu route')
-    if args.quest_answers and (args.load_save or args.campaign or
+    if args.campaign_quest_id is not None and (not 0 <= args.campaign_quest_id < 10000 or
+            not args.load_save or not args.quest_answers or args.quest_outcome != 'success' or
+            args.quest_group is not None or args.quest_list_entry is not None or args.quest_tabs):
+        parser.error('--campaign-quest-id requires a copied save and answers for a successful campaign quest')
+    if args.quest_answers and ((args.load_save and args.campaign_quest_id is None) or args.campaign or
                                any(isinstance(row, int) and not 0 <= row < 1000 for row in args.quest_answers)):
-        parser.error('--quest-answers requires a standalone route and nonnegative original row indices below 1000')
+        parser.error('--quest-answers requires a quest route and nonnegative original row indices below 1000')
+    if args.quest_touch and not args.quest_answers:
+        parser.error('--quest-touch requires --quest-answers')
     if (args.quest_group is not None or args.quest_list_entry is not None or
             args.quest_outcome == 'failure' or args.quest_follow_single) and not args.quest_answers:
         parser.error('quest list selection requires --quest-answers')
@@ -179,14 +276,30 @@ def main():
         parser.error('--exit-backtrace requires a native quit route and gdb in PATH')
     if (args.advance_turns or args.resave_name or args.expect_checkpoint) and not args.load_save:
         parser.error('turns/resave/checkpoint require --load-save')
-    if not 0 <= args.advance_turns <= 10:
-        parser.error('--advance-turns must be between 0 and 10')
+    if args.stability_station and not args.stability:
+        parser.error('--stability-station requires --stability')
+    if args.stability_arcade and not args.stability:
+        parser.error('--stability-arcade requires --stability')
+    if args.stability:
+        if not (sys.platform.startswith('linux') and args.load_save and args.resave_name and args.normal_exit and
+                30 <= args.advance_turns <= 50):
+            parser.error('--stability needs Linux, --load-save, --resave-name, --normal-exit and 30 to 50 turns')
+    elif not 0 <= args.advance_turns <= 10:
+        parser.error('--advance-turns must be between 0 and 10 outside the stability route')
     if args.map_move and (not args.load_save or not args.advance_turns or not
                          (0<=args.map_move[0]<1280 and 0<=args.map_move[1]<720)):
         parser.error('--map-move requires a loaded map, turn advancement and in-bounds coordinates')
     if args.resave_name and (any(c in args.resave_name for c in '<>"/\\:') or
                             not 1 <= len(args.resave_name.encode('utf-16-le')) // 2 <= 55):
         parser.error('invalid fixture save name')
+    if args.resave_duplicate and not args.resave_name:
+        parser.error('--resave-duplicate requires --resave-name and a matching --load-save fixture')
+    if args.resave_existing and (not args.resave_duplicate or args.corrupt_save_recovery or args.delete_save):
+        parser.error('--resave-existing requires --resave-duplicate with a single input slot')
+    if args.delete_save and not args.load_save:
+        parser.error('--delete-save requires --load-save for the slot that must be preserved')
+    if args.corrupt_save_recovery and (not args.load_save or args.delete_save):
+        parser.error('--corrupt-save-recovery requires --load-save and a separate run from deletion')
     if args.label and not re.fullmatch(r'[a-zA-Z0-9_-]{1,40}', args.label):
         parser.error('invalid result folder label')
     global OUTPUT, BUILD
@@ -203,6 +316,13 @@ def main():
     if args.label:
         OUTPUT = ROOT / 'build/e2e515' / args.label
     stage = OUTPUT / 'runs' / uuid.uuid4().hex
+    local_runtime = None
+    if args.local_runtime:
+        if not sys.platform.startswith('linux'):
+            parser.error('--local-runtime requires a Linux host')
+        stage.parent.mkdir(parents=True, exist_ok=True)
+        local_runtime = tempfile.TemporaryDirectory(prefix='srhd-controller-route-')
+        stage.symlink_to(local_runtime.name, target_is_directory=True)
     config = stage / 'user/config'
     config.mkdir(parents=True)
     original = {}
@@ -212,19 +332,47 @@ def main():
             continue
         original[name] = hashlib.sha256(source.read_bytes()).hexdigest()
         shutil.copyfile(source, config / name)
-    source_save = None
-    source_digest = None
-    if args.load_save:
-        source_save = args.load_save.resolve(strict=True)
-        if ((ROOT / 'build') not in source_save.parents or args.load_save.is_symlink() or
-                not source_save.is_file() or source_save.suffix.lower() != '.sav'):
-            raise ValueError('--load-save must be an isolated build fixture, never an original user save')
-        source_digest = hashlib.sha256(source_save.read_bytes()).hexdigest()
-        target = config / 'save' / source_save.name
-        target.parent.mkdir(parents=True)
-        shutil.copyfile(source_save, target)
-        if hashlib.sha256(target.read_bytes()).hexdigest() != source_digest:
+    def copy_save_fixture(path, option):
+        source = path.resolve(strict=True)
+        if ((ROOT / 'build') not in source.parents or path.is_symlink() or
+                not source.is_file() or source.suffix.lower() != '.sav'):
+            raise ValueError(f'{option} must be an isolated build fixture, never an original user save')
+        target = config / 'save' / source.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if any(other.name.casefold() == target.name.casefold() for other in target.parent.iterdir()):
+            raise ValueError(f'{option} needs a distinct physical filename')
+        payload = source.read_bytes()
+        digest = hashlib.sha256(payload).hexdigest()
+        shutil.copyfile(source, target)
+        if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
             raise RuntimeError('Copied save fixture hash mismatch')
+        return source, target, digest, payload
+
+    source_save = source_digest = None
+    deletion_source = deletion_digest = None
+    corrupt_target = None
+    if args.load_save:
+        source_save, staged_source, source_digest, source_payload = copy_save_fixture(args.load_save, '--load-save')
+        if args.resave_duplicate:
+            fields, _ = read_header(source_payload)
+            if fields[2] != args.resave_name or re.search(r' \(\d+\)$', source_save.stem):
+                parser.error('--resave-duplicate needs an unsuffixed manual fixture with the requested description')
+        if args.delete_save:
+            deletion_source, deletion_target, deletion_digest, _ = copy_save_fixture(args.delete_save, '--delete-save')
+            if any(path.name.casefold() == 'autosave.sav' for path in (source_save, deletion_source)):
+                parser.error('--delete-save requires two normal slots sorted by modification time')
+            # The original load manager orders normal slots newest first.
+            os.utime(staged_source, (1700000000, 1700000000))
+            os.utime(deletion_target, (1700000060, 1700000060))
+        if args.corrupt_save_recovery:
+            corrupt_target = staged_source.with_name('Corrupted copy.sav')
+            if source_save.name.casefold() in ('autosave.sav', corrupt_target.name.casefold()):
+                parser.error('--corrupt-save-recovery requires an ordinary manual slot with a distinct name')
+            corrupted = corrupt_save_body(source_payload)
+            corrupt_target.write_bytes(corrupted)
+            corrupt_digest = hashlib.sha256(corrupted).hexdigest()
+            os.utime(staged_source, (1700000000, 1700000000))
+            os.utime(corrupt_target, (1700000060, 1700000060))
     binary = (stage / 'original-game-host').resolve()
     shutil.copyfile(BUILD / 'original-game-host', binary)
     binary.chmod(0o755)
@@ -235,36 +383,51 @@ def main():
             del env[name]
     frames = stage / 'frames'
     frames.mkdir()
-    switch_effective = json.loads((BUILD / 'report.json').read_text()).get('switch_effective',False)
+    host_report = json.loads((BUILD / 'report.json').read_text())
+    switch_effective = host_report.get('switch_effective', False)
+    if args.campaign_arcade_return:
+        observer = ROOT / 'tests/campaign_arcade_observer.hpp'
+        if host_report.get('observer_sha256') != hashlib.sha256(observer.read_bytes()).hexdigest():
+            parser.error('campaign arcade travel and outcomes require the matching arcade observer host build')
+        env['E2E515_CAMPAIGN_ARCADE_TRACE'] = '1'
     if switch_effective:
         env['E2E516_MAP_PROBE'] = '1'
         diagnostic_root = stage / 'sdmc:/switch/space-rangers-hd-a-war-apart'
         diagnostic_root.mkdir(parents=True, exist_ok=True)
         (diagnostic_root / 'perf-mode.txt').write_text('basic\n')
-        (diagnostic_root / 'scene-mode.txt').write_text('on\n')
+        (diagnostic_root / 'scene-mode.txt').write_text('off\n' if args.stability else 'on\n')
     env.update(E2E5_GAME_ROOT=str(args.game_root.resolve()), SDL_VIDEODRIVER='dummy',
                SDL_AUDIODRIVER='dummy', LD_LIBRARY_PATH=str((BUILD / 'okgf').resolve()),
                E2E515_HOST_PAD_MAILBOX='1', E2E515_FOCUS_TRACE='1',
                E2E511_HOST_FRAMES=str(frames.resolve()))
     if args.campaign:
         env['E2E515_HOST_ROUTE_OSK'] = '1'
-    if args.quest_follow_single or (args.quest_answers and any(isinstance(answer, str) for answer in args.quest_answers)):
+    osk_fixture = 'Ёж Switch' if args.resource_text_dialog else (args.info_search or args.journal_entry)
+    if osk_fixture is not None:
+        env.update(E2E515_HOST_ROUTE_OSK='1', E2E515_HOST_SAVE_NAME=osk_fixture,
+                   E2E515_HOST_FRAME_CAPTURE='1')
+    if args.resource_text_dialog:
+        env['SRHD_TEST_RESOURCE_TEXT_DIALOG'] = '1'
+    if (args.campaign_quest_id is not None or args.quest_follow_single or args.quest_touch or
+            (args.quest_answers and any(isinstance(answer, str) for answer in args.quest_answers))):
         env['E2E515_QUEST_TRACE'] = '1'
+    if args.campaign_quest_id is not None:
+        env['E2E515_CAMPAIGN_QUEST'] = str(args.campaign_quest_id)
     if args.ship_inventory or args.ship_storage:
         env['E2E515_INVENTORY_TRACE'] = '1'
     if args.ship_storage:
         env['E2E515_STORAGE_FIXTURE'] = '1'
     if args.hangar_service:
         env['E2E515_HANGAR_SERVICE_FIXTURE'] = '1'
-    if args.scene_cycles or args.planet_cycles or args.ship_inventory or args.ship_storage or args.hangar_service or args.trade_dialog or args.expect_checkpoint or args.galaxy_pad or args.system_camera or args.system_targets or args.system_scan or args.interstellar or args.advance_turns or args.quest_answers or args.arcade_pad:
+    if args.scene_cycles or args.planet_cycles or args.ship_inventory or args.ship_storage or args.hangar_service or args.trade_dialog or args.expect_checkpoint or args.corrupt_save_recovery or args.galaxy_pad or args.system_camera or args.system_targets or args.system_scan or args.interstellar or args.advance_turns or args.quest_answers or args.arcade_pad:
         env['E2E515_HOST_FRAME_CAPTURE'] = '1'
-    if args.arcade_pad:
+    if args.arcade_pad or args.stability_arcade or args.campaign_arcade_entry:
         env['E2E515_ARCADE_TRACE'] = '1'
     if args.arcade_weapons:
         env['E2E515_ARCADE_WEAPON_TRACE'] = '1'
     if args.system_camera:
         env['E2E515_SYSTEM_CAMERA_TRACE'] = '1'
-    if args.system_targets or args.system_scan:
+    if args.system_targets or args.system_scan or args.quest_interstellar:
         env['E2E515_SYSTEM_TARGET_TRACE'] = '1'
     if args.system_scan:
         env.update(E2E515_SYSTEM_SCAN_TRACE='1', E2E515_SCANNER_FIXTURE='1', E2E515_FLIGHT_ROUTE='1')
@@ -272,8 +435,12 @@ def main():
         env.update(E2E515_SYSTEM_DOCK_TRACE='1', E2E515_FLIGHT_ROUTE='1')
     if args.galaxy_pad:
         env['E2E515_GALAXY_SNAPSHOT'] = str((stage / 'galaxy.json').resolve())
-    if args.interstellar or args.advance_turns:
+    if args.interstellar or args.advance_turns or args.quest_interstellar:
         env.update(E2E515_FLIGHT_ROUTE='1', E2E515_GALAXY_SNAPSHOT=str((stage / 'galaxy.json').resolve()))
+    if args.quest_interstellar:
+        env['E2E515_QUEST_INTERSTELLAR'] = '1'
+        if args.quest_answers and '@safe-path' in args.quest_answers:
+            env['SRHD_TEST_QUEST_PATHS'] = '1'
     if args.planet_departure:
         env['E2E515_FLIGHT_ROUTE'] = '1'
     if args.system_landing:
@@ -281,15 +448,22 @@ def main():
         env.update(E2E515_FLIGHT_ROUTE='1', E2E515_HOST_ROUTE_OSK='1', E2E515_HOST_SAVE_NAME=landing_save_name)
     if args.resave_name:
         env.update(E2E515_HOST_ROUTE_OSK='1', E2E515_HOST_SAVE_NAME=args.resave_name)
-    if args.save or args.load_save:
+    if (args.save and not args.campaign_arcade_fixture) or args.load_save:
         env['E2E515_SAVE_CHECKPOINTS'] = '1'
+    elif args.campaign_arcade_fixture:
+        # This route prepares a real input slot. The additional diagnostic
+        # serialization can sample RNG while new-game autosave and UI overlap.
+        env.pop('E2E515_SAVE_CHECKPOINTS', None)
     log = stage / ('sdmc:/switch/space-rangers-hd-a-war-apart/logs/perf515-stage.log'
                    if switch_effective else 'sdmc:/switch/space-rangers-hd-a-war-apart/logs/e2e.log')
     game_log = config / '########.log'
     sequence = 0
     last_log = ''
+    binary_sha256 = hashlib.sha256(binary.read_bytes()).hexdigest()
+    if args.campaign_arcade_return and binary_sha256 != host_report.get('binary_sha256'):
+        raise RuntimeError('Arcade observer executable differs from its source report')
     report = {'status': 'RUNNING', 'stage': str(stage), 'hardware_executed': False,
-              'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
+              'binary_sha256': binary_sha256,
               'normal_shutdown_verified': False}
     if source_save:
         report.update(source_save_path=str(source_save), source_save_sha256=source_digest)
@@ -308,6 +482,7 @@ def main():
         focus_path = Path(focus_directory) / 'focus.txt'
         env['E2E515_FOCUS_SNAPSHOT'] = str(focus_path)
         process = subprocess.Popen([str(binary)], cwd=stage, env=env, stdout=out, stderr=err)
+        stability_deadline = time.monotonic() + 900 if args.stability else float('inf')
 
         def lines():
             nonlocal last_log
@@ -345,14 +520,15 @@ def main():
 
         def restored_screen(text):
             records = list(re.finditer(r'screen dispatch id=(\d+) postload=', text))
-            if not records or int(records[-1][1]) not in (4, 5, 6, 16, 34):
+            allowed = (5, 15) if args.campaign_quest_id is not None or osk_fixture is not None else (4, 5, 6, 16, 34)
+            if not records or int(records[-1][1]) not in allowed:
                 return 0
             tail = text[records[-1].end():]
             ready = 'HOST map orders ready' if int(records[-1][1]) == 16 else 'screen Run first frame attempted'
             return int(records[-1][1]) if ready in tail else 0
 
         def wait(predicate, description, timeout=40):
-            deadline = time.monotonic() + timeout
+            deadline = min(time.monotonic() + timeout, stability_deadline)
             while time.monotonic() < deadline:
                 text = lines()
                 if any(marker in text for marker in ('BOOT FAILED', 'input owner cancellation failed',
@@ -388,7 +564,7 @@ def main():
             scope, selected, nodes = graph()
             return scope, selected, len(nodes)
 
-        def raw(mask, duration=.17, touch=None, stick=None, expected_action=None):
+        def raw(mask, duration=.17, touch=None, stick=None, expected_action=None, *, ack_timeout=10):
             nonlocal sequence
             sequence += 1
             at = 0 if switch_effective else len(lines())
@@ -406,10 +582,10 @@ def main():
                         return False
                 # Do not read the potentially multi-MiB asynchronous journal
                 # while a navigation key is held; even reads can exceed repeat delay.
-                deadline=time.monotonic()+10
+                deadline=time.monotonic()+ack_timeout
                 while not acknowledged(''):
                     if process.poll() is not None or time.monotonic()>deadline:
-                        raise RuntimeError('raw HID consumption acknowledgement failed')
+                        raise RuntimeError(f'raw HID consumption acknowledgement failed: sequence={sequence} mask={mask}')
                     time.sleep(.005)
                 time.sleep(duration)
                 return
@@ -418,22 +594,30 @@ def main():
                       16: 'NavigateLeft', 32: 'NavigateRight',
                       64: 'OpenControllerSettings', 128: 'ToggleNavigationMode', 256: 'Inspect',
                       2048: 'PrevTab', 4096: 'NextTab', 8192: 'OpenContextAction',
-                      16384: 'ToggleAutopilot' if args.arcade_pad else 'CenterCamera'}.get(mask)
+                      16384: 'ToggleAutopilot' if args.arcade_pad or args.stability_arcade else 'CenterCamera'}.get(mask)
             if action:
                 wait(lambda text: f'action={action} edge=pressed' in text[at:],
                      'game polls raw button ' + action)
             time.sleep(duration)
 
-        def pulse(mask, duration=.17, expected_action=None):
+        def pulse(mask, duration=.17, expected_action=None, *, release_ack_timeout=10):
             raw(mask, duration, expected_action=expected_action)
-            raw(0)
+            raw(0, ack_timeout=release_ack_timeout)
 
-        def accept_exit_confirmation(parent):
+        def tap_control(node):
+            _, (x, y, width, height), name = node
+            point = x + width // 2, y + height // 2
+            if not (0 <= point[0] < 1280 and 0 <= point[1] < 720):
+                raise RuntimeError(f'Native control {name} is outside the visible viewport: {point}')
+            raw(1024, touch=point)
+            raw(0, ack_timeout=90)
+
+        def focus_modal_accept(parent, operation='exit'):
             wait(lambda text: state()[0] != parent and state()[2] > 0,
-                 'native exit confirmation')
+                 f'native {operation} confirmation')
             _, selected, nodes = graph()
             if len(nodes) != 2:
-                raise RuntimeError('Expected the original OK/Cancel exit dialog')
+                raise RuntimeError(f'Expected the original OK/Cancel {operation} dialog')
             # Original TMessageBoxGI places Accept to the left of Cancel.
             target = min(nodes, key=lambda node: node[1][0])[0]
             if selected != target:
@@ -498,17 +682,19 @@ def main():
 
         def quit_main_menu_with_pad():
             select('Exit'); parent = state()[0]; pulse(1)
-            accept_exit_confirmation(parent)
+            focus_modal_accept(parent)
             started = time.monotonic()
             final_quit_confirmation()
             return round(time.monotonic() - started, 3)
 
-        def capture(screen, label):
+        def capture(screen, label, *, action=None):
             samples = report.setdefault('scene_frames', [])
             sequence = len(samples) + 1
             temporary = frames / 'frame-request.tmp'
             temporary.write_text(f'{sequence} {screen}\n')
             temporary.replace(frames / 'frame-request.txt')
+            if action is not None:
+                action()
             metadata = frames / f'frame-{sequence}.json'
             wait(lambda text: metadata.exists(), 'presented frame capture ' + label)
             data = json.loads(metadata.read_text())
@@ -525,13 +711,74 @@ def main():
             wait(focus_snapshot_ready, 'complete focus snapshot for ' + label, 10)
             (frames / f'frame-{sequence}.focus.txt').write_text(focus_snapshot, encoding='utf-8')
 
-        def enter_system_map(restored):
+        def cycle_map_panels(label, *, capture_panels):
+            select('PM_Ship'); at = len(lines()); pulse(1)
+            wait(lambda text: 'screen dispatch id=10 ' in text[at:] and
+                 'screen Run first frame attempted' in text[text.rfind('screen dispatch id=10 '):], 'ship overlay')
+            if capture_panels:
+                capture(10, f'{label}-ship')
+            select('Exit'); at = len(lines()); pulse(1)
+            wait(lambda text: 'screen dispatch id=16 ' in text[at:] and
+                 'HOST map orders ready' in text[at:], 'ship returns to map', 90)
+            if capture_panels:
+                capture(16, f'{label}-map-after-ship')
+            select('PM_Logo'); at = len(lines()); pulse(1)
+            wait(lambda text: 'screen dispatch id=25 ' in text[at:] and
+                 'screen Run first frame attempted' in text[text.rfind('screen dispatch id=25 '):], 'game menu')
+            select('Exit')
+            if capture_panels:
+                capture(25, f'{label}-menu-before-modal')
+            parent = state()[0]; pulse(1)
+            wait(lambda text: state()[0] != parent and state()[2] > 0, 'real exit confirmation')
+            if capture_panels:
+                capture(25, f'{label}-exit-confirmation')
+            pulse(2)
+            wait(lambda text: state()[0] == parent, 'cancel exit returns to same menu owner')
+            if capture_panels:
+                capture(25, f'{label}-menu-after-modal')
+            select('Resume'); at = len(lines()); pulse(1)
+            wait(lambda text: 'screen dispatch id=16 ' in text[at:] and
+                 'HOST map orders ready' in text[at:], 'menu returns to map', 90)
+            capture(16, f'{label}-map-after-menu')
+
+        def process_sample():
+            stats = Path(f'/proc/{process.pid}')
+            status = (stats / 'status').read_text()
+            memory = (stats / 'smaps_rollup').read_text()
+            return dict(
+                elapsed_seconds=round(time.monotonic() - (stability_deadline - 900), 3),
+                rss_kib=int(re.search(r'^Rss:\s+(\d+)', memory, re.MULTILINE)[1]),
+                pss_kib=int(re.search(r'^Pss:\s+(\d+)', memory, re.MULTILINE)[1]),
+                threads=int(re.search(r'^Threads:\s+(\d+)', status, re.MULTILINE)[1]),
+                open_descriptors=sum(1 for _ in (stats / 'fd').iterdir()))
+
+        def sample_campaign(turn):
+            cycle_map_panels(f'stability-{turn}', capture_panels=False)
+            report.setdefault('stability_samples', []).append(dict(turn=turn, screen=16, **process_sample()))
+            publish_report()
+
+        def enter_system_map(restored, *, dismiss_flight_dialog=False):
             if restored == 16:
                 return
             if restored != 4:
                 raise RuntimeError('System-map route requires a hangar or star-system save')
             select('ButTakeOff')
-            at = len(lines()); pulse(1)
+            at = len(lines()); pulse(1, release_ack_timeout=90)
+            if dismiss_flight_dialog:
+                def flight_dialog():
+                    names = {node[2] for node in graph()[2]}
+                    return 'Close' in names and any(name.startswith('DialogChoice') for name in names)
+
+                for _ in range(4):
+                    observed = wait(lambda text: 'HOST map orders ready' in text[at:] or flight_dialog(),
+                                    'takeoff reaches orders or opens a native flight dialogue', 180)
+                    if 'HOST map orders ready' in observed[at:]:
+                        break
+                    scope = state()[0]
+                    pulse(2)
+                    wait(lambda text: 'HOST map orders ready' in text[at:] or state()[0] != scope or not flight_dialog(),
+                         'B closes the native flight dialogue', 20)
+                    report['campaign_quest_flight_dialogue_closed'] = True
             wait(lambda text: 'HOST map orders ready' in text[at:], 'takeoff into real orders mode', 180)
 
         def select(name, remaining=128, *, node_id=None):
@@ -603,9 +850,15 @@ def main():
             wait(lambda text: 'screen dispatch id=23 ' in text[at:] and
                  any(re.fullmatch(r'Slot\d+Edit', node[2]) for node in graph()[2]), 'original manual save UI')
             editable = [node for node in graph()[2] if re.fullmatch(r'Slot\d+Edit', node[2])]
-            select(min(editable, key=lambda node: node[1][1])[2])
+            target = 'Slot1Edit' if args.resave_existing else min(editable, key=lambda node: node[1][1])[2]
+            select(target)
             pulse(1); wait(lambda text: accept in text, 'Unicode save name')
             pulse(1); wait(lambda text: cancel in text, 'save name retained on OSK cancel')
+            if args.resave_existing:
+                # The native manager enables Delete only when a real slot is selected.
+                wait(lambda _text: any(node[2] == 'ButDelete' for node in graph()[2]),
+                     'an existing manual slot is selected')
+                report['existing_slot_selected_for_save'] = True
             select('ButSave')
             before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (config / 'save').glob('*.sav')}
             previous_commits = manual_commits()
@@ -631,7 +884,9 @@ def main():
                      'error dismissed back to active save UI')
                 select('ButSave')
                 report['save_failure_ui_retry'] = True
-            pulse(1)
+            raw(1)
+            # The save UI can wait for file publication before polling the release.
+            raw(0, ack_timeout=90)
             wait(lambda _text: manual_commits() > previous_commits, 'physical manual save committed', 90)
             slots = {p.name: p for p in (config / 'save').glob('*.sav')}
             created = slots.keys() - before.keys()
@@ -640,51 +895,25 @@ def main():
             expected_save = slots[created.pop()]
             payload = expected_save.read_bytes()
             fields, _ = read_header(payload)
-            if fields[2] != name:
-                raise RuntimeError('Saved description differs from the name entered via OSK')
+            description = name + ' (1)' if args.resave_duplicate else name
+            if fields[2] != description:
+                raise RuntimeError(f'Expected save description {description!r}, got {fields[2]!r}')
+            if args.resave_duplicate and expected_save.name != f'{source_save.stem} (1){source_save.suffix}':
+                raise RuntimeError('Duplicate save did not get a distinct physical filename with the expected suffix')
             after = {key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in slots.items()}
             preserved = all(after.get(name) == digest for name, digest in before.items())
             if not preserved:
                 raise RuntimeError('Manual save changed another existing slot')
             saved = [row for row in checkpoints() if row['phase'] == 'save']
-            if not saved:
+            if not saved and not args.campaign_arcade_fixture:
                 raise RuntimeError('Missing real serialized-world checkpoint')
             return dict(manual_save_path=str(expected_save), manual_save_bytes=len(payload),
                         manual_save_sha256=after[expected_save.name], manual_save_description=fields[2],
                         manual_save_filename_ascii=expected_save.name.isascii(),
-                        original_slots_preserved=preserved, saved_checkpoint=saved[-1], new_process_reload_verified=False)
+                        original_slots_preserved=preserved, saved_checkpoint=saved[-1] if saved else None,
+                        new_process_reload_verified=False)
 
-        def finish_standalone_quest():
-            def answers_visible():
-                return any(node[2].isascii() and node[2].isdigit() for node in graph()[2])
-
-            def quest_page_answers():
-                return re.findall(r'^quest answer id=(\d+) utf16=([0-9a-f]+)$', read_focus(), re.MULTILINE)
-
-            def visible_quest_text(encoded):
-                return re.sub(r'<[^>]*>', '', bytes.fromhex(encoded).decode('utf-16be', errors='replace'))
-
-            def record_quest_answer(identity, page):
-                selected = next((encoded for node, encoded in page if int(node) == identity), None)
-                if selected:
-                    report.setdefault('quest_confirmed_labels', []).append(visible_quest_text(selected).lstrip(' -\r\n\t'))
-
-            def matching_answers(answer):
-                snapshot = read_focus()
-                encoded_page = re.search(r'^quest page utf16=([0-9a-f]*)$', snapshot, re.MULTILINE)
-                page = ' '.join(visible_quest_text(encoded_page[1]).casefold().split()) if encoded_page else ''
-                prefixes = []
-                for branch in answer.casefold().split('|'):
-                    condition, separator, label = branch.partition('=>')
-                    if not separator or ' '.join(condition.split()) in page:
-                        prefixes.append((label if separator else condition).strip())
-                matches = []
-                for identity, encoded in re.findall(r'^quest answer id=(\d+) utf16=([0-9a-f]+)$', snapshot, re.MULTILINE):
-                    label = visible_quest_text(encoded).lstrip(' -\r\n\t')
-                    if label.casefold().startswith(tuple(prefixes)):
-                        matches.append(int(identity))
-                return matches
-
+        def open_standalone_quest():
             select('LoadQuest')
             at = len(lines())
             pulse(1)
@@ -711,15 +940,97 @@ def main():
                 select(f'quest list entry {args.quest_list_entry}', node_id=rows[args.quest_list_entry][0])
                 pulse(1)
             select('ButStart')
-            at = len(lines())
-            pulse(1)
+
+        def finish_quest(campaign_start=None):
+            campaign = campaign_start is not None
+            return_screen = 5 if campaign else 39
+            return_control = 'PP_Gov' if campaign else 'ButStart'
+            returned = f'screen dispatch id={return_screen} '
+            def answers_visible():
+                return any(node[2].isascii() and node[2].isdigit() for node in graph()[2])
+
+            def quest_page_answers():
+                return re.findall(r'^quest answer id=(\d+) utf16=([0-9a-f]+)$', read_focus(), re.MULTILINE)
+
+            def confirm_quest_answer(identity):
+                started = len(lines())
+                if not args.quest_touch:
+                    pulse(1)
+                    wait(lambda text: 'controller native action=Confirm target=' + format(identity, 'x') in text[started:],
+                         'confirm original quest answer')
+                    return started
+                def page_marker():
+                    return re.search(r'^quest page utf16=([0-9a-f]*)$', read_focus(), re.MULTILINE)
+
+                before = page_marker()
+                before_answers = quest_page_answers()
+                tap_control(next(node for node in graph()[2] if node[0] == identity))
+                wait(lambda text: returned in text[started:] or (
+                     bool(quest_page_answers()) and (quest_page_answers() != before_answers or
+                     (before and (after := page_marker()) and after[1] != before[1]))),
+                     'original quest page changes after touching an answer')
+                report['quest_touch_confirmations'] = report.get('quest_touch_confirmations', 0) + 1
+                return started
+
+            def visible_quest_text(encoded):
+                return re.sub(r'<[^>]*>', '', bytes.fromhex(encoded).decode('utf-16be', errors='replace'))
+
+            def record_quest_answer(identity, page):
+                selected = next((encoded for node, encoded in page if int(node) == identity), None)
+                if selected:
+                    report.setdefault('quest_confirmed_labels', []).append(visible_quest_text(selected).lstrip(' -\r\n\t'))
+
+            def matching_answers(answer):
+                snapshot = read_focus()
+                encoded_page = re.search(r'^quest page utf16=([0-9a-f]*)$', snapshot, re.MULTILINE)
+                page = ' '.join(visible_quest_text(encoded_page[1]).casefold().split()) if encoded_page else ''
+                prefixes = []
+                for branch in answer.casefold().split('|'):
+                    condition, separator, label = branch.partition('=>')
+                    if not separator or ' '.join(condition.split()) in page:
+                        prefixes.append((label if separator else condition).strip())
+                matches = []
+                for identity, encoded in re.findall(r'^quest answer id=(\d+) utf16=([0-9a-f]+)$', snapshot, re.MULTILINE):
+                    label = visible_quest_text(encoded).lstrip(' -\r\n\t')
+                    if label.casefold().startswith(tuple(prefixes)):
+                        matches.append(int(identity))
+                return matches
+
+            def watched_answer(index, answer):
+                if answer == '@safe-path':
+                    nodes = {int(node[2]): node[0] for node in graph()[2] if node[2].isascii() and node[2].isdigit()}
+                    paths = checkpoints('E2E515_QUEST_PATH|')
+                    if not nodes or not paths:
+                        return []
+                    recent = [item for item in paths[-len(nodes):] if item['from'] == paths[-1]['from']]
+                    if set(item['row'] for item in recent) != set(nodes):
+                        return []
+                    return [nodes[item['row']] for item in recent if not item['failure'] and not item['unknown']]
+                matches = matching_answers(answer)
+                if matches or not args.quest_interstellar or '=>' not in answer:
+                    return matches
+                override = stage / f'quest-observed-answer-{index + 1}.txt'
+                if override.exists():
+                    label = override.read_text(encoding='utf-8').strip().casefold()
+                    if label:
+                        return [int(identity) for identity, encoded in quest_page_answers()
+                                if visible_quest_text(encoded).lstrip(' -\r\n\t').casefold() == label]
+                return []
+
+            if not campaign:
+                open_standalone_quest()
+                at = len(lines())
+                pulse(1)
+            else:
+                at = campaign_start
             wait(lambda text: 'screen dispatch id=7 ' in text[at:] and answers_visible(),
                  'original quest answers')
             capture(7, 'quest-start')
             for index, answer in enumerate(args.quest_answers):
                 if isinstance(answer, str):
-                    wait(lambda _text: bool(matching_answers(answer)), f'visible quest answer {answer!r}')
-                    matches = matching_answers(answer)
+                    wait(lambda _text: bool(watched_answer(index, answer)), f'visible quest answer {answer!r}',
+                         120 if args.quest_interstellar and '=>' in answer else 40)
+                    matches = watched_answer(index, answer)
                     rows = [node[2] for node in graph()[2] if node[0] in matches]
                     if len(rows) != 1:
                         raise RuntimeError(f'Quest answer prefix is ambiguous at step {index + 1}')
@@ -741,30 +1052,27 @@ def main():
                     selected = new_selected
                 else:
                     raise RuntimeError(f'Quest answer navigation did not converge at step {index + 1}')
-                if isinstance(answer, str) and matching_answers(answer) != [selected]:
+                if isinstance(answer, str) and watched_answer(index, answer) != [selected]:
                     raise RuntimeError(f'Quest answer changed before confirmation at step {index + 1}')
                 selected_page = quest_page_answers()
                 if args.quest_follow_single and index + 1 == len(args.quest_answers):
                     previous_page = selected_page
-                at = len(lines())
-                pulse(1)
-                wait(lambda text: 'controller native action=Confirm target=' + format(selected, 'x') in text[at:],
-                     'confirm original quest answer')
+                at = confirm_quest_answer(selected)
                 record_quest_answer(selected, selected_page)
                 if index + 1 < len(args.quest_answers):
-                    observed = wait(lambda text: 'screen dispatch id=39 ' in text[at:] or answers_visible(),
+                    observed = wait(lambda text: returned in text[at:] or answers_visible(),
                                     'next page of original quest answers')
-                    if 'screen dispatch id=39 ' in observed[at:]:
-                        raise RuntimeError(f'Quest returned to the list after {index + 1} of {len(args.quest_answers)} answers')
+                    if returned in observed[at:]:
+                        raise RuntimeError(f'Quest returned before all answers after {index + 1} of {len(args.quest_answers)} answers')
                     capture(7, f'quest-after-answer-{index + 1}')
             try:
                 for index in range(args.quest_follow_single):
                     def next_single_page(text):
                         page = quest_page_answers()
-                        return 'screen dispatch id=39 ' in text[at:] or (page and page != previous_page)
+                        return returned in text[at:] or (page and page != previous_page)
 
                     observed = wait(next_single_page, 'next original quest page or list')
-                    if 'screen dispatch id=39 ' in observed[at:]:
+                    if returned in observed[at:]:
                         break
                     page = quest_page_answers()
                     if len(page) != 1:
@@ -775,13 +1083,10 @@ def main():
                         raise RuntimeError('Quest page changed before confirming its sole answer')
                     capture(7, f'quest-single-answer-{index + 1}')
                     previous_page = page
-                    at = len(lines())
-                    pulse(1)
-                    wait(lambda text: 'controller native action=Confirm target=' + format(choice, 'x') in text[at:],
-                         'confirm sole original quest answer')
+                    at = confirm_quest_answer(choice)
                     record_quest_answer(choice, page)
-                wait(lambda text: 'screen dispatch id=39 ' in text[at:] and
-                     any(node[2] == 'ButStart' for node in graph()[2]), 'return from completed quest')
+                wait(lambda text: returned in text[at:] and
+                     any(node[2] == return_control for node in graph()[2]), 'return from completed quest')
             except RuntimeError:
                 screens = re.findall(r'screen dispatch id=(\d+) ', lines())
                 if process.poll() is None and screens and screens[-1] == '7':
@@ -804,7 +1109,503 @@ def main():
                 raise RuntimeError('Original quest did not record exactly one success')
             report.update(status='PASS', quest_id=completed[0], quest_answers=args.quest_answers, quest_outcome='success',
                           quest_completion_sha256=hashlib.sha256(data).hexdigest(),
-                          scope='original standalone quest through RawInput and persisted success')
+                          scope='original quest through RawInput and persisted success')
+
+        def travel_for_quest(star_id, planet_id, label, *, refuel=False):
+            select('PP_Hangar')
+            pulse(1)
+            if refuel:
+                select('ButRefuel')
+                pulse(1)
+                wait(lambda _text: not any(node[2] == 'ButRefuel' for node in graph()[2]),
+                     'original hangar refills the tank for the return jump')
+            enter_system_map(4, dismiss_flight_dialog=True)
+
+            def last_flight():
+                rows = checkpoints('E2E515_FLIGHT|')
+                return rows[-1] if rows else {}
+
+            snapshot = stage / 'galaxy.json'
+            snapshot.unlink(missing_ok=True)
+            select('PM_Gal')
+            pulse(1)
+            wait(lambda _text: snapshot.is_file(), 'original galaxy map opens for the quest jump')
+            galaxy = json.loads(snapshot.read_text())
+            stars = galaxy['stars']
+            if galaxy['star'] == star_id or not any(star['id'] == star_id and star['distance'] <= galaxy['jump_range']
+                                                   for star in stars):
+                raise RuntimeError(f'Quest star {star_id} is outside the current jump range')
+            for _ in range(len(stars)):
+                selected = json.loads(snapshot.read_text())['selected']
+                if selected == star_id:
+                    break
+                pulse(4096, duration=0)
+                wait(lambda _text: json.loads(snapshot.read_text())['selected'] != selected,
+                     'R advances through the galaxy map')
+            else:
+                raise RuntimeError(f'Galaxy selection did not reach quest star {star_id}')
+            if json.loads(snapshot.read_text())['jump_disabled']:
+                raise RuntimeError('Original jump control is disabled for the quest star')
+            capture(18, f'{label}-plot')
+            prior_trace = len(checkpoints('E2E515_FLIGHT|'))
+            select('ButJump')
+            pulse(1, release_ack_timeout=90)
+            wait(lambda _text: len(checkpoints('E2E515_FLIGHT|')) > prior_trace and
+                 (last_flight().get('target') == star_id or last_flight().get('star') == star_id),
+                 'original jump order points to the quest star', 120)
+            for _ in range(12):
+                arrival = last_flight()
+                if arrival['star'] == star_id and not arrival['hyperspace']:
+                    break
+                previous_turn = arrival['turn']
+                select('PM_EndTurn')
+                pulse(1, release_ack_timeout=90)
+                wait(lambda _text: last_flight().get('turn', 0) > previous_turn,
+                     'original quest travel advances a turn', 120)
+            else:
+                raise RuntimeError(f'Quest jump did not arrive in star {star_id}')
+
+            def target_state():
+                return re.search(r'^system target kind=(\d+) id=(\d+) .* landing=(\d+) selected=([01])$',
+                                 read_focus(), re.MULTILINE)
+
+            for _ in range(70):
+                current = target_state()
+                if current and current[1] == '2' and int(current[2]) == planet_id and current[4] == '1':
+                    break
+                pulse(4096, duration=0)
+            else:
+                raise RuntimeError(f'Could not reach quest planet {planet_id} through native system navigation')
+            pulse(1)
+            wait(lambda _text: (selected := target_state()) and int(selected[3]) == planet_id,
+                 'original landing order points to the quest planet')
+            for _ in range(10):
+                at = len(lines())
+                previous_turn = last_flight()['turn']
+                select('PM_EndTurn')
+                pulse(1, release_ack_timeout=90)
+                observed = wait(lambda text: restored_screen(text[at:]) == 5 or
+                                last_flight().get('turn', 0) > previous_turn,
+                                'original landing or end of turn', 120)
+                if restored_screen(observed[at:]) == 5:
+                    capture(5, f'{label}-landed')
+                    return dict(origin_star=galaxy['star'], arrival=arrival, destination_planet=planet_id)
+            raise RuntimeError(f'Could not land on quest planet {planet_id}')
+
+        def finish_campaign_quest():
+            if report['restored_screen'] not in (5, 15):
+                raise RuntimeError('Campaign quest needs an inhabited-planet save')
+
+            def quest_state():
+                observation = re.search(r'^campaign quest (.+)$', read_focus(), re.MULTILINE)
+                if not observation:
+                    return {}
+                return {name: int(value) for name, value in
+                        re.findall(r'(\w+)=(-?\d+)', observation[1])}
+
+            def open_government():
+                select('PP_Gov')
+                at = len(lines())
+                pulse(1)
+                wait(lambda text: 'screen dispatch id=15 ' in text[at:], 'original government')
+
+            def government_choice(action):
+                def find_choice(_text):
+                    result = re.search(rf'^government action id=(\d+) name={action}$', read_focus(), re.MULTILINE)
+                    return int(result[1]) if result else None
+
+                wait(find_choice, f'government choice {action}')
+                choice = find_choice(None)
+                if choice is None:
+                    raise RuntimeError(f'Government choice disappeared: {action}')
+                if args.quest_touch or args.quest_interstellar:
+                    tap_control(next(node for node in graph()[2] if node[0] == choice))
+                else:
+                    select(f'government {action}', node_id=choice)
+                    pulse(1)
+
+            initial = quest_state()
+            if not initial or initial['active'] or initial['completed']:
+                raise RuntimeError('Campaign fixture already contains the selected quest')
+            if report['restored_screen'] == 5:
+                open_government()
+            government_choice('request')
+            capture(15, 'campaign-quest-offer')
+            government_choice('accept')
+            wait(lambda _text: bool(quest_state().get('active')), 'government quest accepted')
+            accepted = quest_state()
+            placement = checkpoints('E2E515_QUEST_PLACEMENT|') if args.quest_interstellar else []
+            if args.quest_interstellar and len(placement) != 1:
+                raise RuntimeError('Expected exactly one interstellar quest fixture placement')
+            itinerary = placement[0] if placement else None
+            destination = itinerary['target'] if itinerary else initial['planet']
+            if (accepted['target'] != destination or accepted['issuer'] != initial['planet'] or
+                    accepted['money'] != initial['money'] or accepted['reward'] <= 0 or accepted['successful']):
+                raise RuntimeError(f'Unexpected accepted quest terms: {accepted}')
+            report.update(campaign_quest_accepted=accepted, campaign_quest_itinerary=itinerary)
+            at = len(lines())
+            government_choice('return')
+            wait(lambda text: restored_screen(text[at:]) == 5, 'government returns to the issuer planet')
+            if itinerary:
+                report['campaign_quest_outbound'] = travel_for_quest(itinerary['target_star'], destination, 'quest-outbound')
+            wait(lambda _text: quest_state().get('planet') == destination and
+                 any(node[2] == 'QuestInfo_Run' for node in graph()[2]), 'actual quest destination offers its start control')
+            capture(5, 'campaign-quest-destination')
+            select('QuestInfo_Run')
+            at = len(lines())
+            pulse(1)
+            finish_quest(campaign_start=at)
+            if report['quest_id'] != args.campaign_quest_id:
+                raise RuntimeError('Campaign completed a different quest')
+            autosave = config / 'save/AutoSave.sav'
+            autosave_sha = hashlib.sha256(autosave.read_bytes()).hexdigest()
+            if autosave_sha == source_digest or not any(row['phase'] == 'save' for row in checkpoints()):
+                raise RuntimeError('Quest entry did not publish an actual campaign autosave')
+            before_turn_in = quest_state()
+            if itinerary:
+                if not before_turn_in.get('active') or before_turn_in['planet'] != destination:
+                    raise RuntimeError(f'Completed quest did not return to its destination planet: {before_turn_in}')
+                report['campaign_quest_after_destination'] = before_turn_in
+                report['campaign_quest_inbound'] = travel_for_quest(
+                    itinerary['origin_star'], accepted['issuer'], 'quest-return',
+                    refuel=report['campaign_quest_outbound']['arrival']['fuel'] < itinerary['distance'])
+                before_turn_in = quest_state()
+            if not before_turn_in.get('active') or before_turn_in['planet'] != accepted['issuer']:
+                raise RuntimeError(f'Quest result did not return to the issuer planet: {before_turn_in}')
+            open_government()
+            wait(lambda _text: quest_state().get('completed') == initial['completed'] + 1 and
+                 not quest_state().get('active'), 'campaign quest archived by government')
+            paid = quest_state()
+            if paid['money'] - before_turn_in['money'] != accepted['reward']:
+                raise RuntimeError(f'Campaign quest payment did not match the offer: {paid}')
+            capture(15, 'campaign-quest-paid')
+            report.update(campaign_quest_accepted=accepted, campaign_quest_before_turn_in=before_turn_in,
+                          campaign_quest_paid=paid, campaign_quest_autosave_sha256=autosave_sha,
+                          scope='original government, quest UI, campaign autosave and exact reward via raw gamepad')
+            if itinerary:
+                report['campaign_quest_interstellar_verified'] = True
+
+        def run_trade(goods_button, *, roundtrip, check_bounds=True):
+            report['status'] = 'RUNNING'
+            select(goods_button); at = len(lines()); pulse(1)
+            wait(lambda text: 'screen dispatch id=34 ' in text[at:] and
+                 'screen Run first frame attempted' in text[text.rfind('screen dispatch id=34 '):], 'real goods shop')
+            capture(34, 'goods-before-quantity')
+            available = [node[2] for node in graph()[2] if re.fullmatch(r'Tov[0-7]', node[2])]
+            if not available:
+                raise RuntimeError('Real market rows are absent from native focus graph')
+            select(sorted(available)[0]); parent = state()[0]; at = len(lines())
+            pulse(1, .9)
+            wait(lambda text: state()[0] != parent and
+                 {'Close', 'Ok'}.issubset({node[2] for node in graph()[2]}),
+                 'original quantity dialog; held A must not accept it')
+            if next(node[2] for node in graph()[2] if node[0] == state()[1]) != 'Ok':
+                raise RuntimeError('Quantity dialog did not focus its original acceptance button')
+            confirms = lines()[at:].count('controller native action=Confirm ')
+            if confirms != 1:
+                raise RuntimeError(f'Expected one goods Confirm across dialog change, observed {confirms}')
+            report['trade_native_confirms'] = confirms
+            capture(34, 'goods-quantity-dialog')
+            pulse(2); wait(lambda text: state()[0] == parent, 'quantity Cancel restores same goods owner')
+            capture(34, 'goods-after-cancel')
+            wait(lambda text: any(row['phase'] == 'trade-quantity-after' for row in checkpoints()),
+                 'trade Cancel world checkpoint')
+            before = next(row for row in checkpoints() if row['phase'] == 'trade-quantity-before')
+            after = next(row for row in checkpoints() if row['phase'] == 'trade-quantity-after')
+            differences = {key: [before.get(key), value] for key, value in after.items()
+                           if key != 'phase' and before.get(key) != value}
+            report['trade_checkpoint_diff'] = differences
+            if differences:
+                raise RuntimeError('Quantity Cancel changed the recorded game state')
+            report.update(status='PASS', trade_quantity_cancel=True,
+                          scope='raw pad market row opens original quantity dialog, held A suppressed, B cancels')
+            if roundtrip:
+                observed_trades = []
+
+                def trades():
+                    nonlocal observed_trades
+                    rows = checkpoints('E2E515_TRADE|')
+                    if len(rows) > len(observed_trades):
+                        observed_trades = rows
+                    return observed_trades
+
+                def quantity():
+                    matches = list(re.finditer(r'controller quantity value=(\d+) minimum=(\d+) maximum=(\d+) limit=(\d+)', lines()))
+                    return tuple(map(int, matches[-1].groups())) if matches else None
+
+                market_row = sorted(available)[0]
+                wait(lambda _text: len(trades()) >= 2, 'cancelled transaction checkpoints')
+                operations = []
+                for operation, row_name in [('buy', market_row), ('sell', 'Tov' + str(10 + int(market_row[3:])) )]:
+                    select(row_name); parent = state()[0]; records = len(trades())
+                    pulse(1)
+                    wait(lambda text: state()[0] != parent and
+                         {'Close', 'Ok'}.issubset({node[2] for node in graph()[2]}), operation + ' quantity dialog')
+                    if check_bounds:
+                        raw(32, 0)
+                        wait(lambda text: quantity() is not None and quantity()[0] == quantity()[2],
+                             operation + ' quantity reaches original maximum', 40)
+                        raw(0)
+                        pulse(32, 0)
+                        if quantity()[0] != quantity()[2]:
+                            raise RuntimeError('Quantity moved above its original maximum')
+                    # The original dialog opens with the allowed quantity selected.
+                    raw(16, 0)
+                    wait(lambda _text: (value := quantity()) and value[0] == value[1] == 0,
+                         operation + ' quantity reaches original minimum', 40)
+                    raw(0)
+                    if check_bounds:
+                        pulse(16, 0)
+                        if quantity()[0] != 0:
+                            raise RuntimeError('Quantity moved below its original minimum')
+                    pulse(32, 0)
+                    wait(lambda _text: (value := quantity()) and value[0] == 1,
+                         operation + ' selects exactly one unit')
+                    capture(34, operation + '-one-unit')
+                    pulse(1)
+                    wait(lambda text: state()[0] == parent and len(trades()) >= records + 2,
+                         operation + ' transaction completes in original shop', 60)
+                    before, after = trades()[records:records + 2]
+                    changed = [(old, new) for old, new in zip(before['goods'], after['goods']) if old != new]
+                    cargo_changes = [(old, new) for old, new in changed if old['cargo'] != new['cargo']]
+                    if len(cargo_changes) != 1:
+                        raise RuntimeError(operation + ' did not change exactly one cargo good')
+                    old, new = cargo_changes[0]
+                    direction = 1 if operation == 'buy' else -1
+                    price = old[operation]
+                    if (new['cargo'] != old['cargo'] + direction or
+                            new['stock'] != old['stock'] - direction or
+                            after['money'] != before['money'] - direction * price or
+                            after['free_space'] != before['free_space'] - direction):
+                        raise RuntimeError(operation + ' money/cargo/stock/free-space conservation failed')
+                    if any(a != b for a, b in zip(before['goods'], after['goods']) if a['id'] != old['id']):
+                        raise RuntimeError(operation + ' changed unrelated goods')
+                    if operations and old['id'] != operations[0]['good']:
+                        raise RuntimeError('Sale selected a different good after purchase')
+                    operations.append(dict(operation=operation, good=old['id'], quantity=1,
+                                           price=price, minimum_clamp_verified=check_bounds,
+                                           maximum_clamp_verified=check_bounds, before=before, after=after))
+                    capture(34, operation + '-completed')
+                report.update(status='PASS', trade_roundtrip=operations,
+                              scope='copied save, original one-unit purchase and sale, numeric conservation; hardware pending')
+
+        def trade_at_station():
+            if report['restored_screen'] != 4:
+                raise RuntimeError('The station stability fixture must restore a station hangar')
+            wait(lambda _text: {'PR_Goods', 'ButTakeOff'}.issubset(node[2] for node in graph()[2]),
+                 'original station hangar controls')
+            run_trade('PR_Goods', roundtrip=True, check_bounds=False)
+            trades = report['trade_roundtrip']
+            stations = {snapshot['station'] for trade in trades for snapshot in (trade['before'], trade['after'])}
+            if len(stations) != 1 or 0 in stations:
+                raise RuntimeError('Both transactions must take place at the same station')
+            station = stations.pop()
+            at = len(lines()); select('PR_Hangar'); pulse(1)
+            wait(lambda text: restored_screen(text[at:]) == 4 and
+                 any(node[2] == 'ButTakeOff' for node in graph()[2]), 'return to the station hangar after trade')
+            capture(4, 'stability-station-after-trade')
+            enter_system_map(4)
+            report.update(stability_station=station, status='RUNNING')
+
+
+        def run_arcade(label):
+            primary_fire = 65536
+            secondary_fire = 131072
+            analog_stick = 32768
+            flight_stick = (18000, 24000)
+
+            def arcade_state():
+                match = re.search(r'^arcade state view=(\d+) autopilot=([01]) paused=([01]) ticks=(\d+)$',
+                                  read_focus(), re.MULTILINE)
+                return tuple(map(int, match.groups())) if match else None
+
+            def arcade_weapons():
+                match = re.search(
+                    r'^arcade weapons primary=(?P<primary>-?\d+) secondary=(?P<secondary>-?\d+) '
+                    r'primary_tick=(?P<primary_tick>-?\d+) secondary_tick=(?P<secondary_tick>-?\d+) '
+                    r'turning=(?P<turning>[01]) moving=(?P<moving>[01])$',
+                    read_focus(), re.MULTILINE)
+                return {name: int(value) for name, value in match.groupdict().items()} if match else None
+
+            def arcade_selector():
+                match = re.search(r'^arcade selector category=(\d+) selected=(-?\d+) entries=(\d+)$',
+                                  read_focus(), re.MULTILINE)
+                return tuple(map(int, match.groups())) if match else None
+
+            def expect_arcade_weapons(predicate, description):
+                observed = None
+
+                def matches(_text):
+                    nonlocal observed
+                    observed = arcade_weapons()
+                    return observed is not None and predicate(observed)
+
+                wait(matches, description)
+                return observed
+
+            select('LoadAB'); at = len(lines()); pulse(1)
+            wait(lambda text: 'screen dispatch id=40 ' in text[at:] and
+                 any(node[2] == 'ButStart' for node in graph()[2]), 'original standalone arcade selector')
+            capture(40, f'{label}-selector')
+            if args.arcade_selector:
+                def focused_arena():
+                    _, selected, nodes = graph()
+                    return next((int(node[2][5:]) for node in nodes if node[0] == selected and
+                                 re.fullmatch(r'Arena\d+', node[2])), -1)
+
+                wait(lambda _text: arcade_selector(), 'first original arcade category')
+                initial_category = arcade_selector()
+                pulse(4096)
+                wait(lambda _text: (value := arcade_selector()) and value[0] == 1 - initial_category[0],
+                     'R switches original arcade category')
+                pulse(2048)
+                wait(lambda _text: arcade_selector() == initial_category, 'L returns to first arcade category')
+                select('Arena0')
+                visible = [int(node[2][5:]) for node in graph()[2] if re.fullmatch(r'Arena\d+', node[2])]
+                last = max(visible) + 1
+                if last >= initial_category[2]:
+                    raise RuntimeError('Arcade fixture needs an arena below the first visible page')
+                for index in range(1, last + 1):
+                    pulse(8, 0)
+                    wait(lambda _text: focused_arena() == index, 'D-pad advances in the arcade list')
+                if arcade_selector()[1] != initial_category[1]:
+                    raise RuntimeError('Focused row changed the selected arena before confirmation')
+                capture(40, f'{label}-list-scrolled')
+                pulse(1)
+                wait(lambda _text: (value := arcade_selector()) and value[1] == last,
+                     'A confirms the focused arena')
+                for index in range(last - 1, -1, -1):
+                    pulse(4, 0)
+                    wait(lambda _text: focused_arena() == index, 'D-pad returns through the arcade list')
+                pulse(1)
+                wait(lambda _text: arcade_selector() == initial_category, 'original default arena restored for flight')
+                report['arcade_selector_verified'] = dict(category=initial_category[0], last_checked=last)
+            wait(lambda _text: (value := arcade_selector()) and value[1] >= 0, 'selected original arena')
+            category, arena, _ = arcade_selector()
+            select('ButStart'); pulse(1, release_ack_timeout=90)
+            wait(lambda _text: (value := arcade_state()) and value[:3] == (0, 0, 0),
+                 'original arcade in manual flight', 120)
+            capture(21, f'{label}-ready')
+            pulse(16384)
+            wait(lambda _text: (value := arcade_state()) and value[:3] == (0, 1, 0), 'Minus engages autopilot')
+            raw(analog_stick, .25, stick=flight_stick)
+            raw(0)
+            wait(lambda _text: (value := arcade_state()) and value[:3] == (0, 0, 0), 'left stick takes over from autopilot')
+            capture(21, f'{label}-manual')
+            held_after_pause = 0
+            if args.arcade_weapons:
+                initial_weapons = expect_arcade_weapons(bool, 'player ship weapon state')
+                if min(initial_weapons['primary'], initial_weapons['secondary']) < 0:
+                    raise RuntimeError('Arcade fixture requires both primary and secondary weapons')
+                for button, weapon in ((2048, 'primary'), (4096, 'secondary')):
+                    pulse(button, expected_action='Cycle' + weapon.capitalize() + 'Weapon')
+                    selected_weapons = expect_arcade_weapons(
+                        lambda value: value[weapon] >= 0 and value[weapon] != initial_weapons[weapon],
+                        'original arcade cycles ' + weapon + ' weapon')
+                raw(analog_stick | primary_fire | secondary_fire, 0, stick=flight_stick)
+                first_fire = expect_arcade_weapons(
+                    lambda value: value['turning'] and value['moving'] and
+                    value['primary_tick'] > selected_weapons['primary_tick'] and
+                    value['secondary_tick'] > selected_weapons['secondary_tick'],
+                    'both weapons fire while steering')
+                held_fire = expect_arcade_weapons(
+                    lambda value: value['turning'] and value['moving'] and
+                    value['primary_tick'] > first_fire['primary_tick'],
+                    'held primary trigger fires again while steering')
+                raw(512 | primary_fire, 0)
+                held_after_pause = primary_fire
+            else:
+                pulse(512)
+            wait(lambda _text: (value := arcade_state()) and value[2] == 1, 'Plus pauses arcade simulation')
+            paused = arcade_state()[3]
+            paused_weapons = expect_arcade_weapons(bool, 'paused weapon state') if args.arcade_weapons else None
+            raw(analog_stick | held_after_pause, .3, stick=flight_stick)
+            raw(held_after_pause)
+            if arcade_state()[2:] != (1, paused):
+                raise RuntimeError('Arcade simulation advanced during pause with held steering')
+            capture(21, f'{label}-paused')
+            raw(2 | held_after_pause)
+            raw(held_after_pause)
+            wait(lambda _text: (value := arcade_state()) and value[2] == 0 and value[3] > paused,
+                 'B resumes arcade simulation')
+            resumed = arcade_state()[3]
+            if args.arcade_weapons:
+                wait(lambda _text: (value := arcade_state()) and value[3] >= paused + 40,
+                     'arcade clock advances with trigger held after resume')
+                if expect_arcade_weapons(bool, 'weapon state after resume')['primary_tick'] != paused_weapons['primary_tick']:
+                    raise RuntimeError('Arcade fired a held trigger on resume before release')
+                raw(0)
+                raw(primary_fire, 0)
+                after_resume = expect_arcade_weapons(
+                    lambda value: value['primary_tick'] > paused_weapons['primary_tick'],
+                    'fresh press fires after resume')
+                raw(0)
+                report['arcade_weapons_verified'] = dict(initial=initial_weapons, selected=selected_weapons,
+                                                        first_fire=first_fire, held_fire=held_fire,
+                                                        paused=paused_weapons, after_resume=after_resume)
+            parent = state()[0]
+            pulse(2)
+            wait(lambda _text: state()[0] != parent and state()[2] == 2, 'original arcade exit confirmation')
+            accept = min(graph()[2], key=lambda node: node[1][0])
+            select('accept arcade exit', node_id=accept[0]); at = len(lines()); pulse(1, release_ack_timeout=90)
+            wait(lambda text: 'screen dispatch id=40 ' in text[at:] and
+                 any(node[2] == 'ButStart' for node in graph()[2]), 'arcade returns to selector after confirmation')
+            capture(40, f'{label}-returned')
+            return dict(category=category, arena=arena, paused_tick=paused, resumed_tick=resumed)
+
+        def return_from_arcade_selector():
+            select('ButCancel'); at = len(lines()); pulse(1, release_ack_timeout=90)
+            wait(lambda text: 'screen dispatch id=1 ' in text[at:] and
+                 any(node[2] == 'LoadAB' for node in graph()[2]), 'native arcade selector returns to main menu')
+
+        def open_load_manager(*slots):
+            select('Load')
+            at = len(lines())
+            pulse(1)
+            wait(lambda text: 'screen dispatch id=23 ' in text[at:] and
+                 set(slots).issubset(node[2] for node in graph()[2]), 'original load manager with copied slots')
+
+        def reject_corrupt_save():
+            rejection = 'E2E5 LOAD_REJECTED worker failure'
+            before_errors = game_messages().count(rejection)
+            select('Slot0'); pulse(1)
+            select('ButLoad'); at = len(lines()); pulse(1)
+            wait(lambda text: 'screen dispatch id=24 ' in text[at:] and
+                 game_messages().count(rejection) > before_errors and state()[2] == 1,
+                 'original load error dialog after the worker rejected the save', 90)
+            if any(row['phase'] == 'load' for row in checkpoints()):
+                raise RuntimeError('The corrupted slot produced a world load checkpoint')
+            capture(24, 'corrupted-slot-load-error')
+            at = len(lines())
+            raw(1)
+            # The next poll runs after the main menu reloads its resources.
+            raw(0, ack_timeout=90)
+            wait(lambda text: 'screen dispatch id=1 ' in text[at:] and
+                 any(node[2] == 'Load' for node in graph()[2]), 'dismiss load error and return to main menu')
+            open_load_manager('Slot0', 'Slot1')
+            if (hashlib.sha256(staged_source.read_bytes()).hexdigest() != source_digest or
+                    hashlib.sha256(corrupt_target.read_bytes()).hexdigest() != corrupt_digest):
+                raise RuntimeError('Rejected load changed one of the staged saves')
+            report.update(corrupt_save_rejected=True, corrupt_save_sha256=corrupt_digest)
+
+        def repeat_arcade_after_campaign():
+            cycles = report.setdefault('stability_arcade_cycles', [])
+            report['stability_arcade_main_menu_samples'] = samples = []
+            for completed in range(3):
+                select('LoadAB')
+                capture(1, f'stability-menu-after-{completed}-arenas')
+                samples.append(dict(completed_arenas=completed, screen=1, **process_sample()))
+                publish_report()
+                if completed < 2:
+                    result = run_arcade(f'stability-arcade-{completed + 1}')
+                    return_from_arcade_selector()
+                    cycles.append(result)
+            if len({(cycle['category'], cycle['arena']) for cycle in cycles}) != 1:
+                raise RuntimeError('Arcade cycles must use the same arena for comparable resource measurements')
+            saved_path = Path(report['manual_save_path'])
+            if hashlib.sha256(saved_path.read_bytes()).hexdigest() != report['manual_save_sha256']:
+                raise RuntimeError('Arcade transitions changed the campaign save')
+            report['stability_save_preserved_after_arcade'] = True
 
         try:
             wait(lambda text: 'screen first presented id=1 ' in text and state()[2] > 0,
@@ -825,156 +1626,16 @@ def main():
                               normal_shutdown_route='initial main menu -> quit -> accept',
                               status='PASS')
             elif args.arcade_pad:
-                primary_fire = 65536
-                secondary_fire = 131072
-                analog_stick = 32768
-                flight_stick = (18000, 24000)
-
-                def arcade_state():
-                    match = re.search(r'^arcade state view=(\d+) autopilot=([01]) paused=([01]) ticks=(\d+)$',
-                                      read_focus(), re.MULTILINE)
-                    return tuple(map(int, match.groups())) if match else None
-
-                def arcade_weapons():
-                    match = re.search(
-                        r'^arcade weapons primary=(?P<primary>-?\d+) secondary=(?P<secondary>-?\d+) '
-                        r'primary_tick=(?P<primary_tick>-?\d+) secondary_tick=(?P<secondary_tick>-?\d+) '
-                        r'turning=(?P<turning>[01]) moving=(?P<moving>[01])$',
-                        read_focus(), re.MULTILINE)
-                    return {name: int(value) for name, value in match.groupdict().items()} if match else None
-
-                def expect_arcade_weapons(predicate, description):
-                    observed = None
-
-                    def matches(_text):
-                        nonlocal observed
-                        observed = arcade_weapons()
-                        return observed is not None and predicate(observed)
-
-                    wait(matches, description)
-                    return observed
-
-                select('LoadAB'); at = len(lines()); pulse(1)
-                wait(lambda text: 'screen dispatch id=40 ' in text[at:] and
-                     any(node[2] == 'ButStart' for node in graph()[2]), 'original standalone arcade selector')
-                capture(40, 'arcade-pad-selector')
-                if args.arcade_selector:
-                    def arcade_selector():
-                        match = re.search(r'^arcade selector category=(\d+) selected=(-?\d+) entries=(\d+)$',
-                                          read_focus(), re.MULTILINE)
-                        return tuple(map(int, match.groups())) if match else None
-
-                    def focused_arena():
-                        _, selected, nodes = graph()
-                        return next((int(node[2][5:]) for node in nodes if node[0] == selected and
-                                     re.fullmatch(r'Arena\d+', node[2])), -1)
-
-                    wait(lambda _text: arcade_selector(), 'first original arcade category')
-                    initial_category = arcade_selector()
-                    pulse(4096)
-                    wait(lambda _text: (value := arcade_selector()) and value[0] == 1 - initial_category[0],
-                         'R switches original arcade category')
-                    pulse(2048)
-                    wait(lambda _text: arcade_selector() == initial_category, 'L returns to first arcade category')
-                    select('Arena0')
-                    visible = [int(node[2][5:]) for node in graph()[2] if re.fullmatch(r'Arena\d+', node[2])]
-                    last = max(visible) + 1
-                    if last >= initial_category[2]:
-                        raise RuntimeError('Arcade fixture needs an arena below the first visible page')
-                    for index in range(1, last + 1):
-                        pulse(8, 0)
-                        wait(lambda _text: focused_arena() == index, 'D-pad advances in the arcade list')
-                    if arcade_selector()[1] != initial_category[1]:
-                        raise RuntimeError('Focused row changed the selected arena before confirmation')
-                    capture(40, 'arcade-pad-list-scrolled')
-                    pulse(1)
-                    wait(lambda _text: (value := arcade_selector()) and value[1] == last,
-                         'A confirms the focused arena')
-                    for index in range(last - 1, -1, -1):
-                        pulse(4, 0)
-                        wait(lambda _text: focused_arena() == index, 'D-pad returns through the arcade list')
-                    pulse(1)
-                    wait(lambda _text: arcade_selector() == initial_category, 'original default arena restored for flight')
-                    report['arcade_selector_verified'] = dict(category=initial_category[0], last_checked=last)
-                select('ButStart'); pulse(1)
-                wait(lambda _text: (value := arcade_state()) and value[:3] == (0, 0, 0),
-                     'original arcade in manual flight', 120)
-                capture(21, 'arcade-pad-ready')
-                pulse(16384)
-                wait(lambda _text: (value := arcade_state()) and value[:3] == (0, 1, 0), 'Minus engages autopilot')
-                raw(analog_stick, .25, stick=flight_stick)
-                raw(0)
-                wait(lambda _text: (value := arcade_state()) and value[:3] == (0, 0, 0), 'left stick takes over from autopilot')
-                capture(21, 'arcade-pad-manual')
-                held_after_pause = 0
-                if args.arcade_weapons:
-                    initial_weapons = expect_arcade_weapons(bool, 'player ship weapon state')
-                    if min(initial_weapons['primary'], initial_weapons['secondary']) < 0:
-                        raise RuntimeError('Arcade fixture requires both primary and secondary weapons')
-                    for button, weapon in ((2048, 'primary'), (4096, 'secondary')):
-                        pulse(button, expected_action='Cycle' + weapon.capitalize() + 'Weapon')
-                        selected_weapons = expect_arcade_weapons(
-                            lambda value: value[weapon] >= 0 and value[weapon] != initial_weapons[weapon],
-                            'original arcade cycles ' + weapon + ' weapon')
-                    raw(analog_stick | primary_fire | secondary_fire, 0, stick=flight_stick)
-                    first_fire = expect_arcade_weapons(
-                        lambda value: value['turning'] and value['moving'] and
-                        value['primary_tick'] > selected_weapons['primary_tick'] and
-                        value['secondary_tick'] > selected_weapons['secondary_tick'],
-                        'both weapons fire while steering')
-                    held_fire = expect_arcade_weapons(
-                        lambda value: value['turning'] and value['moving'] and
-                        value['primary_tick'] > first_fire['primary_tick'],
-                        'held primary trigger fires again while steering')
-                    raw(512 | primary_fire, 0)
-                    held_after_pause = primary_fire
-                else:
-                    pulse(512)
-                wait(lambda _text: (value := arcade_state()) and value[2] == 1, 'Plus pauses arcade simulation')
-                paused = arcade_state()[3]
-                paused_weapons = expect_arcade_weapons(bool, 'paused weapon state') if args.arcade_weapons else None
-                raw(analog_stick | held_after_pause, .3, stick=flight_stick)
-                raw(held_after_pause)
-                if arcade_state()[2:] != (1, paused):
-                    raise RuntimeError('Arcade simulation advanced during pause with held steering')
-                capture(21, 'arcade-pad-paused')
-                raw(2 | held_after_pause)
-                raw(held_after_pause)
-                wait(lambda _text: (value := arcade_state()) and value[2] == 0 and value[3] > paused,
-                     'B resumes arcade simulation')
-                if args.arcade_weapons:
-                    wait(lambda _text: (value := arcade_state()) and value[3] >= paused + 40,
-                         'arcade clock advances with trigger held after resume')
-                    if expect_arcade_weapons(bool, 'weapon state after resume')['primary_tick'] != paused_weapons['primary_tick']:
-                        raise RuntimeError('Arcade fired a held trigger on resume before release')
-                    raw(0)
-                    raw(primary_fire, 0)
-                    after_resume = expect_arcade_weapons(
-                        lambda value: value['primary_tick'] > paused_weapons['primary_tick'],
-                        'fresh press fires after resume')
-                    raw(0)
-                    report['arcade_weapons_verified'] = dict(initial=initial_weapons, selected=selected_weapons,
-                                                            first_fire=first_fire, held_fire=held_fire,
-                                                            paused=paused_weapons, after_resume=after_resume)
-                parent = state()[0]
-                pulse(2)
-                wait(lambda _text: state()[0] != parent and state()[2] == 2, 'original arcade exit confirmation')
-                accept = min(graph()[2], key=lambda node: node[1][0])
-                select('accept arcade exit', node_id=accept[0]); at = len(lines()); pulse(1)
-                wait(lambda text: 'screen dispatch id=40 ' in text[at:] and
-                     any(node[2] == 'ButStart' for node in graph()[2]), 'arcade returns to selector after confirmation')
-                capture(40, 'arcade-pad-returned')
+                run_arcade('arcade-pad')
                 if args.normal_exit:
-                    select('ButCancel'); at = len(lines()); pulse(1)
-                    wait(lambda text: 'screen dispatch id=1 ' in text[at:] and
-                         any(node[2] == 'Exit' for node in graph()[2]), 'native arcade selector returns to main menu')
+                    return_from_arcade_selector()
                     report.update(normal_shutdown_seconds=quit_main_menu_with_pad(),
                                   normal_shutdown_verified=True,
                                   normal_shutdown_route='arena -> selector -> main menu -> quit -> accept')
                 report.update(status='PASS', arcade_autopilot_takeover=True, arcade_pause_resume=True,
                               scope='standalone original arena, continuous stick takes control, pause, resume and exit via raw gamepad')
-            elif args.quest_answers:
-                finish_standalone_quest()
+            elif args.quest_answers and args.campaign_quest_id is None:
+                finish_quest()
             elif args.load_save is None:
                 cycles = []
                 if not args.campaign:
@@ -1010,23 +1671,26 @@ def main():
                         return parent
 
                     parent = open_preferences()
-                    pulse(8)  # deadzone
-                    pulse(8)  # pointer speed
-                    pulse(32)  # 600 -> 650
+                    # The mailbox acknowledges a consumed press. Release immediately
+                    # so host scheduling delays cannot push a single step into repeat.
+                    pulse(8, duration=0)  # deadzone
+                    pulse(8, duration=0)  # pointer speed
+                    pulse(32, duration=0)  # 600 -> 650
                     pulse(1)
                     settings_file = config / 'controller.ini'
-                    wait(lambda text: settings_file.exists() and '650' in settings_file.read_text(),
+                    wait(lambda text: settings_file.exists() and settings_file.read_text().split() ==
+                         ['1', '0', '5500', '650', '0', '0', '0', '0'],
                          'controller settings verified write')
                     wait(lambda text: state()[0] == parent, 'settings return to parent focus')
                     saved = settings_file.read_bytes()
                     parent = open_preferences()
-                    pulse(32)  # pending Cursor
+                    pulse(32, duration=0)  # pending Cursor
                     pulse(2)   # cancel retains Hybrid and persisted bytes
                     wait(lambda text: state()[0] == parent, 'settings cancel')
                     if settings_file.read_bytes() != saved:
                         raise RuntimeError('Cancel modified persisted controller settings')
                     parent = open_preferences()
-                    pulse(32)  # Cursor
+                    pulse(32, duration=0)  # Cursor
                     pulse(1)
                     wait(lambda text: state()[0] == parent and settings_file.read_text().split()[1] == '1',
                          'Cursor profile applied')
@@ -1063,6 +1727,14 @@ def main():
                     select('Ok')
                     at = len(lines())
                     pulse(1)
+                    wait(lambda text: 'screen dispatch id=3 ' in text[at:] or
+                         any(node[2] == 'ButCloseExt' for node in graph()[2]),
+                         'world generation or original extended rules confirmation', 120)
+                    if any(node[2] == 'ButCloseExt' for node in graph()[2]):
+                        select('Ok')
+                        raw(1)
+                        raw(0, ack_timeout=90)
+                        report['extended_rules_confirmed'] = True
                     wait(lambda text: 'screen dispatch id=3 ' in text[at:] and
                          'introduction status=continue-enabled' in text[at:], 'real world generation', 180)
                     report['world_generation_complete'] = True
@@ -1114,28 +1786,7 @@ def main():
                         report['status'] = 'RUNNING'
                         capture(16, 'map-initial')
                         for cycle in range(1, args.scene_cycles + 1):
-                            select('PM_Ship'); at = len(lines()); pulse(1)
-                            wait(lambda text: 'screen dispatch id=10 ' in text[at:] and
-                                 'screen Run first frame attempted' in text[text.rfind('screen dispatch id=10 '):], 'ship overlay')
-                            capture(10, f'cycle-{cycle}-ship')
-                            select('Exit'); at = len(lines()); pulse(1)
-                            wait(lambda text: 'screen dispatch id=16 ' in text[at:] and
-                                 'HOST map orders ready' in text[at:], 'ship returns to map', 90)
-                            capture(16, f'cycle-{cycle}-map-after-ship')
-                            select('PM_Logo'); at = len(lines()); pulse(1)
-                            wait(lambda text: 'screen dispatch id=25 ' in text[at:] and
-                                 'screen Run first frame attempted' in text[text.rfind('screen dispatch id=25 '):], 'game menu')
-                            select('Exit'); capture(25, f'cycle-{cycle}-menu-before-modal')
-                            parent = state()[0]; pulse(1)
-                            wait(lambda text: state()[0] != parent and state()[2] > 0, 'real exit confirmation')
-                            capture(25, f'cycle-{cycle}-exit-confirmation')
-                            pulse(2)
-                            wait(lambda text: state()[0] == parent, 'cancel exit returns to same menu owner')
-                            capture(25, f'cycle-{cycle}-menu-after-modal')
-                            select('Resume'); at = len(lines()); pulse(1)
-                            wait(lambda text: 'screen dispatch id=16 ' in text[at:] and
-                                 'HOST map orders ready' in text[at:], 'menu returns to map', 90)
-                            capture(16, f'cycle-{cycle}-map-after-menu')
+                            cycle_map_panels(f'cycle-{cycle}', capture_panels=True)
                         report.update(status='PASS', scene_cycles=args.scene_cycles,
                                       scope='real campaign and repeated raw-pad ship/menu/exit-confirmation cancellation; frame analysis pending')
                     if args.save:
@@ -1144,14 +1795,43 @@ def main():
                             'HOST OSK fixture call=3 result=Accept',
                             'HOST OSK fixture call=4 initial_matches=1 result=Cancel'))
                         report.update(status='PASS', scope='raw pad campaign and original Unicode manual save after takeoff; reload pending')
+                        if args.campaign_arcade_fixture:
+                            saved_rules = (config / 'newgame.txt').read_text(encoding='utf-8-sig', errors='strict')
+                            if not all(re.search(rf'^\s*{key}\s*=\s*True\s*$', saved_rules, re.MULTILINE)
+                                       for key in ('UseCustomRules', 'OldHyper')):
+                                raise RuntimeError('Original new game UI did not persist the required Old Hyperspace rules')
+                            report['old_hyperspace_rules_saved'] = True
             else:
-                select('Load')
-                at = len(lines())
-                pulse(1)
-                wait(lambda text: 'screen dispatch id=23 ' in text[at:] and
-                     any(node[2] == 'Slot0' for node in graph()[2]), 'load UI copied slot')
+                slots = ('Slot0', 'Slot1') if args.corrupt_save_recovery else ('Slot0',)
+                open_load_manager(*slots)
                 if args.planet_cycles: capture(23, 'load-manager')
-                select('Slot0')
+                if args.corrupt_save_recovery:
+                    reject_corrupt_save()
+                if args.delete_save:
+                    def current_slots():
+                        return {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                                for path in staged_source.parent.glob('*.sav')}
+
+                    both_slots = {source_save.name: source_digest, deletion_source.name: deletion_digest}
+                    wait(lambda _text: {'Slot0', 'Slot1'}.issubset(node[2] for node in graph()[2]),
+                         'both copied slots in the load manager')
+                    for confirm in (False, True):
+                        select('Slot0'); pulse(1)
+                        select('ButDelete')
+                        parent = state()[0]
+                        pulse(1)
+                        focus_modal_accept(parent, 'save deletion')
+                        pulse(1 if confirm else 2)
+                        wait(lambda _text: state()[0] == parent, 'return to the load manager after deletion dialog')
+                        if not confirm and current_slots() != both_slots:
+                            raise RuntimeError('Cancelling deletion changed the staged saves')
+                    wait(lambda _text: not deletion_target.exists() and
+                         not any(node[2] == 'Slot1' for node in graph()[2]), 'deleted slot removed from disk and list')
+                    if current_slots() != {source_save.name: source_digest}:
+                        raise RuntimeError('Deleting one save changed another slot')
+                    report.update(save_delete_cancel_verified=True, deleted_copied_file=deletion_source.name,
+                                  other_slot_preserved_after_delete=True)
+                select('Slot1' if args.corrupt_save_recovery else 'Slot0')
                 pulse(1)
                 select('ButLoad')
                 at = len(lines())
@@ -1176,6 +1856,128 @@ def main():
                         raise RuntimeError('Loaded world checkpoint differs from saved state')
                     report['checkpoint_comparison_verified'] = True
                     capture(report['restored_screen'], 'restored-save-screen')
+                if args.campaign_quest_id is not None:
+                    finish_campaign_quest()
+                if args.campaign_help:
+                    report['status'] = 'RUNNING'
+                    select('PM_Logo')
+                    at = len(lines())
+                    pulse(1)
+                    wait(lambda text: 'screen dispatch id=25 ' in text[at:], 'original campaign menu')
+                    menu = state()[0]
+                    for swapped in (False, True):
+                        select('Help')
+                        at = len(lines())
+                        pulse(2 if swapped else 1)
+                        wait(lambda text: state()[0] != menu and
+                             f'game help opened swapped={int(swapped)}' in text[at:], 'help reads its active profile')
+                        pulse(2 if swapped else 1)
+                        wait(lambda text: state()[0] == menu and 'game help closed' in text[at:], 'help closes')
+                        if not swapped:
+                            pulse(64)
+                            wait(lambda _text: state()[0] != menu and state()[2] > 0, 'controller preferences')
+                            pulse(4, duration=0)
+                            pulse(32, duration=0)
+                            pulse(1)
+                            settings_file = config / 'controller.ini'
+                            wait(lambda _text: state()[0] == menu and settings_file.exists() and
+                                 settings_file.read_text().split()[-1] == '1', 'A/B swap saved by original dialog')
+                    report.update(status='PASS', campaign_help_profiles_verified=['default', 'swapped A/B'],
+                                  scope='original campaign menu and help before and after swapping confirmation buttons')
+                if args.resource_text_dialog:
+                    report['status'] = 'RUNNING'
+                    for accept in (True, False):
+                        select('PM_Quest')
+                        parent = state()[0]
+                        at = len(lines())
+                        pulse(8192)
+                        wait(lambda _text: state()[0] != parent and state()[2] >= 2,
+                             'original shared resource text dialogue')
+                        marker = ('HOST OSK save fixture call=1 result=Accept' if accept else
+                                  'HOST OSK save fixture call=2 initial_matches=1 result=Cancel')
+                        if marker not in lines()[at:]:
+                            field = min(graph()[2], key=lambda node: node[1][1])
+                            tap_control(field)
+                        wait(lambda text: marker in text[at:], 'shared dialogue called the keyboard')
+                        buttons = sorted(graph()[2], key=lambda node: node[1][1])[-2:]
+                        button = (min if accept else max)(buttons, key=lambda node: node[1][0])
+                        tap_control(button)
+                        result_marker = ('HOST resource text dialog accepted original value' if accept else
+                                         'HOST resource text dialog cancel left original value')
+                        wait(lambda text: state()[0] == parent and result_marker in text[at:],
+                             'original resource dialogue returned its expected value')
+                    report.update(status='PASS', resource_dialog_verified=True,
+                                  scope='original shared resource text dialog, keyboard and accept/cancel')
+                if args.journal_entry is not None:
+                    report['status'] = 'RUNNING'
+                    select('PM_Quest')
+                    parent = state()[0]
+                    pulse(8192)
+                    wait(lambda _text: state()[0] != parent and
+                         any(node[2] in ('ButJournal', 'TextRecord') for node in graph()[2]),
+                         'Y on Jobs opens the original journal')
+                    if not any(node[2] == 'TextRecord' for node in graph()[2]):
+                        select('ButJournal')
+                        pulse(1)
+                    select('TextRecord')
+                    pulse(1)
+                    wait(lambda text: 'HOST OSK save fixture call=1 result=Accept' in text, 'journal OSK accepted text')
+                    tap_control(next(node for node in graph()[2] if node[2] == 'TextRecord'))
+                    wait(lambda text: 'HOST OSK save fixture call=2 initial_matches=1 result=Cancel' in text,
+                         'journal text retained on re-opening the keyboard')
+                    def journal_records():
+                        return {node[2] for node in graph()[2] if node[2].startswith('JrnDel')}
+                    records_before = journal_records()
+                    select('AddRecord')
+                    capture(37, 'journal-record-created', action=lambda: pulse(1))
+                    wait(lambda _text: journal_records() - records_before, 'original AddRecord created a journal entry')
+                    new_records = sorted(journal_records() - records_before)
+                    select('ButFormClose')
+                    pulse(1)
+                    wait(lambda _text: state()[0] == parent, 'journal returns to parent')
+                    report.update(status='PASS', journal_text=args.journal_entry, journal_record_controls=new_records,
+                                  journal_osk_cancel_verified=True, journal_gamepad_entry_verified=True,
+                                  scope='original journal opened with Y on Jobs and edited with controller and touch')
+                if args.info_search is not None:
+                    report['status'] = 'RUNNING'
+                    select('PP_Info')
+                    at = len(lines())
+                    pulse(1)
+                    wait(lambda text: 'screen dispatch id=28 ' in text[at:] and
+                         'screen Run first frame attempted' in text[at:], 'original planet information screen')
+                    select('ButSearch')
+                    pulse(1)
+                    field_name, submit_name = 'TextSearch', 'OkSearch'
+                    if args.info_star_filter or args.info_range_filter:
+                        select('ButMM_09')
+                        pulse(1)
+                        field_name = 'M09Range' if args.info_range_filter else 'M09Star'
+                        submit_name = 'M09Search'
+                    select(field_name)
+                    pulse(1)
+                    accepted = 'HOST OSK save fixture call=1 result=Accept'
+                    cancelled = 'HOST OSK save fixture call=2 initial_matches=1 result=Cancel'
+                    wait(lambda text: accepted in text, 'search text submitted by host OSK')
+                    field = next(node for node in graph()[2] if node[2] == field_name)
+                    tap_control(field)
+                    wait(lambda text: cancelled in text, 'touch reopens search with accepted text and cancels')
+                    select(submit_name)
+                    launch = next(node for node in graph()[2] if node[2] == submit_name)
+                    old_bookmarks = {node[0] for node in graph()[2] if node[2].startswith('MemBtn')}
+                    at = len(lines())
+                    pulse(1)
+                    wait(lambda text: f'controller native action=Confirm target={launch[0]:x} edge=0' in text[at:],
+                         'original search button activated')
+                    wait(lambda _text: any(node[2].startswith('MemBtn') and node[0] not in old_bookmarks
+                                           for node in graph()[2]), 'search produced bookmarkable results')
+                    capture(28, 'planet-search-result', action=lambda: select('ButFormClose'))
+                    at = len(lines())
+                    pulse(1)
+                    wait(lambda text: restored_screen(text[at:]) == 5, 'search returns to the original planet')
+                    report.update(status='PASS', search_query=args.info_search, search_field=field_name,
+                                  search_osk_cancel_verified=True,
+                                  search_results_verified=True,
+                                  scope='original planet search, controller accepts and touch reopens the same query')
                 if args.planet_departure:
                     if report['restored_screen'] != 6 or not loaded['planet']:
                         raise RuntimeError('Planet departure requires a genuine uninhabited planet state')
@@ -1289,7 +2091,10 @@ def main():
 
                     def confirm_inventory(name):
                         select(name)
-                        pulse(1)
+                        if args.ship_inventory_touch and name.startswith('S_'):
+                            tap_control(next(node for node in graph()[2] if node[2] == name))
+                        else:
+                            pulse(1, release_ack_timeout=90 if name == 'ButTakeOff' else 10)
 
                     report['status'] = 'RUNNING'
                     if report['restored_screen'] == 4:
@@ -1382,7 +2187,8 @@ def main():
                     capture(16, 'ship-inventory-back-in-system')
                     report.update(status='PASS', equipment_roundtrip=dict(slot=device, cargo=destination, item=item_id),
                                   item_information_verified=True,
-                                  scope='original item information, equipment removal, cargo transfer, reinstallation and Cancel via raw gamepad')
+                                  equipment_transfer_input='touch' if args.ship_inventory_touch else 'gamepad',
+                                  scope='original item information, equipment removal, cargo transfer, reinstallation and Cancel')
                 if args.planet_cycles:
                     if report['restored_screen'] != 5:
                         raise RuntimeError('Planet tour requires an original inhabited-planet save')
@@ -1407,101 +2213,7 @@ def main():
                 if args.trade_dialog:
                     if report['restored_screen'] != 5:
                         raise RuntimeError('Trade dialog probe requires an original inhabited-planet save')
-                    report['status'] = 'RUNNING'
-                    select('PP_Goods'); at = len(lines()); pulse(1)
-                    wait(lambda text: 'screen dispatch id=34 ' in text[at:] and
-                         'screen Run first frame attempted' in text[text.rfind('screen dispatch id=34 '):], 'real goods shop')
-                    capture(34, 'goods-before-quantity')
-                    available = [node[2] for node in graph()[2] if re.fullmatch(r'Tov[0-7]', node[2])]
-                    if not available:
-                        raise RuntimeError('Real market rows are absent from native focus graph')
-                    select(sorted(available)[0]); parent = state()[0]; at = len(lines())
-                    pulse(1, .9)
-                    wait(lambda text: state()[0] != parent and
-                         {'Close', 'Ok'}.issubset({node[2] for node in graph()[2]}),
-                         'original quantity dialog; held A must not accept it')
-                    if next(node[2] for node in graph()[2] if node[0] == state()[1]) != 'Ok':
-                        raise RuntimeError('Quantity dialog did not focus its original acceptance button')
-                    confirms = lines()[at:].count('controller native action=Confirm ')
-                    if confirms != 1:
-                        raise RuntimeError(f'Expected one goods Confirm across dialog change, observed {confirms}')
-                    report['trade_native_confirms'] = confirms
-                    capture(34, 'goods-quantity-dialog')
-                    pulse(2); wait(lambda text: state()[0] == parent, 'quantity Cancel restores same goods owner')
-                    capture(34, 'goods-after-cancel')
-                    wait(lambda text: any(row['phase'] == 'trade-quantity-after' for row in checkpoints()),
-                         'trade Cancel world checkpoint')
-                    before = next(row for row in checkpoints() if row['phase'] == 'trade-quantity-before')
-                    after = next(row for row in checkpoints() if row['phase'] == 'trade-quantity-after')
-                    differences = {key: [before.get(key), value] for key, value in after.items()
-                                   if key != 'phase' and before.get(key) != value}
-                    report['trade_checkpoint_diff'] = differences
-                    if differences:
-                        raise RuntimeError('Quantity Cancel changed the recorded game state')
-                    report.update(status='PASS', trade_quantity_cancel=True,
-                                  scope='raw pad market row opens original quantity dialog, held A suppressed, B cancels')
-                    if args.trade_roundtrip:
-                        def trades():
-                            return [json.loads(line.split('|', 1)[1]) for line in
-                                    (stage / 'stderr.log').read_text(errors='replace').splitlines()
-                                    if line.startswith('E2E515_TRADE|') and line.endswith('}')]
-
-                        def quantity():
-                            matches = list(re.finditer(r'controller quantity value=(\d+) minimum=(\d+) maximum=(\d+) limit=(\d+)', lines()))
-                            return tuple(map(int, matches[-1].groups())) if matches else None
-
-                        market_row = sorted(available)[0]
-                        operations = []
-                        for operation, row_name in [('buy', market_row), ('sell', 'Tov' + str(10 + int(market_row[3:])) )]:
-                            select(row_name); parent = state()[0]; records = len(trades())
-                            pulse(1)
-                            wait(lambda text: state()[0] != parent and
-                                 {'Close', 'Ok'}.issubset({node[2] for node in graph()[2]}), operation + ' quantity dialog')
-                            raw(32, 0)
-                            wait(lambda text: quantity() is not None and quantity()[0] == quantity()[2],
-                                 operation + ' quantity reaches original maximum', 40)
-                            raw(0)
-                            pulse(32, 0)
-                            if quantity()[0] != quantity()[2]:
-                                raise RuntimeError('Quantity moved above its original maximum')
-                            # Exercise the original minimum clamp via real repeated pad input.
-                            raw(16, 0)
-                            wait(lambda text: quantity() is not None and quantity()[0] == quantity()[1] == 0,
-                                 operation + ' quantity reaches original minimum', 40)
-                            raw(0)
-                            pulse(16, 0)
-                            if quantity()[0] != 0:
-                                raise RuntimeError('Quantity moved below its original minimum')
-                            pulse(32, 0)
-                            if quantity()[0] != 1:
-                                raise RuntimeError('Right pad step did not select exactly one unit')
-                            capture(34, operation + '-one-unit')
-                            pulse(1)
-                            wait(lambda text: state()[0] == parent and len(trades()) >= records + 2,
-                                 operation + ' transaction completes in original shop', 60)
-                            before, after = trades()[records:records + 2]
-                            changed = [(old, new) for old, new in zip(before['goods'], after['goods']) if old != new]
-                            cargo_changes = [(old, new) for old, new in changed if old['cargo'] != new['cargo']]
-                            if len(cargo_changes) != 1:
-                                raise RuntimeError(operation + ' did not change exactly one cargo good')
-                            old, new = cargo_changes[0]
-                            direction = 1 if operation == 'buy' else -1
-                            price = old[operation]
-                            if (new['cargo'] != old['cargo'] + direction or
-                                    new['stock'] != old['stock'] - direction or
-                                    after['money'] != before['money'] - direction * price or
-                                    after['free_space'] != before['free_space'] - direction):
-                                raise RuntimeError(operation + ' money/cargo/stock/free-space conservation failed')
-                            if any(a != b for a, b in zip(before['goods'], after['goods']) if a['id'] != old['id']):
-                                raise RuntimeError(operation + ' changed unrelated goods')
-                            if operations and old['id'] != operations[0]['good']:
-                                raise RuntimeError('Sale selected a different good after purchase')
-                            operations.append(dict(operation=operation, good=old['id'], quantity=1,
-                                                   price=price, minimum_clamp_verified=True,
-                                                   maximum_clamp_verified=True, before=before, after=after))
-                            capture(34, operation + '-completed')
-                        report.update(status='PASS', trade_roundtrip=operations,
-                                      scope='copied save, original one-unit purchase and sale, numeric conservation; hardware pending')
+                    run_trade('PP_Goods', roundtrip=args.trade_roundtrip)
                 if args.system_scan:
                     report['status'] = 'RUNNING'
                     enter_system_map(report['restored_screen'])
@@ -1728,10 +2440,12 @@ def main():
                         select('PP_Hangar'); parent = state()[0]; pulse(1)
                         wait(lambda text: state()[0] != parent and any(node[2] == 'ButTakeOff' for node in graph()[2]),
                              'flight hangar')
-                    elif not args.interstellar_pad or report['restored_screen'] != 4:
+                    elif not args.interstellar_pad or (report['restored_screen'] != 4 and
+                                                       not (args.campaign_arcade_entry and report['restored_screen'] == 16)):
                         raise RuntimeError('Flight route requires an inhabited-planet or gamepad hangar fixture')
-                    select('ButTakeOff'); at = len(lines()); pulse(1)
-                    wait(lambda text: 'HOST map orders ready' in text[at:], 'takeoff completes into real orders mode', 180)
+                    if report['restored_screen'] != 16:
+                        select('ButTakeOff'); at = len(lines()); pulse(1)
+                        wait(lambda text: 'HOST map orders ready' in text[at:], 'takeoff completes into real orders mode', 180)
                     capture(16, 'flight-origin-map')
                     select('PM_Gal'); parent = state()[0]; pulse(1)
                     snapshot = stage / 'galaxy.json'
@@ -1773,37 +2487,151 @@ def main():
                         return [json.loads(line.split('|', 1)[1]) for line in
                                 (stage / 'stderr.log').read_text(errors='replace').splitlines()
                                 if line.startswith('E2E515_FLIGHT|') and line.endswith('}')]
-                    count = len(flights())
-                    select('ButJump'); pulse(1)
-                    wait(lambda text: len(flights()) > count, 'original jump order returns to map', 180)
-                    trace = flights()
-                    for _ in range(30):
+
+                    def send_jump_step(control):
+                        select(control)
+                        count = len(flights())
+                        at = len(lines())
+                        pattern = r'^arcade state view=(\d+) autopilot=([01]) paused=([01]) ticks=(\d+)$'
+
+                        def entered_arcade(text):
+                            return args.campaign_arcade_entry and (
+                                'screen dispatch id=21 ' in text[at:] or
+                                (frames / 'screen-21-1.ppm').is_file())
+
+                        if args.campaign_arcade_entry:
+                            raw(1)
+                            raw(0, ack_timeout=90)
+                        else:
+                            pulse(1)
+                        observed = wait(lambda text: len(flights()) > count or entered_arcade(text),
+                                        'original flight turn returns to orders or enters arcade', 180)
+                        if entered_arcade(observed):
+                            wait(lambda _text: re.search(pattern, read_focus(), re.MULTILINE),
+                                 'original campaign arcade publishes its state', 120)
+                            capture(21, 'campaign-arcade-entry')
+                            arcade_match = re.search(pattern, read_focus(), re.MULTILINE)
+                            if not arcade_match:
+                                raise RuntimeError('Campaign arcade closed before the first captured frame')
+                            view, autopilot, paused, ticks = map(int, arcade_match.groups())
+                            report.update(status='PASS', scope='original interstellar order enters arcade in a loaded campaign',
+                                          campaign_arcade_entry=dict(view=view, autopilot=autopilot,
+                                                                     paused=paused, ticks=ticks), flight_trace=flights())
+                            return True
+                        return False
+
+                    entered_arcade = send_jump_step('ButJump')
+                    for turn_steps in range(31):
+                        if entered_arcade:
+                            break
                         current = flights()[-1]
                         if current['star'] == target['id'] and not current['hyperspace']:
                             break
-                        count = len(flights())
-                        select('PM_EndTurn'); pulse(1)
-                        wait(lambda text: len(flights()) > count, 'original flight turn returns to orders', 180)
-                        trace = flights()
+                        if turn_steps == 30:
+                            raise RuntimeError('Original flight did not arrive in selected star within 30 real turns')
+                        entered_arcade = send_jump_step('PM_EndTurn')
+                    if args.campaign_arcade_entry:
+                        if not entered_arcade:
+                            raise RuntimeError('Selected jump reached its destination without entering the arcade')
+                        if args.campaign_arcade_return:
+                            report['status'] = 'RUNNING'
+                            report['campaign_arcade_expected_outcome'] = args.campaign_arcade_outcome
+                            publish_report()
+                            after_arcade_entry = len(lines())
+                            expected = args.campaign_arcade_outcome
+                            trace_prefix = 'E2E515_CAMPAIGN_ARCADE|'
+                            phase = 0
+                            victory_accepted = False
+                            deadline = time.monotonic() + 300
+
+                            def campaign_game_over(text):
+                                return ('screen dispatch id=27 ' in text[after_arcade_entry:] or
+                                        (frames / 'screen-27-1.ppm').is_file())
+
+                            def campaign_destination():
+                                rows = flights()
+                                return (rows and rows[-1]['star'] == target['id'] and not rows[-1]['hyperspace'] and
+                                        rows[-1]['turn'] > loaded['turn'] and
+                                        any(node[2] == 'PM_Gal' for node in graph()[2]))
+
+                            def campaign_arcade_event(text):
+                                observed = checkpoints(trace_prefix)
+                                if observed and observed[-1]['sequence'] > phase:
+                                    return True
+                                return campaign_game_over(text) or campaign_destination()
+
+                            try:
+                                while time.monotonic() < deadline:
+                                    text = wait(campaign_arcade_event, 'next original hyperspace event',
+                                                min(90, deadline - time.monotonic()))
+                                    states = checkpoints(trace_prefix)
+                                    if campaign_game_over(text):
+                                        if expected != 'defeat' or not any(row['view'] == 0 and row['health'] <= 0 for row in states):
+                                            raise RuntimeError('Campaign reached game over without the requested arcade defeat evidence')
+                                        capture(27, 'campaign-arcade-defeat')
+                                        report.update(status='PASS', scope='original arcade combat ends in campaign game over',
+                                                      campaign_arcade_defeat_verified=True)
+                                        break
+                                    if campaign_destination():
+                                        if expected == 'defeat' or (expected == 'victory' and not victory_accepted):
+                                            raise RuntimeError('Returned to campaign without the requested outcome')
+                                        capture(16, 'campaign-arcade-return')
+                                        report.update(status='PASS', scope='original hyperspace route returns to the destination star',
+                                                      campaign_arcade_return_verified=True,
+                                                      campaign_arcade_victory_verified=victory_accepted)
+                                        break
+                                    current = states[-1]
+                                    phase = current['sequence']
+                                    if current['victory']:
+                                        if expected == 'defeat':
+                                            raise RuntimeError('Arcade battle ended in victory while checking defeat')
+                                        capture(21, 'campaign-arcade-victory')
+                                        parent = state()[0]
+                                        pulse(1)
+                                        focus_modal_accept(parent, 'arcade victory departure')
+                                        raw(1)
+                                        raw(0, ack_timeout=90)
+                                        victory_accepted = True
+                                    elif current['view'] == 2 and not current['next_site'] and not current['destination']:
+                                        if expected and not victory_accepted and current['site_enemies']:
+                                            pulse(256)  # X supplies Return to enter the current encounter.
+                                        elif not current['travel_requested']:
+                                            pulse(131072, expected_action='SecondaryFire')  # ZL supplies Space to resume travel.
+                                    elif current['view'] == 0 and current['health'] > 0:
+                                        if bool(current['autopilot']) != (expected != 'defeat'):
+                                            pulse(16384, expected_action='ToggleAutopilot')
+                                else:
+                                    raise RuntimeError('Campaign arcade did not reach an outcome within the route limit')
+                            finally:
+                                report.update(campaign_arcade_trace=checkpoints(trace_prefix), flight_trace=flights())
                     else:
-                        raise RuntimeError('Original flight did not arrive in selected star within 30 real turns')
-                    arrived = flights()[-1]
-                    if arrived['star'] == galaxy['star'] or arrived['turn'] <= loaded['turn']:
-                        raise RuntimeError('Flight did not change the actual player star and turn')
-                    capture(16, 'flight-arrived-map')
-                    report.update(interstellar_arrival_verified=True, flight_trace=trace,
-                                  flight_arrived_turn=arrived['turn'])
+                        trace = flights()
+                        arrived = trace[-1]
+                        if arrived['star'] == galaxy['star'] or arrived['turn'] <= loaded['turn']:
+                            raise RuntimeError('Flight did not change the actual player star and turn')
+                        capture(16, 'flight-arrived-map')
+                        report.update(interstellar_arrival_verified=True, flight_trace=trace,
+                                      flight_arrived_turn=arrived['turn'])
                 if args.advance_turns:
                     if report['restored_screen'] not in (4, 5, 6, 16):
                         raise RuntimeError('This turn scenario requires a docked/planet/map state')
-                    map_mode = report['restored_screen'] == 16
-                    def observed_map_turns():
-                        return [json.loads(line.split('|',1)[1]) for line in
-                                (stage/'stderr.log').read_text(errors='replace').splitlines()
-                                if line.startswith('E2E515_FLIGHT|') and line.endswith('}')]
+                    if args.stability_station:
+                        trade_at_station()
+                    map_mode = report['restored_screen'] == 16 or args.stability_station
+                    if args.stability and not map_mode:
+                        raise RuntimeError('The stability fixture must restore the star system map')
+                    last_map_turn = None
+
+                    def observe_map_turn():
+                        nonlocal last_map_turn
+                        rows = checkpoints('E2E515_FLIGHT|')
+                        if rows:
+                            last_map_turn = rows[-1]
+                        return last_map_turn
                     if map_mode:
                         capture(16,'command-map-before')
-                        report['map_command_before'] = observed_map_turns()[-1]
+                        wait(lambda _text: observe_map_turn(), 'initial turn checkpoint')
+                        report['map_command_before'] = last_map_turn
                         if args.map_move:
                             at=len(lines())
                             raw(1024,touch=args.map_move);raw(0)
@@ -1814,42 +2642,68 @@ def main():
                             report['map_move_tap']=args.map_move
                     elif args.map_move:
                         raise RuntimeError('--map-move fixture did not restore the map')
-                    for turn in range(loaded['turn'] + 1, loaded['turn'] + args.advance_turns + 1):
+                    turn_start = loaded['turn']
+                    if args.stability:
+                        report.update(status='RUNNING', scope='bounded map, panels, turn simulation, save and normal exit')
+                        if args.stability_station:
+                            turn_start = last_map_turn['turn']
+                            report['stability_station_departure_turns'] = turn_start - loaded['turn']
+                        elif last_map_turn['turn'] != turn_start:
+                            raise RuntimeError('Preparing the stability run changed its initial turn')
+                        report['stability_turn_start'] = turn_start
+                        sample_campaign(turn_start)
+                    turn_end = turn_start + args.advance_turns
+                    for turn in range(turn_start + 1, turn_end + 1):
                         callbacks = lines().count('turn operation=end-turn-ui')
                         select('PM_EndTurn'); pulse(1)
                         if map_mode:
-                            wait(lambda text: bool(observed_map_turns()) and observed_map_turns()[-1]['turn']==turn,
+                            wait(lambda _text: (progress := observe_map_turn()) and progress['turn'] == turn,
                                  f'actual map model reaches {turn}',90)
-                            capture(16,'command-map-after-'+str(turn))
+                            if not args.stability:
+                                capture(16,'command-map-after-'+str(turn))
+                            elif (turn - turn_start) % 5 == 0 or turn == turn_end:
+                                sample_campaign(turn)
                         else:
                             wait(lambda text: f'hangar_end_turn_done turn={turn}' in text or
                                  text.count('turn operation=end-turn-ui') > callbacks,
                                  f'original end-turn handler reaches {turn}', 90)
                     report['turns_advanced'] = args.advance_turns
                     if map_mode:
-                        report['map_command_after'] = observed_map_turns()[-1]
+                        report['map_command_after'] = last_map_turn
                         report['map_command_actual_turn_verified'] = True
                 if args.resave_name:
+                    at = len(lines())
                     report.update(save_world(args.resave_name,
                         'HOST OSK save fixture call=1 result=Accept',
                         'HOST OSK save fixture call=2 initial_matches=1 result=Cancel'))
-                    if report['saved_checkpoint']['turn'] != report.get('flight_arrived_turn', loaded['turn']) + args.advance_turns:
+                    saved_turn_start = report.get('stability_turn_start', report.get('flight_arrived_turn', loaded['turn']))
+                    if report['saved_checkpoint']['turn'] != saved_turn_start + args.advance_turns:
                         raise RuntimeError('Saved turn does not match the requested actual turn advance')
                     report.update(status='PASS', scope='recovered real state, native end-turns and original manual resave UI')
+                    if args.resave_duplicate:
+                        report.update(duplicate_save_verified=True,
+                                      scope='original manual save UI, duplicate description disambiguated and both slots preserved')
+                    if args.stability:
+                        wait(lambda text: restored_screen(text[at:]) == 16, 'map restored after saving', 90)
+                        report.update(status='RUNNING', scope='bounded map, panels, turn simulation, save and normal exit')
                 if args.normal_exit:
-                    if report['restored_screen'] != 16:
+                    if report['restored_screen'] != 16 and not args.stability_station:
                         raise RuntimeError('--normal-exit fixture did not restore the map')
                     select('PM_Logo'); at = len(lines()); pulse(1)
                     wait(lambda text: 'screen dispatch id=25 ' in text[at:] and
                          any(node[2] == 'Exit' for node in graph()[2]), 'original in-game menu')
                     select('Exit'); parent = state()[0]; pulse(1)
-                    accept_exit_confirmation(parent)
+                    focus_modal_accept(parent)
                     at = len(lines()); pulse(1)
                     wait(lambda text: 'screen dispatch id=1 ' in text[at:] and
                          any(node[2] == 'Exit' for node in graph()[2]), 'native campaign exit to main menu', 90)
+                    exit_route = 'map -> game menu -> accept -> main menu'
+                    if args.stability_arcade:
+                        repeat_arcade_after_campaign()
+                        exit_route += ' -> arcade twice -> main menu'
                     report.update(normal_shutdown_verified=True,
                                   normal_shutdown_seconds=quit_main_menu_with_pad(),
-                                  normal_shutdown_route='map -> game menu -> accept -> main menu -> quit -> accept',
+                                  normal_shutdown_route=exit_route + ' -> quit -> accept',
                                   status='PASS')
         except Exception as error:
             report.update(status='FAIL', error=str(error))
@@ -1870,7 +2724,15 @@ def main():
         report['source_save_unchanged'] = hashlib.sha256(source_save.read_bytes()).hexdigest() == source_digest
         if not report['source_save_unchanged']:
             report.update(status='FAIL', error='Input save fixture changed')
+    if deletion_source:
+        report['source_delete_fixture_unchanged'] = hashlib.sha256(deletion_source.read_bytes()).hexdigest() == deletion_digest
+        if not report['source_delete_fixture_unchanged']:
+            report.update(status='FAIL', error='Source of the deleted copy changed')
     publish_report()
+    if local_runtime:
+        stage.unlink()
+        shutil.copytree(local_runtime.name, stage, symlinks=True)
+        local_runtime.cleanup()
     print(json.dumps(report, indent=2), flush=True)
     if report['status'] != 'PASS':
         raise SystemExit(1)

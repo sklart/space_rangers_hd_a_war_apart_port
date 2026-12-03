@@ -27,6 +27,14 @@ struct StreamStats {
     std::uint32_t ready_chunks;
 };
 
+struct ResourceSnapshot {
+    bool device_open;
+    std::size_t prepared_effects;
+    std::size_t active_voices;
+    std::size_t streams;
+    std::size_t playing_streams;
+};
+
 enum class DeferredWriteResult { None, Written, Pending, Unavailable };
 
 bool Open(std::string* error);
@@ -50,6 +58,7 @@ void SetPan(void* owner, float pan);
 // for completed chunks 0, 1, 2 respectively.
 int PollCompletion(void* owner);
 StreamStats GetStreamStats(void* owner);
+ResourceSnapshot InspectResources();
 
 } // namespace srhd_awa::platform::e2e4_game_audio
 

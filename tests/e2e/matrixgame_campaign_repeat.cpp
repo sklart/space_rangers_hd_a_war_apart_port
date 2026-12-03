@@ -10,7 +10,9 @@
 #include "StringConstants.hpp"
 #include "engine_callbacks.hpp"
 #include "units/Robot.hpp"
+#include "types/aGalaxy.hpp"
 #include "types/aGalaxyStruct.hpp"
+#include "units/aGalaxy.hpp"
 #include <algorithm>
 #include <array>
 #include <set>
@@ -30,6 +32,7 @@ void CheckOriginalFlameCookie(CMatrixMapStatic*);
 #include "native_loop.hpp"
 #include "native_input_engine.hpp"
 #include "native_battle_pad.hpp"
+#include "native_touch_gesture.hpp"
 #include "native_ui_target.hpp"
 #include "robot_turn_sensitivity.hpp"
 #include "applet_engine_events.hpp"
@@ -51,11 +54,63 @@ void CheckOriginalFlameCookie(CMatrixMapStatic*);
 #include "Interface/CInterface.h"
 #include "Interface/CCounter.h"
 #include "Logic/MatrixAIGroup.h"
+#include "Cache.hpp"
+#include "rangers_audio_bridge.hpp"
+#include "buffer_resources.hpp"
+#include <cstdlib>
+#ifdef _WIN32
+std::array<std::size_t,4> ReadReferenceProcessResources();
+std::array<std::size_t,4> ReadReferenceHeapResources();
+#endif
 using namespace srhd_awa::matrixgame;
 namespace {
 std::wstring matrix_root,output_root;
 void HostClean(){assert(!EngineCallbacks::Bound() && !GR_Main::MainDataConfig && !GR_Main::CacheDataRoot && !GR_Main::SoundManager && !GR_Main::MusicManager && !GR_Main::GlobalCache && !EC_HsFile::PackageCollection && !g_RangersInterface);}
 void MatrixClean(){assert(!g_MatrixMap && !g_MatrixHeap && !g_MatrixData && !g_Cache && !g_CacheHeap && !g_Render && !g_LoadProgress && !BorrowedSkinLeaseCount() && !InspectNativeDrawSink() && !resource_paths::Bound() && !g_FormCur && !g_FormFirst && !g_FormLast);}
+
+int BattleRunCount(){
+ const char* configured=std::getenv("SRHD_TEST_BATTLE_COUNT");
+ if(!configured)return 2;
+ if(configured[0]<'2' || configured[0]>'5' || configured[1]!='\0')
+  throw std::runtime_error("SRHD_TEST_BATTLE_COUNT must be between 2 and 5");
+ return configured[0]-'0';
+}
+
+#ifdef _WIN32
+void RecordBattleResources(const char* phase,int battle,platform3g::Device& device){
+ const auto [working_set_kib,private_kib,handles,threads]=ReadReferenceProcessResources();
+ const bool inspect_heaps=std::getenv("SRHD_TEST_WINDOWS_HEAPS")!=nullptr;
+ const auto [heap_busy_kib,heap_committed_kib,heaps_observed,heaps_unavailable]=
+     inspect_heaps ? ReadReferenceHeapResources() : std::array<std::size_t,4>{};
+ std::size_t cache_entries=0,loaded_textures=0;
+ if(g_Cache){
+  cache_entries=g_Cache->_data.size();
+  for(auto* item:g_Cache->_data){
+   if((item->m_Type==CacheClass::Texture || item->m_Type==CacheClass::TextureManaged) && item->IsLoaded())++loaded_textures;
+  }
+ }
+ const auto audio=srhd_awa::platform::rangers_audio::InspectResources();
+ const auto* staging=buffers::BoundContext();
+ const auto* galaxy=aGalaxy::Galaxy;
+ std::printf("BATTLE_RESOURCES {\"phase\":\"%s\",\"battle\":%d,\"working_set_kib\":%zu,\"private_kib\":%zu,"
+             "\"process_handles\":%zu,\"threads\":%zu,\"cache_entries\":%zu,\"loaded_cache_textures\":%zu,"
+             "\"skin_leases\":%zu,\"device_state_leases\":%zu,\"audio_device_open\":%u,\"prepared_effects\":%zu,"
+             "\"active_voices\":%zu,\"audio_streams\":%zu,\"playing_streams\":%zu,\"staging_buffer_bytes\":%zu,"
+             "\"campaign_planets\":%d,\"campaign_rangers\":%d,\"campaign_scripts\":%d",
+             phase,battle,working_set_kib,private_kib,handles,threads,
+             cache_entries,loaded_textures,BorrowedSkinLeaseCount(),device.OutstandingStateLeases(),
+             unsigned(audio.device_open),audio.prepared_effects,audio.active_voices,audio.streams,audio.playing_streams,
+             staging ? staging->AllocatedBytes() : std::size_t{},galaxy ? pas::list_count(galaxy->Planets) : 0,
+             galaxy ? pas::list_count(galaxy->Rangers) : 0,galaxy ? pas::list_count(galaxy->Scripts) : 0);
+ if(inspect_heaps){
+  std::printf(",\"windows_heap_busy_kib\":%zu,\"windows_heap_region_committed_kib\":%zu,"
+              "\"windows_heaps_observed\":%zu,\"windows_heaps_unavailable\":%zu",
+              heap_busy_kib,heap_committed_kib,heaps_observed,heaps_unavailable);
+ }
+ std::puts("}");
+ std::fflush(stdout);
+}
+#endif
 // Semantic player commands only. Constructors, prices, resource debits,
 // production queues, pathfinding, capture and combat stay in original code.
 unsigned campaign_build_commands{};
@@ -130,10 +185,15 @@ void CampaignPlayerCommands(){
 }
 
 struct Driver final:native_loop::Backend {
+#ifdef _WIN32
+ platform3g::Device* measured_device{};
+ int measured_battle{};
+#endif
  native_input::EngineSink input;platform3g::AppletEngineEvents events;
  native_input::Router pad{input};
  native_input::BattlePadContextGate pad_gate;
- static constexpr std::uint64_t PadAccept=1, PadMenu=2, PadRobot=4, PadFire=8;
+ static constexpr std::uint64_t PadAccept=1, PadMenu=2, PadRobot=4, PadFire=8,
+                                PadOrder=16, PadAddSelection=32, PadCancelOrder=64, PadNextRobot=128;
  unsigned pumps{},draws{};float camera_x{},camera_y{};int start_time{};
  void Key(std::uint8_t key){input.Key(true,key);input.Key(false,key);}
  auto PadContext()const{
@@ -151,8 +211,10 @@ struct Driver final:native_loop::Backend {
   const auto sticks=native_input::MapBattleSticks(left_stick,accepted.right_allowed?right:native_input::StickPoint{},direct);
   turn::axis=direct?turn::TurnFraction(left_stick.x,srhd_awa::platform::controller_profiles::RobotTurnSensitivity()):0.f;
   auto sample=native_input::MapBattlePad(
-      {.a=bool(accepted.buttons&PadAccept),.x=bool(accepted.buttons&PadRobot),
-       .plus=bool(accepted.buttons&PadMenu),.zr=bool(accepted.buttons&PadFire)},sticks,context,g_Config);
+      {.a=bool(accepted.buttons&PadAccept),.b=bool(accepted.buttons&PadOrder),
+       .x=bool(accepted.buttons&PadRobot),.y=bool(accepted.buttons&PadCancelOrder),
+       .plus=bool(accepted.buttons&PadMenu),.minus=bool(accepted.buttons&PadNextRobot),
+       .zl=bool(accepted.buttons&PadAddSelection),.zr=bool(accepted.buttons&PadFire)},sticks,context,g_Config);
   if(direct){
    const auto motion=native_input::RobotAimMotion(sticks.pointer,25.f,srhd_awa::platform::controller_profiles::RobotAimSensitivity());
    aim_x+=motion.x;aim_y+=motion.y;
@@ -169,12 +231,18 @@ struct Driver final:native_loop::Backend {
 
  unsigned extra_ticks{},issued_groups{},warming{};int natural_outcome{};SRobotGameState expected{};
  float aim_x{},aim_y{};
- bool robot_pad_verified{};
+ bool robot_pad_verified{}, strategy_pad_verified{}, attack_pad_verified{};
  void VerifyRobotPad(){
   auto* side=g_MatrixMap->GetPlayerSide();
-  auto* object=CMatrixMapStatic::GetFirstLogic();
-  while(object && !(object->IsLiveRobot() && object->GetSide()==PLAYER_SIDE &&
-      !object->AsRobot()->GetBase() && object->AsRobot()->GetMaxFireDist()>0.f))object=object->GetNextLogic();
+  CMatrixMapStatic* object=nullptr;
+  for(auto* candidate=CMatrixMapStatic::GetFirstLogic();candidate;candidate=candidate->GetNextLogic()){
+   if(!candidate->IsLiveRobot() || candidate->GetSide()!=PLAYER_SIDE || candidate->AsRobot()->GetBase())continue;
+   for(int slot=0;slot<MAX_WEAPON_CNT;++slot){
+    const auto& weapon=candidate->AsRobot()->GetWeapon(slot);
+    if(weapon.IsEffectPresent() && weapon.GetWeaponType()==WEAPON_LASER){object=candidate;break;}
+   }
+   if(object)break;
+  }
   if(!object)return;
   auto* robot=object->AsRobot();
   // Use one existing robot produced by the real campaign constructor.
@@ -256,6 +324,293 @@ struct Driver final:native_loop::Backend {
   robot_pad_verified=true;
   std::puts("BATTLE_PAD direct_robot_movement_turn_aim_fire_and_exit=PASS");
  }
+ bool PointAtWorld(int x,int y,CMatrixMapStatic* target){
+  if(x<=0 || x>=g_ScreenX || y<=0 || y>=g_ScreenY)return false;
+  pad.Warp(x,y);
+  g_IFaceList->LogicTakt(0);
+  Draw(*g_FormCur);
+  return g_IFaceList->m_InFocus==UNKNOWN && g_MatrixMap->m_TraceStopObj==target;
+ }
+ void CenterCamera(const D3DXVECTOR3& position){
+  g_MatrixMap->m_Camera.SetXYStrategy({position.x,position.y});
+  g_MatrixMap->m_Camera.Takt(25);
+  Draw(*g_FormCur);
+ }
+ bool PointAtObject(CMatrixMapStatic* object){
+  auto& camera=g_MatrixMap->m_Camera;
+  D3DXMATRIX world;
+  D3DXMatrixIdentity(&world);
+  const auto point=camera.Project(object->GetGeoCenter(),world);
+  const auto origin=camera.GetFrustumCenter();
+  for(int dy:{0,-5,5,-10,10,-20,20}){
+   for(int dx:{0,-5,5,-10,10,-20,20}){
+    const int x=int(point.x)+dx,y=int(point.y)+dy;
+    if(x<=0 || x>=g_ScreenX || y<=0 || y>=g_ScreenY)continue;
+    D3DXVECTOR3 direction,hit;
+    camera.CalcPickVector(CPoint(x,y),direction);
+    if(g_MatrixMap->Trace(&hit,origin,origin+direction*10000.f,TRACE_ALL,nullptr)==object &&
+       PointAtWorld(x,y,object))return true;
+   }
+  }
+  return false;
+ }
+ bool PointAtControl(std::wstring_view name){
+  g_IFaceList->LogicTakt(0);
+  for(auto* iface=g_IFaceList->m_First;iface;iface=iface->m_NextInterface){
+   if(!iface->GetAlpha())continue;
+   for(auto* element=iface->m_FirstElement;element;element=element->m_NextElement){
+    if(!element->GetVisibility() || element->m_strName!=name || element->GetState()==IFACE_DISABLED)continue;
+    const auto& geom=element->m_StateImages[element->GetState()].m_Geom;
+    const int x=Float2Int((geom[0].p.x+geom[3].p.x)*.5f);
+    const int y=Float2Int((geom[0].p.y+geom[3].p.y)*.5f);
+    for(int dy:{0,-4,4}){
+     for(int dx:{0,-4,4}){
+      const CPoint pixel(x+dx,y+dy);
+      if(pixel.x<=0 || pixel.x>=g_ScreenX || pixel.y<=0 || pixel.y>=g_ScreenY ||
+         !element->ElementCatch(pixel) || !element->ElementAlpha(pixel))continue;
+      pad.Warp(pixel.x,pixel.y);
+      g_IFaceList->LogicTakt(0);
+      if(g_MatrixMap->m_Cursor.GetPos()==pixel && g_IFaceList->m_InFocus==INTERFACE &&
+         g_IFaceList->m_FocusedInterface==iface &&
+         (element->m_Type!=IFACE_PUSH_BUTTON || element->GetState()==IFACE_FOCUSED))return true;
+     }
+    }
+   }
+  }
+  std::fprintf(stderr,"BATTLE_PAD UI control unreachable: %ls\n",std::wstring(name).c_str());
+  return false;
+ }
+ void VerifyTurretPad(){
+  auto* side=g_MatrixMap->GetPlayerSide();
+  CMatrixBuilding* target=nullptr;
+  CPoint places[MAX_PLACES];
+  for(auto* candidate=CMatrixMapStatic::GetFirstLogic();candidate;candidate=candidate->GetNextLogic()){
+   if(!candidate->IsLiveBuilding() || candidate->GetSide()!=PLAYER_SIDE)continue;
+   auto& owned=*candidate->AsBuilding();
+   const int free=owned.GetPlacesForTurrets(places);
+   std::printf("BATTLE_TURRET owned_building base=%d free=%d placed=%d capacity=%d\n",
+               candidate->IsBase(),free,owned.m_TurretsHave,int(owned.m_TurretsMax));
+   if(!target && free>0 && !owned.HaveMaxTurrets() && !owned.m_BS.IsMaxItems())target=&owned;
+  }
+  std::fflush(stdout);
+  assert(target);
+  auto& building=*target;
+  const int count=building.GetPlacesForTurrets(places);
+  CenterCamera(building.GetGeoCenter());
+  assert(PointAtObject(&building));
+  PadPulse(PadAccept);
+  assert(side->m_ActiveObject==&building);
+  assert(side->IsEnoughResources(g_Config.m_CannonsProps[0].m_Resources));
+  assert(PointAtControl(IF_BUILD_CA));
+  PadPulse(PadAccept);
+  assert(PointAtControl(IF_BUILD_TUR1));
+  PadPulse(PadAccept);
+  assert(side->m_CurrentAction==BUILDING_TURRET && side->m_CannonForBuild.m_ParentBuilding==&building);
+  D3DXMATRIX world;
+  D3DXMatrixIdentity(&world);
+  for(int index=0;index<count && !side->m_CannonForBuild.m_CanBuildFlag;++index){
+   const float x=places[index].x*GLOBAL_SCALE_MOVE,y=places[index].y*GLOBAL_SCALE_MOVE;
+   const auto pixel=g_MatrixMap->m_Camera.Project({x,y,g_MatrixMap->GetZInterpolatedLand(x,y)},world);
+   if(pixel.x<=0 || pixel.x>=g_ScreenX || pixel.y<=0 || pixel.y>=g_ScreenY)continue;
+   pad.Warp(int(pixel.x),int(pixel.y));
+   g_IFaceList->LogicTakt(0);
+   if(g_IFaceList->m_InFocus!=UNKNOWN)continue;
+   Draw(*g_FormCur);
+   g_FormCur->Takt(25);
+  }
+  assert(side->m_CannonForBuild.m_CanBuildFlag && g_IFaceList->m_InFocus==UNKNOWN);
+  const int turrets=building.m_TurretsHave,queued=building.m_BS.GetItemsCnt();
+  int resources[MAX_RESOURCES]{};
+  for(int r=0;r<MAX_RESOURCES;++r)resources[r]=side->GetResourcesAmount(static_cast<ERes>(r));
+  PadPulse(PadAccept);
+  assert(side->m_CurrentAction!=BUILDING_TURRET && !side->m_CannonForBuild.m_Cannon);
+  assert(building.m_TurretsHave==turrets+1 && building.m_BS.GetItemsCnt()==queued+1);
+  for(int r=0;r<MAX_RESOURCES;++r)
+   assert(side->GetResourcesAmount(static_cast<ERes>(r))==resources[r]-g_Config.m_CannonsProps[0].m_Resources[r]);
+  std::printf("BATTLE_PAD turret_placement_and_cost=PASS queue=%d->%d turrets=%d->%d\n",
+              queued,queued+1,turrets,turrets+1);
+ }
+ void VerifyConstructionPad(){
+  auto* side=g_MatrixMap->GetPlayerSide();
+  auto* object=CMatrixMapStatic::GetFirstLogic();
+  while(object && !(object->IsLiveBuilding() && object->IsBase() && object->GetSide()==PLAYER_SIDE))
+   object=object->GetNextLogic();
+  assert(object);
+  const auto saved_camera=g_MatrixMap->m_Camera.GetXYStrategy();
+  CenterCamera(object->GetGeoCenter());
+  assert(PointAtObject(object));
+  const auto base_pixel=g_MatrixMap->m_Cursor.GetPos();
+  assert(PointAtControl(IF_MAP_PANEL));
+  Draw(*g_FormCur);
+  assert(g_IFaceList->m_InFocus==INTERFACE && g_MatrixMap->m_TraceStopObj!=object);
+  native_input::DispatchBattleTap(pad,base_pixel.x,base_pixel.y,(pumps+extra_ticks)*25);
+  assert(side->m_CurrSel==BASE_SELECTED && side->m_ActiveObject==object);
+  std::puts("BATTLE_TOUCH base_tap_after_ui_focus=PASS");
+  assert(PointAtControl(IF_BUILD_RO));
+  PadPulse(PadAccept);
+  assert(side->m_ConstructPanel->IsActive() && g_MatrixMap->IsPaused());
+  const auto before=object->AsBuilding()->m_BS.GetItemsCnt();
+  const auto count=g_IFaceList->m_RCountControl->GetCounter();
+  assert(count==1);
+  int cost[MAX_RESOURCES]{},resources[MAX_RESOURCES]{};
+  side->m_Constructor->GetConstructionPrice(cost);
+  assert(std::any_of(std::begin(cost),std::end(cost),[](int amount){return amount>0;}));
+  for(int r=0;r<MAX_RESOURCES;++r)resources[r]=side->GetResourcesAmount(static_cast<ERes>(r));
+  assert(PointAtControl(IF_BASE_CONST_BUILD));
+  PadPulse(PadAccept);
+  assert(!side->m_ConstructPanel->IsActive() && !g_MatrixMap->IsPaused());
+  assert(object->AsBuilding()->m_BS.GetItemsCnt()==before+count);
+  for(int r=0;r<MAX_RESOURCES;++r)assert(side->GetResourcesAmount(static_cast<ERes>(r))==resources[r]-cost[r]);
+  if(std::getenv("SRHD_TEST_TURRET_PLACEMENT"))VerifyTurretPad();
+  g_MatrixMap->m_Camera.SetXYStrategy(saved_camera);
+  std::printf("BATTLE_PAD base_selection_and_construction=PASS queue=%d->%d cost=%d,%d,%d,%d\n",
+              before,before+count,cost[0],cost[1],cost[2],cost[3]);
+ }
+ void VerifyMinimapPad(const std::array<CMatrixRobotAI*,2>& robots){
+  auto& minimap=g_MatrixMap->m_Minimap;
+  const auto scale=minimap.GetScale();
+  assert(PointAtControl(IF_MAP_ZOOM_IN));
+  PadPulse(PadAccept);
+  minimap.PauseTakt(1000);
+  const auto enlarged=minimap.GetScale();
+  assert(enlarged>scale);
+  assert(PointAtControl(IF_MAP_ZOOM_OUT));
+  PadPulse(PadAccept);
+  minimap.PauseTakt(1000);
+  assert(minimap.GetScale()<enlarged);
+  minimap.SetOutParams(scale);
+  minimap.PauseTakt(1000);
+
+  assert(PointAtControl(IF_MAP_PANEL));
+  const auto minimap_pixel=g_MatrixMap->m_Cursor.GetPos();
+  D3DXVECTOR2 target;
+  assert(minimap.CalcMinimap2World(target));
+  auto& camera=g_MatrixMap->m_Camera;
+  const auto before=camera.GetXYStrategy();
+  assert(before.x!=target.x || before.y!=target.y);
+  Pad(PadAccept);
+  g_IFaceList->LogicTakt(0);
+  Pad(0);
+  assert(camera.GetXYStrategy().x==target.x && camera.GetXYStrategy().y==target.y);
+
+  pad.Warp(minimap_pixel.x+12,minimap_pixel.y);
+  assert(minimap.CalcMinimap2World(target));
+  camera.SetXYStrategy(before);
+  pad.Warp(g_ScreenX/2,g_ScreenY/2);
+  g_IFaceList->LogicTakt(0);
+  assert(g_IFaceList->m_InFocus==UNKNOWN);
+  native_input::DispatchBattleTap(pad,minimap_pixel.x+12,minimap_pixel.y,(pumps+extra_ticks)*25);
+  assert(camera.GetXYStrategy().x==target.x && camera.GetXYStrategy().y==target.y);
+  std::puts("BATTLE_TOUCH minimap_tap_without_intermediate_tick=PASS");
+
+  PadPulse(PadOrder);
+  const int group=robots[0]->GetGroupLogic();
+  assert(group>=0 && group<MAX_LOGIC_GROUP && group==robots[1]->GetGroupLogic());
+  const auto& order=g_MatrixMap->GetPlayerSide()->m_PlayerGroup[group];
+  assert(order.Order()==mpo_MoveTo && order.m_RobotCnt==2);
+  assert(order.m_To.x==Float2Int(target.x/GLOBAL_SCALE_MOVE)-ROBOT_MOVECELLS_PER_SIZE/2);
+  assert(order.m_To.y==Float2Int(target.y/GLOBAL_SCALE_MOVE)-ROBOT_MOVECELLS_PER_SIZE/2);
+  std::printf("BATTLE_PAD minimap_zoom_camera_and_move_order=PASS destination=%d,%d\n",order.m_To.x,order.m_To.y);
+ }
+ void VerifyStrategyPad(){
+  std::array<CMatrixRobotAI*,2> robots{};
+  std::size_t count=0;
+  for(auto* object=CMatrixMapStatic::GetFirstLogic();object && count<robots.size();object=object->GetNextLogic())
+   if(object->IsLiveRobot() && object->GetSide()==PLAYER_SIDE && !object->AsRobot()->GetBase())
+    robots[count++]=object->AsRobot();
+  if(count!=robots.size())return;
+
+  auto* side=g_MatrixMap->GetPlayerSide();
+  const auto saved_camera=g_MatrixMap->m_Camera.GetXYStrategy();
+  const auto center=(robots[0]->GetGeoCenter()+robots[1]->GetGeoCenter())*.5f;
+  CenterCamera(center);
+  if(!PointAtObject(robots[1]) || !PointAtObject(robots[0])){
+   g_MatrixMap->m_Camera.SetXYStrategy(saved_camera);
+   return;
+  }
+  PadPulse(PadAccept);
+  auto* selected=side->GetCurGroup();
+  assert(selected && selected->GetRobotsCnt()==1 && selected->FindObject(robots[0]));
+  assert(PointAtObject(robots[1]));
+  Pad(PadAddSelection|PadAccept);
+  Pad(PadAddSelection);
+  Pad(0);
+  selected=side->GetCurGroup();
+  assert(selected && selected->GetRobotsCnt()==2 && selected->FindObject(robots[0]) && selected->FindObject(robots[1]));
+
+  bool ground=false;
+  for(int dx:{100,-100,175,-175}){
+   if(PointAtWorld(g_ScreenX/2+dx,g_ScreenY/2,TRACE_STOP_LANDSCAPE)){ground=true;break;}
+  }
+  assert(ground);
+  const auto target=g_MatrixMap->m_TraceStopPos;
+  PadPulse(PadOrder);
+  const auto group=robots[0]->GetGroupLogic();
+  assert(group>=0 && group<MAX_LOGIC_GROUP && group==robots[1]->GetGroupLogic());
+  const auto& order=side->m_PlayerGroup[group];
+  assert(order.Order()==mpo_MoveTo && order.m_Obj==nullptr && order.m_RobotCnt==2);
+  assert(order.m_To.x==Float2Int(target.x/GLOBAL_SCALE_MOVE)-ROBOT_MOVECELLS_PER_SIZE/2);
+  assert(order.m_To.y==Float2Int(target.y/GLOBAL_SCALE_MOVE)-ROBOT_MOVECELLS_PER_SIZE/2);
+  std::printf("BATTLE_PAD squad_selection_and_move_order=PASS group=%d robots=%d world=%.1f,%.1f destination=%d,%d\n",
+              group,order.m_RobotCnt,target.x,target.y,order.m_To.x,order.m_To.y);
+
+  // Open the pending order through the original keyboard handler. Y travels
+  // through the gamepad path, and the existing move order must survive.
+  Key(g_Config.m_KeyActions[KA_ORDER_MOVE]);
+  assert(IS_PREORDERING && FLAG(g_IFaceList->m_IfListFlags,PREORDER_MOVE));
+  PadPulse(PadCancelOrder);
+  assert(!IS_PREORDERING && order.Order()==mpo_MoveTo);
+  std::puts("BATTLE_PAD pending_order_canceled=PASS");
+  VerifyMinimapPad(robots);
+
+  const auto selected_robot=[&]{
+   auto* current=side->GetCurGroup();
+   assert(current && current->GetObjectsCnt()==1 && side->m_CurrSel==ROBOT_SELECTED);
+   auto* robot=current->GetObjectByN(0);
+   assert(robot && robot->IsLiveRobot() && robot->GetSide()==PLAYER_SIDE);
+   const auto pos=robot->GetGeoCenter();
+   const auto xy=g_MatrixMap->m_Camera.GetXYStrategy();
+   assert(pos.x==xy.x && pos.y==xy.y);
+   return robot;
+  };
+  Pad(PadNextRobot);
+  auto* first_robot=selected_robot();
+  Pad(PadNextRobot|PadAddSelection);
+  assert(selected_robot()==first_robot);
+  Pad(0);
+  PadPulse(PadNextRobot);
+  assert(selected_robot()!=first_robot);
+  std::puts("BATTLE_PAD robot_cycle_and_camera_center=PASS");
+  g_MatrixMap->m_Camera.SetXYStrategy(saved_camera);
+  strategy_pad_verified=true;
+ }
+ void VerifyAttackPad(){
+  auto* side=g_MatrixMap->GetPlayerSide();
+  auto* selected=side->GetCurGroup();
+  if(!selected || !selected->GetRobotsCnt())return;
+  auto* commander=selected->GetObjectByN(0);
+  if(!commander || !commander->IsLiveRobot())return;
+  const auto saved_camera=g_MatrixMap->m_Camera.GetXYStrategy();
+  for(auto* enemy=CMatrixMapStatic::GetFirstLogic();enemy;enemy=enemy->GetNextLogic()){
+   if(!enemy->IsLiveRobot() || enemy->GetSide()<=0 || enemy->GetSide()==PLAYER_SIDE || enemy->AsRobot()->GetBase())continue;
+   CenterCamera(enemy->GetGeoCenter());
+   if(!PointAtObject(enemy))continue;
+   const auto enemy_id=enemy->AsRobot()->UID;
+   PadPulse(PadOrder);
+   const int group=commander->AsRobot()->GetGroupLogic();
+   assert(group>=0 && group<MAX_LOGIC_GROUP);
+   const auto& attack=side->m_PlayerGroup[group];
+   assert(attack.Order()==mpo_Attack && attack.m_Obj==enemy);
+   for(auto* member=selected->m_FirstObject;member;member=member->m_NextObject){
+    auto* object=member->GetObject();
+    if(object->IsLiveRobot())assert(object->AsRobot()->GetGroupLogic()==group);
+   }
+   std::printf("BATTLE_PAD squad_attack_order=PASS group=%d robots=%d enemy=%zu\n",group,attack.m_RobotCnt,enemy_id);
+   attack_pad_verified=true;
+   break;
+  }
+  g_MatrixMap->m_Camera.SetXYStrategy(saved_camera);
+ }
  void Issue(){
   std::set<int> groups;
   bool checked_cookie=false;
@@ -280,7 +635,7 @@ struct Driver final:native_loop::Backend {
   const auto* name=g_MatrixMap->m_DialogModeName;if(!name)return false;
   const bool win=std::wcscmp(name,TEMPLATE_DIALOG_WIN)==0,loss=std::wcscmp(name,TEMPLATE_DIALOG_LOOSE)==0;
   if(!win && !loss)throw std::runtime_error("unexpected dialog during bounded mission simulation");
-  assert(g_MatrixMap->IsPaused() && robot_pad_verified);natural_outcome=win?3:2;
+  assert(g_MatrixMap->IsPaused() && robot_pad_verified && strategy_pad_verified && attack_pad_verified);natural_outcome=win?3:2;
   assert(bool(g_MatrixMap->m_Flags&MMFLAG_WIN)==win);
   Inventory();std::printf("COMPLETION_NATURAL_DIALOG state=%d map_time=%d ticks=%u\n",natural_outcome,g_MatrixMap->GetTime(),extra_ticks);
   Pad(0);Pad(PadAccept);assert(g_ExitState==natural_outcome);g_FormCur->Takt(25);
@@ -294,20 +649,25 @@ struct Driver final:native_loop::Backend {
  void Pump()override{
   if(g_MatrixMap->m_Flags&MMFLAG_TRANSITION){events.FocusChanged(true);++warming;assert(warming<=200);return;}
   ++pumps;
+#ifdef _WIN32
+  if(pumps==1 && measured_device)RecordBattleResources("battle_ready",measured_battle,*measured_device);
+#endif
   if(pumps>=9){
-   if(pumps==9){CampaignPlayerCommands();Inventory();}
+   if(pumps==9){VerifyConstructionPad();CampaignPlayerCommands();Inventory();}
    for(unsigned i=0;i<200;++i){
     if(NaturalExit())return;
     if(g_MatrixMap->IsPaused())throw std::runtime_error("unexpected pause before mission outcome");
     if(extra_ticks>=120000){Inventory();throw std::runtime_error("natural mission outcome not reached within 3000000 ms extra simulation");}
     if(!robot_pad_verified && extra_ticks%16==0)VerifyRobotPad();
+    if(robot_pad_verified && !strategy_pad_verified && extra_ticks%200==0)VerifyStrategyPad();
+    if(strategy_pad_verified && !attack_pad_verified && extra_ticks%400==0)VerifyAttackPad();
     if(extra_ticks%200==0)CampaignPlayerCommands();g_FormCur->Takt(25);++extra_ticks;if(extra_ticks%2000==0)Inventory();
    }
    return;
   }
 
   switch(pumps){
-  case 1:events.FocusChanged(true);pad.Extent(1280,720);pad.Focus(true);pad.Warp(400,300);Pad(0);assert(g_MatrixMap->IsPaused());start_time=g_MatrixMap->GetTime();break;
+  case 1:events.FocusChanged(true);pad.Extent(g_ScreenX,g_ScreenY);pad.Focus(true);pad.Warp(400,300);Pad(0);assert(g_MatrixMap->IsPaused());start_time=g_MatrixMap->GetTime();break;
   case 2:
    Pad(PadAccept,{26000,0});assert(!g_MatrixMap->IsPaused());Pad(PadAccept,{26000,0});
    assert(!Input::isVKeyPressed(1) && !Input::isKeyPressed(KA_SCROLL_RIGHT));Pad(0);
@@ -364,7 +724,6 @@ void CaptureOriginalMapFrame();
 #include "units/Globals.hpp"
 #include "units/GlobalsV.hpp"
 #include "units/aConst.hpp"
-#include "units/aGalaxy.hpp"
 #include "units/aPlayer.hpp"
 #include "units/aSaveLoad.hpp"
 #include "units/WindowsSdk.hpp"
@@ -489,9 +848,13 @@ int RunOriginalWindowsGame(void* module,void* hwnd,std::uintptr_t api,std::uintp
     throw std::runtime_error("real Gov definition for desert1_3e.cmap absent");
    }
    RangersCallerPresentation caller_presentation(window,device,[&]{return window.Attach(&platform3g::WindowProcedure);});
-   for(int battle_index=0;battle_index<2;++battle_index){
+   const int battle_count=BattleRunCount();
+   for(int battle_index=0;battle_index<battle_count;++battle_index){
     campaign_build_commands=0;campaign_order_polls=0;campaign_design_selected=false;campaign_last_squad_time=-30000;
     std::printf("GOV_FRUN battle_index=%d begin\n",battle_index+1);
+#ifdef _WIN32
+   RecordBattleResources("campaign_before",battle_index+1,device);
+#endif
    auto* player=aPlayer::GetPlayer();const auto player_id=player->Id;const auto planet_id=player->CurrentPlanet->Id;
    const auto turn=campaign.Galaxy().CurrentTurn,money=player->Money,battles=player->PlanetBattles,history=player->PlanetBattleHistory.length();
    const auto map_id=Globals::RobotMapDefinitions[index].Id;
@@ -499,6 +862,9 @@ int RunOriginalWindowsGame(void* module,void* hwnd,std::uintptr_t api,std::uintp
    gov->PlanetBattleMapId=map_id;fGov::GovernmentBattleDifficulty=difficulty;gov->PendingTransition=1;
    GR_Main::ApplyGammaRamp(GR_Main::DisplayBrightness,GR_Main::DisplayContrast);CaptureCallerGammaBeforeBattle();
    Driver backend;
+#ifdef _WIN32
+   backend.measured_device=&device;backend.measured_battle=battle_index+1;
+#endif
    std::printf("GOV_FRUN entry_boundary=OnOpen map_id=%d difficulty=%d real_campaign_planet=PASS ui_autosave_handler=NOT_RUN\n",map_id,difficulty);
    {native_loop::Scope loop(backend);gov->OnOpen();}
    assert(caller_presentation.WindowOwned() && !caller_presentation.BattleActive());std::puts("CALLER_LEASE natural_return_window_owned=PASS battle_lease_released=PASS");
@@ -515,6 +881,9 @@ int RunOriginalWindowsGame(void* module,void* hwnd,std::uintptr_t api,std::uintp
    assert(player->PlanetBattles==battles+(backend.natural_outcome==3?1:0) && gov->DialogText.length()>0);
    std::printf("GOV_FRUN actual_outcome=%d original_Gov_history=PASS actual_statistics=PASS reward_delta=%d restored_player_planet=PASS result_dialog_units=%zu requested_Gov_return=PASS no_save_file_API=PASS\n",backend.natural_outcome,player->Money-money,std::size_t(gov->DialogText.length()));
    gov->OnClose();
+#ifdef _WIN32
+   RecordBattleResources("campaign_after",battle_index+1,device);
+#endif
    std::printf("GOV_FRUN battle_index=%d completed\n",battle_index+1);
    }
   }
@@ -522,6 +891,10 @@ int RunOriginalWindowsGame(void* module,void* hwnd,std::uintptr_t api,std::uintp
   Robot::FinalizeRobotRuntime();assert(!Robot::RobotInterface && !g_RangersInterface && !EngineCallbacks::Bound());
   assert(std::filesystem::current_path()==cwd && EC_HsFile::LooseFileRoot==pas::AnsiString());
  }
- HostClean();MatrixClean();Empty();journal.RequireHealthy();std::puts("GOV_FRUN original_campaign_UI_script_host_cleanup=PASS");return 0;
+ HostClean();MatrixClean();Empty();journal.RequireHealthy();
+#ifdef _WIN32
+ RecordBattleResources("shutdown",0,device);
+#endif
+ std::puts("GOV_FRUN original_campaign_UI_script_host_cleanup=PASS");return 0;
 }catch(const pas::Raised& e){const auto* error=pas::class_cast_if<pas::Exception*>(e.object.get());if(error)std::printf("GOV_FRUN_FAILURE Pascal=%.*s\n",int(error->message.length()),reinterpret_cast<const char*>(error->message.data()));return 91;}
 catch(const std::exception& e){std::printf("GOV_FRUN_FAILURE CXX=%s\n",e.what());return 92;}

@@ -111,6 +111,28 @@ int main() {
     assert(!Parse(legacy.data(), legacy.size()));
     const auto legacy_pcm = Parse(legacy.data(), legacy.size(), 0, RiffSizePolicy::LegacyTotalBytes);
     assert(legacy_pcm && legacy_pcm.legacy_riff_size && legacy_pcm.bytes == 3);
+
+    auto final_odd_data = Wave(1, 8, 11025, {1, 2, 3}, true);
+    --final_odd_data[4]; // Final padding lies outside the declared RIFF size.
+    for (bool physical_pad : {true, false}) {
+        if (!physical_pad) final_odd_data.pop_back();
+        assert(!Parse(final_odd_data.data(), final_odd_data.size()));
+        const auto pcm = Parse(final_odd_data.data(), final_odd_data.size(), 0,
+                               RiffSizePolicy::LegacyTotalBytes);
+        assert(pcm && !pcm.legacy_riff_size && pcm.bytes == 3);
+        assert(pcm.next_position + physical_pad == final_odd_data.size());
+        assert(final_odd_data[pcm.offset] == 1 && final_odd_data[pcm.offset + 2] == 3);
+    }
+    final_odd_data.pop_back(); // A missing PCM byte is still an error.
+    assert(!Parse(final_odd_data.data(), final_odd_data.size(), 0,
+                  RiffSizePolicy::LegacyTotalBytes));
+
+    auto final_odd_metadata = Wave(1, 8, 11025, {1, 2});
+    Chunk(final_odd_metadata, "JUNK", {3});
+    final_odd_metadata.pop_back();
+    final_odd_metadata[4] = static_cast<std::uint8_t>(final_odd_metadata.size() - 8);
+    assert(!Parse(final_odd_metadata.data(), final_odd_metadata.size(), 0,
+                  RiffSizePolicy::LegacyTotalBytes));
     // Deterministic malformed-input sweep: parser must never form a span
     // outside the supplied buffer.
     std::uint32_t seed = 0x61a5b77u;

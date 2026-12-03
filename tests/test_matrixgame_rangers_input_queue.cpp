@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../port/matrixgame/native-engine/rangers_input_queue.hpp"
+#include "../port/switch/platform/touch_input.hpp"
 #include <cassert>
 #include <climits>
 #include <thread>
@@ -28,6 +29,24 @@ int main(){
  Reject([&]{q.Mouse(n::Button::Wheel,32768,640,360);});
  Reject([&]{q.Mouse(n::Button::Down,3,640,360);});
  q.Clear();assert(!q.KeyHeld(16) && !q.KeyHeld(17) && !q.Take());
+ using srhd_awa::platform::touch_input::MapScreenPoint;
+ {
+  m::RangersInputQueue wide(1024,768,1920,1080);
+  const auto bar=MapScreenPoint(159,360,1920,1080);
+  const auto edge=MapScreenPoint(160,0,1920,1080);
+  assert(bar && edge && !wide.ContainsOutputPoint(bar->x,bar->y));
+  assert(wide.ContainsOutputPoint(edge->x,edge->y));
+  wide.Move(edge->x,edge->y);assert((wide.Position()==std::pair{0,0}));
+  m::RangersInputQueue tall(1280,720,1024,768);
+  const auto top_bar=MapScreenPoint(640,89,1024,768);
+  const auto first_row=MapScreenPoint(640,90,1024,768);
+  const auto last_row=MapScreenPoint(640,629,1024,768);
+  const auto bottom_bar=MapScreenPoint(640,630,1024,768);
+  assert(top_bar && first_row && last_row && bottom_bar);
+  assert(!tall.ContainsOutputPoint(top_bar->x,top_bar->y) && !tall.ContainsOutputPoint(bottom_bar->x,bottom_bar->y));
+  assert(tall.ContainsOutputPoint(first_row->x,first_row->y) && tall.ContainsOutputPoint(last_row->x,last_row->y));
+  tall.Move(first_row->x,first_row->y);assert((tall.Position()==std::pair{640,0}));
+ }
  {
   n::UiTargetScope scope(q);assert(n::CurrentUiTarget()==&q);
   Reject([&]{n::UiTargetScope duplicate(q);});

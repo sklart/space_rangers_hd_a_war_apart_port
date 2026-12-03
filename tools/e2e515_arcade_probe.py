@@ -1,6 +1,7 @@
 """Build and run instrumented real host arena; never modifies upstream or NRO."""
 import argparse
 import csv
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -43,7 +44,7 @@ def build(variant):
             target = temp / f'base-{i}.o'; shutil.copyfile(obj, target); staged.append(str(target))
         for name, source in sources.items():
             text = source.read_text()
-            if name == 'ab_StopLine' and variant != 'stop-point-memo':
+            if name == 'ab_StopLine' and variant not in ('stop-point-memo', 'product'):
                 from e2e516_stop_overrides import reference
                 text = reference(text)
             def replace(old, new):
@@ -132,20 +133,56 @@ def percentile(values, fraction):
     values = sorted(values)
     return values[min(len(values) - 1, int((len(values) - 1) * fraction))] if values else None
 
+def tempo_sample(rows):
+    interval = next((int(row[3]) for row in rows if row[0] == 'tick-interval-ms'), None)
+    ticks = [(int(row[1]), int(row[2])) for row in rows if row[0] == 'tick' and int(row[2]) >= 50]
+    if not interval or len(ticks) < 50:
+        raise ValueError('Arcade tempo needs 50 consecutive ticks after warm-up')
+    first_ns, first_tick = ticks[0]
+    last_ns, last_tick = ticks[-1]
+    if last_ns <= first_ns or any(b[1] != a[1] + 1 for a, b in zip(ticks, ticks[1:])):
+        raise ValueError('Arcade tempo contains missing ticks or invalid wall time')
+    frames = sum(first_ns <= int(row[1]) < last_ns for row in rows if row[0] == 'present')
+    seconds = (last_ns - first_ns) / 1e9
+    return {'interval_ms': interval, 'ticks': last_tick - first_tick, 'seconds': seconds,
+            'ticks_per_second': (last_tick - first_tick) / seconds, 'frames_per_second': frames / seconds}
+
+
+def tempo_passed(samples):
+    if len(samples) != 3 or len({sample['interval_ms'] for sample in samples}) != 1:
+        return False
+    expected = 1000 / samples[0]['interval_ms']
+    fps = [sample['frames_per_second'] for sample in samples]
+    return (fps[0] > fps[1] > fps[2] > 0 and fps[2] <= fps[0] * .75 and
+            all(abs(sample['ticks_per_second'] / expected - 1) <= .1 for sample in samples))
+
+
 def main():
+    global BUILD, OUTPUT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build', action='store_true')
-    parser.add_argument('--variant', choices=('baseline', 'polygon-memo', 'projection-inline', 'projection-prepared', 'stop-point-memo'), default='baseline',
+    parser.add_argument('--host-build', type=Path, help='Use a checked source-map host build')
+    parser.add_argument('--output', type=Path, help='Use a dedicated diagnostic directory under build/')
+    parser.add_argument('--variant', choices=('product', 'baseline', 'polygon-memo', 'projection-inline', 'projection-prepared', 'stop-point-memo'), default='baseline',
                         help='Diagnostic comparisons only; none enables a shipping feature')
     parser.add_argument('--game-root', type=Path, required=True)
     parser.add_argument('--config-root', type=Path, required=True)
     parser.add_argument('--slow-ms', type=int, choices=(0, 20, 40, 70, 150, 250), default=0)
     parser.add_argument('--death-tick', type=int, default=0)
     parser.add_argument('--ticks', type=int, choices=(100, 500, 1000), default=500)
+    parser.add_argument('--tempo', action='store_true', help='Compare live simulation tempo across three presentation delays')
     parser.add_argument('--fixed-replay', action='store_true', help='Controlled UI-thread clock and original timer queue, one draw per 20 logical ms; not a live scheduler/FPS test')
     args = parser.parse_args()
     if not 0 <= args.death_tick <= 1000: parser.error('death tick outside 0..1000')
     if args.fixed_replay and args.slow_ms: parser.error('Slow callback starvation tests require the live loop')
+    if args.tempo and (not args.host_build or args.variant != 'product' or args.fixed_replay or args.slow_ms or args.death_tick):
+        parser.error('--tempo requires --host-build and --variant product with the live unmodified timer callbacks')
+    if args.host_build:
+        BUILD = args.host_build.resolve(strict=True)
+    if args.output:
+        OUTPUT = args.output.resolve()
+        if not OUTPUT.is_relative_to(ROOT / 'build') or OUTPUT == ROOT / 'build':
+            parser.error('--output must be a dedicated directory under build/')
     OUTPUT.mkdir(parents=True, exist_ok=True)
     variant_root = OUTPUT / 'variants' / args.variant
     if args.build:
@@ -153,24 +190,45 @@ def main():
         except Exception as error:
             (variant_root / 'build-status.json').write_text(json.dumps({'status': 'FAIL', 'error': str(error)}))
             raise
+    if args.tempo:
+        results = [run_probe(args, delay) for delay in (0, 40, 90)]
+        samples = [result['tempo_sample'] for result in results]
+        passed = all(result['status'] == 'PASS' for result in results) and tempo_passed(samples)
+        summary = {'status': 'PASS' if passed else 'FAIL', 'runs': [result['stage'] for result in results],
+                   'binary_sha256': results[0]['binary_sha256'], 'samples': samples, 'hardware_executed': False}
+        (OUTPUT / 'tempo-result.json').write_text(json.dumps(summary, indent=2) + '\n')
+        print(json.dumps(summary, indent=2), flush=True)
+        if not passed:
+            raise SystemExit(1)
+    elif run_probe(args, 0)['status'] != 'PASS':
+        raise SystemExit(1)
+
+
+def run_probe(args, delay):
+    variant_root = OUTPUT / 'variants' / args.variant
     binary = variant_root / 'arena-host'
     provenance = json.loads((variant_root / 'provenance.json').read_text())
     if provenance['binary_sha256'] != sha(binary): raise RuntimeError('Probe binary changed')
+    if args.host_build and provenance['host_binary_sha256'] != sha(BUILD / 'original-game-host'):
+        raise RuntimeError('Diagnostic arena was built against a different host executable')
     build_status = variant_root / 'build-status.json'
     if build_status.exists() and json.loads(build_status.read_text()).get('status') != 'PASS':
         raise RuntimeError('Last diagnostic build did not finish successfully')
     stage = OUTPUT / 'runs' / uuid.uuid4().hex
-    config = stage / 'user/config'; config.mkdir(parents=True)
+    stage.mkdir(parents=True)
     config_source = args.config_root / 'CFG.TXT'
     config_hash = sha(config_source)
-    shutil.copyfile(config_source, config / 'CFG.TXT')
     env = {k: v for k, v in os.environ.items() if not k.startswith(('E2E5_HOST_', 'E2E511_HOST_', 'E2E513_HOST_', 'E2E515_HOST_'))}
     env.update(E2E5_GAME_ROOT=str(args.game_root.resolve()), E2E5_HOST_MENU_PROBE='A',
                SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy', LD_LIBRARY_PATH=str(BUILD / 'okgf'),
                E2E515_ARCADE_SLOW_MS=str(args.slow_ms), E2E515_ARCADE_DEATH_TICK=str(args.death_tick),
-               E2E515_ARCADE_TICKS=str(args.ticks))
+               E2E515_ARCADE_TICKS=str(args.ticks), E2E515_ARCADE_PRESENT_DELAY_MS=str(delay))
     env['E2E515_ARCADE_REPLAY'] = str(int(args.fixed_replay))
+    env.pop('SRHD_TEST_ARCADE_TEMPO', None)
+    if args.tempo:
+        env['SRHD_TEST_ARCADE_TEMPO'] = '1'
     report = dict(status='RUNNING', stage=str(stage), variant=args.variant, slow_ms=args.slow_ms, death_tick=args.death_tick,
+                  present_delay_ms=delay,
                   requested_ticks=args.ticks, binary_sha256=sha(binary), hardware_executed=False,
                   presentation_backend='host software PresentRgb565 completion; no SDL GPU presentation', seed=0x515,
                   checkpoint_scope='selected object scalar fields, health, form/System RNG; not full world serialization',
@@ -178,16 +236,26 @@ def main():
                   normal_shutdown_verified=False)
     result = stage / 'result.json'; result.write_text(json.dumps(report, indent=2))
     print('Arena stage: ' + str(stage), flush=True)
-    with (stage / 'stdout.log').open('wb') as out, (stage / 'stderr.log').open('wb') as err:
-        process = subprocess.Popen([str(binary)], cwd=stage, env=env, stdout=out, stderr=err)
-        try:
-            code = process.wait(timeout=420)
-        except subprocess.TimeoutExpired:
-            process.terminate()
-            try: process.wait(timeout=15)
+    # Keep measured logging off the Windows mount on WSL. The result directory
+    # receives the original runtime evidence after the process has stopped.
+    workspace = tempfile.TemporaryDirectory(prefix='srhd-arcade-tempo-') if args.tempo else nullcontext(stage)
+    with workspace as runtime:
+        runtime = Path(runtime)
+        config = runtime / 'user/config'
+        config.mkdir(parents=True)
+        shutil.copyfile(config_source, config / 'CFG.TXT')
+        with (runtime / 'stdout.log').open('wb') as out, (runtime / 'stderr.log').open('wb') as err:
+            process = subprocess.Popen([str(binary)], cwd=runtime, env=env, stdout=out, stderr=err)
+            try:
+                code = process.wait(timeout=420)
             except subprocess.TimeoutExpired:
-                process.kill(); process.wait(timeout=15)
-            code = -1
+                process.terminate()
+                try: process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    process.kill(); process.wait(timeout=15)
+                code = -1
+        if runtime != stage:
+            shutil.copytree(runtime, stage, dirs_exist_ok=True)
     path = stage / 'arcade-events.csv'
     rows = list(csv.reader(path.open())) if path.exists() else []
     events = [row[0] for row in rows]
@@ -228,11 +296,16 @@ def main():
     if complete:
         report['total_wall_ns'] = int(complete[-1][3])
         report['total_thread_cpu_ns'] = int(complete[-1][4])
+    if args.tempo:
+        try:
+            report['tempo_sample'] = tempo_sample(rows)
+        except ValueError as error:
+            report.update(status='FAIL', tempo_sample={}, tempo_error=str(error))
     result.write_text(json.dumps(report, indent=2) + '\n')
     display = dict(report)
     display['image_hashes_by_tick'] = {'recorded_ticks': len(report['image_hashes_by_tick'])}
     display['rng_by_tick'] = {'recorded_ticks': len(report['rng_by_tick'])}
     print(json.dumps(display, indent=2), flush=True)
-    if report['status'] != 'PASS': raise SystemExit(1)
+    return report
 
 if __name__ == '__main__': main()

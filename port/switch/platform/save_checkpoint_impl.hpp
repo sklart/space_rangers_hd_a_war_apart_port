@@ -15,6 +15,7 @@
 #include "types/aPlanet.hpp"
 #include "types/aRuins.hpp"
 #include "units/Globals.hpp"
+#include "units/GlobalsV.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -63,6 +64,50 @@ inline void Observe(aGalaxy::TGalaxy* galaxy, const char* phase) {
     auto* player = aPlayer::GetPlayer();
     if (!galaxy || !player) throw std::runtime_error("save checkpoint missing world/player");
     const std::string_view event = phase;
+    if (event == "load") if (const auto* selected_quest = std::getenv("E2E515_CAMPAIGN_QUEST")) {
+        char* end = nullptr;
+        const auto number = std::strtol(selected_quest, &end, 10);
+        auto* planet = player->CurrentPlanet;
+        if (!planet || !planet->IsCoalitionOwned || end == selected_quest || *end ||
+            number < 0 || number >= aGalaxyStruct::FirstLicensedQuestId)
+            throw std::runtime_error("campaign quest fixture needs an inhabited coalition planet and a base quest ID");
+        auto* destination = planet;
+        if (std::getenv("E2E515_QUEST_INTERSTELLAR")) {
+            auto* origin = planet->CurrentStar;
+            const auto reach = player->GetFuelLimitedJumpRange();
+            destination = nullptr;
+            int distance = 0;
+            for (int i = 0; i < pas::list_count(galaxy->Stars) && !destination; ++i) {
+                const auto entry = origin->StarDistances[i];
+                auto* star = entry.Star;
+                if (!star || star == origin || entry.Distance <= 0 || entry.Distance > reach ||
+                    !star->IsConstellationVisible() || star->Constellation->Id == 20 ||
+                    star->ShipTypeCounts[aGalaxyStruct::stKling] > 0 || star->Status.Battle ||
+                    star->Status.ControlFaction != aGalaxyStruct::sfCoalition || star->Status.CustomFaction != u"")
+                    continue;
+                for (int j = 0; j < pas::list_count(star->Planets); ++j) {
+                    auto* candidate = pas::list_at<aPlanet::TPlanet>(star->Planets, j);
+                    if (!candidate->NoLanding && candidate->IsCoalitionOwned &&
+                        candidate->GetRelationLevelToShip(player) >= aGalaxyStruct::rlNormal) {
+                        destination = candidate;
+                        distance = entry.Distance;
+                        break;
+                    }
+                }
+            }
+            if (!destination) throw std::runtime_error("interstellar quest fixture has no reachable destination");
+            std::fprintf(stderr,
+                "E2E515_QUEST_PLACEMENT|{\"issuer\":%u,\"origin_star\":%u,\"target\":%u,\"target_star\":%u,\"distance\":%d}\n",
+                planet->Id, origin->Id, destination->Id, destination->CurrentStar->Id, distance);
+            std::fflush(stderr);
+        }
+        // Only the copied fixture assigns a known quest resource. The original
+        // government still chooses the offer and handles acceptance and payment.
+        galaxy->CheckIntegrityChecksum(101);
+        destination->TextQuestId = static_cast<std::int32_t>(number);
+        GlobalsV::ForcedPlanetQuestId = static_cast<std::int32_t>(number);
+        galaxy->PrimeIntegrityChecksum(101);
+    }
     if (event == "warehouse-fixture" && std::getenv("E2E515_STORAGE_FIXTURE")) {
         auto* owner = fShip2::TfShip2::GetLocalStorageOwner();
         if (!owner || !fShip2::TfShip2::CanUseLocalStorage()) {
@@ -190,16 +235,19 @@ inline void Observe(aGalaxy::TGalaxy* galaxy, const char* phase) {
         static_cast<unsigned long long>(rng_hash), static_cast<unsigned long long>(scripts.value),
         static_cast<unsigned long long>(globals.value), static_cast<unsigned long long>(inventory.value), items.size(),
         static_cast<unsigned long long>(ship.value));
-    if (std::string_view(phase).starts_with("trade-") && player->CurrentPlanet) {
-        std::fprintf(stderr, "E2E515_TRADE|{\"phase\":\"%s\",\"money\":%d,\"free_space\":%d,\"goods\":[",
-            phase, player->Money, player->GetCargoFreeSpace());
-        for (int i = 0; i < 8; ++i) {
-            const auto& cargo = player->CargoGoods[i];
-            std::fprintf(stderr, "%s{\"id\":%d,\"cargo\":%d,\"cost\":%d,\"stock\":%d,\"buy\":%d,\"sell\":%d}",
-                i ? "," : "", i, cargo.Count, cargo.TotalCost, player->GetLocationGoodsEntry(i)->Count,
-                player->ShopGoodsPurchasePrice(i, nullptr), player->ShopGoodsSellPrice(i, nullptr));
+    if (std::string_view(phase).starts_with("trade-")) {
+        const auto* station = pas::class_cast_if<aRuins::TRuins*>(player->DockedTo);
+        if (player->IsOnPlanet() || station) {
+            std::fprintf(stderr, "E2E515_TRADE|{\"phase\":\"%s\",\"money\":%d,\"free_space\":%d,\"station\":%u,\"goods\":[",
+                phase, player->Money, player->GetCargoFreeSpace(), station ? static_cast<unsigned>(station->Id) : 0u);
+            for (int i = 0; i < 8; ++i) {
+                const auto& cargo = player->CargoGoods[i];
+                std::fprintf(stderr, "%s{\"id\":%d,\"cargo\":%d,\"cost\":%d,\"stock\":%d,\"buy\":%d,\"sell\":%d}",
+                    i ? "," : "", i, cargo.Count, cargo.TotalCost, player->GetLocationGoodsEntry(i)->Count,
+                    player->ShopGoodsPurchasePrice(i, nullptr), player->ShopGoodsSellPrice(i, nullptr));
+            }
+            std::fprintf(stderr, "]}\n");
         }
-        std::fprintf(stderr, "]}\n");
     }
     std::fflush(stderr);
 }

@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "native_input.hpp"
 #include "../../switch/platform/touch_input.hpp"
 namespace srhd_awa::matrixgame::native_input {
 struct TouchPanDirections{bool left{},right{},up{},down{};};
 inline TouchPanDirections PanToCamera(int dx,int dy)noexcept{return {dx>0,dx<0,dy>0,dy<0};}
+inline void DispatchBattleTap(Router& router,int x,int y,std::uint64_t time){
+    if(router.PointerButtonsHeld())return;
+    Sample tap;
+    tap.point=true;tap.x=x;tap.y=y;tap.buttons=1;
+    router.Feed(Source::Touch,tap,time);
+    router.Feed(Source::Touch,{},time);
+}
 // Single-finger battle gesture: a tap clicks on release; a drag pans instead.
 class TouchGesture {
     bool active_{},dragging_{};int start_x_{},start_y_{},last_x_{},last_y_{};

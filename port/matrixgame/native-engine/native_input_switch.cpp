@@ -120,32 +120,52 @@ void SwitchInput::Poll(unsigned width,unsigned height,bool active){
     if(!keyboards)router_.Feed(Source::Keyboard,{},now);
     HidTouchScreenState touch[17];const auto touches=switch_hid::ReadTouch(touch,17);
     int pan_x=0,pan_y=0;bool battle_touch_output=battle_touch_;
-    auto coordinate=[](std::uint32_t value,unsigned extent,int source){
-        return int(touch_input::ScaleCoordinate(std::min(value,std::uint32_t(source-1)),extent,source));
+    const auto cancel_touch=[&]{
+        if(touching_ && !battle_touch_)router_.Feed(Source::Touch,{},now);
+        touching_=false;touch_wait_release_=true;touch_gesture_.Cancel();
+        pan_x=pan_y=0;
     };
-    hid_history::VisitNewSamples(std::span<const HidTouchScreenState>{touch,touches},touch_sample_,touch_known_,[&](const HidTouchScreenState& value){Sample sample;
+    hid_history::VisitNewSamples(std::span<const HidTouchScreenState>{touch,touches},touch_sample_,touch_known_,[&](const HidTouchScreenState& value){
         if(value.count<0 || value.count>16)throw std::runtime_error("invalid native touch count");
-        if(value.count && !blocked_touch_.Filter(1))return;
-        if(!value.count)blocked_touch_.Filter(0);
-        if(!value.count)touch_wait_release_=false;
-        else if(touch_wait_release_)return;
-        if(!value.count && touching_){
-            if(battle_touch_){
-                battle_touch_output=true;
-                if(touch_gesture_.End()){Sample tap;tap.point=true;tap.x=touch_x_;tap.y=touch_y_;tap.buttons=1;
-                    router_.Feed(Source::Touch,tap,now);router_.Feed(Source::Touch,{},now);}
+        auto* ui=CurrentUiTarget();
+        const auto* dialog=!ui && g_MatrixMap?g_MatrixMap->m_DialogModeName:nullptr;
+        if(touching_ && battle_touch_ && (ui || dialog!=touch_dialog_ || router_.PointerButtonsHeld()))cancel_touch();
+        if(!value.count){
+            blocked_touch_.Filter(0);touch_wait_release_=false;
+            if(touching_ && battle_touch_ && touch_gesture_.End()){
+                const auto point=touch_input::MapScreenPoint(touch_x_,touch_y_,width,height);
+                if(point)DispatchBattleTap(router_,point->x,point->y,now);
             }
-            touching_=false;
+            if(touching_ && !battle_touch_)router_.Feed(Source::Touch,{},now);
+            touching_=false;return;
         }
-        if(!touching_ && value.count){touching_=true;touch_id_=value.touches[0].finger_id;battle_touch_=!CurrentUiTarget();battle_touch_output=battle_touch_;
-            touch_x_=coordinate(value.touches[0].x,width,touch_input::ScreenWidth);touch_y_=coordinate(value.touches[0].y,height,touch_input::ScreenHeight);
-            if(battle_touch_){touch_gesture_.Begin(touch_x_,touch_y_);battle_touch_output=true;}}
-        bool found=false;for(unsigned i=0;i<value.count && i<16;++i)if(value.touches[i].finger_id==touch_id_ && touching_){found=true;
-            touch_x_=coordinate(value.touches[i].x,width,touch_input::ScreenWidth);touch_y_=coordinate(value.touches[i].y,height,touch_input::ScreenHeight);
-            if(battle_touch_){const auto motion=touch_gesture_.Move(touch_x_,touch_y_);pan_x+=motion.dx;pan_y+=motion.dy;battle_touch_output=true;}
-            else{sample.point=true;sample.x=touch_x_;sample.y=touch_y_;sample.buttons=1;}break;}
-        if(!found && value.count && touching_){touching_=false;touch_wait_release_=true;touch_gesture_.Cancel();}
-        if(!battle_touch_ || (!found && value.count))router_.Feed(Source::Touch,sample,now);});
+        if(!blocked_touch_.Filter(1) || touch_wait_release_)return;
+        int index=0;
+        if(touching_){
+            while(index<value.count && value.touches[index].finger_id!=touch_id_)++index;
+            if(index==value.count){cancel_touch();return;}
+        }
+        const auto& finger=value.touches[index];
+        const auto point=touch_input::MapScreenPoint(finger.x,finger.y,width,height);
+        if(!point){cancel_touch();return;}
+        if(!touching_){
+            // A finger that starts in a canvas border or during another
+            // source's press must lift before it can activate a control.
+            if(router_.PointerButtonsHeld() || (ui && !ui->ContainsOutputPoint(point->x,point->y))){
+                cancel_touch();return;
+            }
+            touching_=true;touch_id_=finger.finger_id;battle_touch_=!ui;touch_dialog_=dialog;
+            battle_touch_output=battle_touch_;
+            if(battle_touch_)touch_gesture_.Begin(finger.x,finger.y);
+        }
+        touch_x_=finger.x;touch_y_=finger.y;
+        if(battle_touch_){
+            const auto motion=touch_gesture_.Move(touch_x_,touch_y_);pan_x+=motion.dx;pan_y+=motion.dy;
+        }else{
+            Sample sample;sample.point=true;sample.x=point->x;sample.y=point->y;sample.buttons=1;
+            router_.Feed(Source::Touch,sample,now);
+        }
+    });
     if(!touches){touching_=false;touch_gesture_.Cancel();router_.Feed(Source::Touch,{},now);battle_touch_output=false;}
     if(battle_touch_output){Sample swipe;
         auto scroll=[&](bool condition,EKeyAction action){if(condition){const auto key=g_Config.m_KeyActions[action];if(key)swipe.keys.set(key);}};

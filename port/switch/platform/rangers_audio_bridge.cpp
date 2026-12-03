@@ -177,6 +177,21 @@ bool IsPlaying(void* owner) {
     return it->second.voice && output.IsPlaying(it->second.voice);
 }
 
+ResourceSnapshot InspectResources() {
+    std::lock_guard guard(lock);
+    ResourceSnapshot snapshot{};
+    snapshot.device_open = output.IsOpen();
+    snapshot.active_voices = output.ActiveVoices();
+    for (const auto& entry : buffers) {
+        const auto& buffer = entry.second;
+        if (buffer.pcm) ++snapshot.prepared_effects;
+        if (!buffer.stream) continue;
+        ++snapshot.streams;
+        if (output.IsStreamPlaying(buffer.stream)) ++snapshot.playing_streams;
+    }
+    return snapshot;
+}
+
 bool IsStreamPrimed(void* owner) {
     std::lock_guard guard(lock);
     const auto it = buffers.find(owner);

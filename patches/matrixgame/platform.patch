@@ -812,7 +812,15 @@
                      }
                      else if (pObjectsList->m_strName == IF_MAP_PANEL) {
                          if (IS_PREORDERING_NOSELECT) {
-@@ -1194,14 +1201,14 @@
+@@ -1186,6 +1193,7 @@
+                         }
+                         else {
+                             SETFLAG(g_IFaceList->m_IfListFlags, MINIMAP_BUTTON_DOWN);
++                            g_MatrixMap->m_Minimap.ButtonClick(nullptr);
+                         }
+                     }
+                     else if (pObjectsList->ElementAlpha(g_MatrixMap->m_Cursor.GetPos()) &&
+@@ -1194,14 +1202,14 @@
                              pObjectsList->m_Type == IFACE_CHECK_BUTTON_SPECIAL) {
                              pObjectsList->CheckGroupReset(m_FirstElement, pObjectsList);
                          }
@@ -829,7 +837,7 @@
  }
  
  bool CInterface::OnMouseRBDown() {
-@@ -3189,7 +3196,7 @@
+@@ -3189,7 +3197,7 @@
  }
  
  void CInterface::BeginSlide(float to_x, float to_y) {
@@ -838,7 +846,7 @@
      if (to_x != m_xPos) {
          RESETFLAG(m_InterfaceFlags, (INTERFACE_SLIDE_LEFT | INTERFACE_SLIDE_RIGHT));
          if (to_x < m_xPos) {
-@@ -3217,14 +3224,14 @@
+@@ -3217,14 +3225,14 @@
      if (FLAG(m_InterfaceFlags, INTERFACE_SLIDE_LEFT)) {
          if (m_Slider.step > 1.0f) {
              RESETFLAG(m_InterfaceFlags, INTERFACE_SLIDE_LEFT);
@@ -855,7 +863,7 @@
              return;
          }
  
-@@ -3272,12 +3279,12 @@
+@@ -3272,12 +3280,12 @@
      m_FocusedInterface = NULL;
      m_FocusedElement = NULL;
  
@@ -874,7 +882,7 @@
  
      m_ChassisPilon = NULL;
      m_ArmorPilon = NULL;
-@@ -3312,7 +3319,7 @@
+@@ -3312,7 +3320,7 @@
      m_DWeaponX[4] = 323;
      m_DWeaponY[4] = 65;
  
@@ -883,7 +891,7 @@
  
      // h1 0 - 4
      m_Pilons[0] = 21;
-@@ -3432,12 +3439,12 @@
+@@ -3432,12 +3440,12 @@
  bool CIFaceList::OnMouseLBDown() {
      DTRACE();
  
@@ -898,7 +906,7 @@
              }
          }
          pIFace = pIFace->m_NextInterface;
-@@ -3460,12 +3467,12 @@
+@@ -3460,12 +3468,12 @@
          return false;
      }
  
@@ -913,7 +921,7 @@
              }
          }
          pIFace = pIFace->m_NextInterface;
-@@ -3476,11 +3483,11 @@
+@@ -3476,11 +3484,11 @@
  bool CIFaceList::OnMouseMove(CPoint mouse) {
      DTRACE();
  
@@ -927,7 +935,7 @@
              m_FocusedInterface = pIFace;
          }
          pIFace = pIFace->m_NextInterface;
-@@ -3808,7 +3815,7 @@
+@@ -3808,7 +3816,7 @@
  
      int cfg_num = player_side->m_ConstructPanel->m_CurrentConfig;
      int res[MAX_RESOURCES];
@@ -936,7 +944,7 @@
  
      player_side->m_Constructor->GetConstructionPrice(res);
  
-@@ -3977,7 +3984,7 @@
+@@ -3977,7 +3985,7 @@
      }
  }
  
@@ -945,7 +953,7 @@
      if (!object)
          return;
  
-@@ -4788,7 +4795,7 @@
+@@ -4788,7 +4796,7 @@
      }
  }
  
@@ -954,7 +962,7 @@
      if (!element)
          return;
      for (int i = 0; i < MAX_STATES; i++) {
-@@ -5161,7 +5168,7 @@
+@@ -5161,7 +5169,7 @@
      return true;
  }
  
@@ -963,7 +971,7 @@
  {
      CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
  
-@@ -5172,7 +5179,7 @@
+@@ -5172,7 +5180,7 @@
      }
  }
  
@@ -972,7 +980,7 @@
  {
      CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
  
-@@ -5289,7 +5296,7 @@
+@@ -5289,7 +5297,7 @@
  }
  //////////////////////////////////////////////////////////////////////////////////////////////////////////////
  void SStateImages::SetStateLabelParams(int x, int y, int bound_x, int bound_y, int xAlign, int yAlign, int perenos,
@@ -981,7 +989,7 @@
      m_Caption = t;
      m_x = x;
      m_y = y;
-@@ -5306,7 +5313,7 @@
+@@ -5306,7 +5314,7 @@
  }
  void SStateImages::SetStateText(bool copy) {
      CTextureManaged *texture = pImage;
@@ -990,7 +998,7 @@
  
      CBitmap bmsrc;
      SMGDRangersInterfaceText it;
-@@ -5345,7 +5352,7 @@
+@@ -5345,7 +5353,7 @@
      texture->Unload();
  }
  
@@ -2774,7 +2782,20 @@
              {
                  //"Esc", "Пробел","Enter" - Войти и выйти из робота.
                  g_IFaceList->LiveRobot();
-@@ -882,7 +885,7 @@
+@@ -877,12 +880,20 @@
+         }
+         else {
+             CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
++            if (vk == g_Config.m_KeyActions[KA_ORDER_CANCEL]) {
++                if (ps->m_CurrentAction == BUILDING_TURRET) {
++                    ps->m_CannonForBuild.Delete();
++                    ps->m_CurrentAction = NOTHING_SPECIAL;
++                }
++                g_IFaceList->ResetOrderingMode();
++                return;
++            }
+             if (!FLAG(g_IFaceList->m_IfListFlags, ORDERING_MODE) /*!IS_PREORDERING_NOSELECT*/) {
+                 //Если мы не в режиме приказа
  
                  if (ps->GetCurGroup() && (ps->m_CurrSel == ROBOT_SELECTED || ps->m_CurrSel == GROUP_SELECTED)) {
                      //Стратегический режим - выбрана группа
@@ -2783,7 +2804,42 @@
                      {
                          //"Esc", "Пробел","Enter" - Войти и выйти из робота.
                          CMatrixMapStatic *obj = ps->GetCurGroup()->GetObjectByN(ps->GetCurSelNum());
-@@ -1355,7 +1358,7 @@
+@@ -1131,16 +1142,6 @@
+                         g_IFaceList->BeginBuildTurret(4);
+                     }
+                 }
+-
+-                if (isKeyPressed(KA_ORDER_CANCEL))
+-                {
+-                    //Канцел
+-                    if (ps->m_CurrentAction == BUILDING_TURRET) {
+-                        ps->m_CannonForBuild.Delete();
+-                        ps->m_CurrentAction = NOTHING_SPECIAL;
+-                    }
+-                    g_IFaceList->ResetOrderingMode();
+-                }
+             }
+             //Общее для стратегического режима
+             if (isKeyPressed(KA_MINIMAP_ZOOMIN))
+@@ -1153,7 +1154,7 @@
+                 //отдалить карту
+                 g_MatrixMap->m_Minimap.ButtonZoomOut(NULL);
+             }
+-            else if (isKeyPressed(KA_ORDER_ROBOT_SWITCH1))
++            else if (vk == g_Config.m_KeyActions[KA_ORDER_ROBOT_SWITCH1])
+             {
+                 //","
+                 CMatrixMapStatic *obj = CMatrixMapStatic::GetFirstLogic();
+@@ -1183,7 +1184,7 @@
+                     }
+                 }
+             }
+-            else if (isKeyPressed(KA_ORDER_ROBOT_SWITCH2))
++            else if (vk == g_Config.m_KeyActions[KA_ORDER_ROBOT_SWITCH2])
+             {
+                 //"."
+                 CMatrixMapStatic *obj = CMatrixMapStatic::GetFirstLogic();
+@@ -1355,7 +1356,7 @@
          }
          else if (/*vk == VK_T*/ 0) {
              SSpecialBot sb;
@@ -2792,7 +2848,7 @@
  
              sb.m_Armor.m_Unit.m_nKind = RUK_ARMOR_FULLSTACK;
              sb.m_Chassis.m_nKind = RUK_CHASSIS_HOVERCRAFT;
-@@ -1410,7 +1413,7 @@
+@@ -1410,7 +1411,7 @@
          }
          else if (/*vk == VK_Y*/ 0) {
              SSpecialBot sb;
@@ -4594,7 +4650,7 @@
      v[0].p = D3DXVECTOR4(0, float(g_ScreenY), 0, 1);
 --- /dev/null
 +++ b/MatrixGame/src/OriginalNativeForm.cpp
-@@ -0,0 +1,1580 @@
+@@ -0,0 +1,1578 @@
 +// Complete original MatrixFormGame.cpp; native-only platform adaptation.
 +#include "native_form_backend.hpp"
 +#include "offscreen_backend.hpp"
@@ -5357,6 +5413,14 @@
 +        }
 +        else {
 +            CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
++            if (vk == g_Config.m_KeyActions[KA_ORDER_CANCEL]) {
++                if (ps->m_CurrentAction == BUILDING_TURRET) {
++                    ps->m_CannonForBuild.Delete();
++                    ps->m_CurrentAction = NOTHING_SPECIAL;
++                }
++                g_IFaceList->ResetOrderingMode();
++                return;
++            }
 +            if (!FLAG(g_IFaceList->m_IfListFlags, ORDERING_MODE) /*!IS_PREORDERING_NOSELECT*/) {
 +                //Если мы не в режиме приказа
 +
@@ -5611,16 +5675,6 @@
 +                        g_IFaceList->BeginBuildTurret(4);
 +                    }
 +                }
-+
-+                if (isKeyPressed(KA_ORDER_CANCEL))
-+                {
-+                    //Канцел
-+                    if (ps->m_CurrentAction == BUILDING_TURRET) {
-+                        ps->m_CannonForBuild.Delete();
-+                        ps->m_CurrentAction = NOTHING_SPECIAL;
-+                    }
-+                    g_IFaceList->ResetOrderingMode();
-+                }
 +            }
 +            //Общее для стратегического режима
 +            if (isKeyPressed(KA_MINIMAP_ZOOMIN))
@@ -5633,7 +5687,7 @@
 +                //отдалить карту
 +                g_MatrixMap->m_Minimap.ButtonZoomOut(NULL);
 +            }
-+            else if (isKeyPressed(KA_ORDER_ROBOT_SWITCH1))
++            else if (vk == g_Config.m_KeyActions[KA_ORDER_ROBOT_SWITCH1])
 +            {
 +                //","
 +                CMatrixMapStatic *obj = CMatrixMapStatic::GetFirstLogic();
@@ -5663,7 +5717,7 @@
 +                    }
 +                }
 +            }
-+            else if (isKeyPressed(KA_ORDER_ROBOT_SWITCH2))
++            else if (vk == g_Config.m_KeyActions[KA_ORDER_ROBOT_SWITCH2])
 +            {
 +                //"."
 +                CMatrixMapStatic *obj = CMatrixMapStatic::GetFirstLogic();

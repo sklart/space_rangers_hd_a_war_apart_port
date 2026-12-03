@@ -43,5 +43,25 @@ int main(int argc, char** argv) {
     std::ofstream(root / "config/save/Other.sav") << "separate-user-slot";
     assert(user::ResolveConfigPath(request.c_str()).empty()); // Ambiguous populated trees.
     assert(fs::file_size(root / "config/Save/AutoSave.sav") == 17);
+    assert(!user::DeleteConfigFile(input.c_str()));
+    assert(fs::exists(unicode));
+    assert(fs::remove(root / "config/save/Other.sav"));
+    assert(user::DeleteConfigFile(input.c_str()));
+    assert(!fs::exists(unicode));
+    assert(!user::DeleteConfigFile(input.c_str()));
+    const auto directory = (root / "config/Save").u16string();
+    assert(!user::DeleteConfigFile(directory.c_str()));
+    const auto outside = root / "outside.sav";
+    std::ofstream(outside) << "outside-config";
+    assert(!user::DeleteConfigFile(outside.u16string().c_str()));
+    assert(fs::exists(outside));
+    assert(fs::file_size(root / "config/Save/AutoSave.sav") == 17);
+
+    user::SetRoot(root.generic_string(), user::Layout::Product);
+    const auto portable = root / "save/manual-01.sav";
+    std::ofstream(portable) << "product-save";
+    const auto product_request = (root / "config/save/manual-01.sav").u16string();
+    assert(user::DeleteConfigFile(product_request.c_str()));
+    assert(!fs::exists(portable));
     std::cout << "PASS UTF-16/UTF-8, legacy config/Save, AutoSave preserved, no relocation\n";
 }

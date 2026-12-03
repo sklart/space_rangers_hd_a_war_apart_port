@@ -519,13 +519,21 @@
              }
          }
      }
-@@ -581,7 +642,7 @@
+@@ -581,7 +642,13 @@
                      WasAutoSave = false;
                  }
-                 SysUtilsImports::DeleteFile(static_cast<pas::AnsiString>(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName));
+-                SysUtilsImports::DeleteFile(static_cast<pas::AnsiString>(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName));
 -                if (SysUtilsImports::FileExists(static_cast<pas::AnsiString>(TfSaveManager::GetSaveConfigPath(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName)))) {
-+                if (srhd_awa::platform::user_root::ConfigFileExists((TfSaveManager::GetSaveConfigPath(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName)).pchar())) {
-                     SysUtilsImports::DeleteFile(static_cast<pas::AnsiString>(TfSaveManager::GetSaveConfigPath(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName)));
+-                    SysUtilsImports::DeleteFile(static_cast<pas::AnsiString>(TfSaveManager::GetSaveConfigPath(pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName)));
++                const auto& savePath = pas::list_at<TSMSlot>(Slots, SelectedSlot)->FileName;
++                if (!srhd_awa::platform::user_root::DeleteConfigFile(savePath.pchar())) {
++                    srhd_awa::platform::stage_log::Log("save slot deletion failed");
++                    return;
++                }
++                const auto sidecarPath = TfSaveManager::GetSaveConfigPath(savePath);
++                if (srhd_awa::platform::user_root::ConfigFileExists(sidecarPath.pchar()) &&
++                    !srhd_awa::platform::user_root::DeleteConfigFile(sidecarPath.pchar())) {
++                    srhd_awa::platform::stage_log::Log("save sidecar deletion failed");
                  }
                  if (WasAutoSave) {
 @@ -787,7 +848,7 @@

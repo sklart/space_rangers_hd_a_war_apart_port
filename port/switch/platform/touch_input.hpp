@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 namespace srhd_awa::platform::touch_input {
 
@@ -12,6 +13,15 @@ inline constexpr int DragThreshold = 12;
 inline constexpr std::int64_t ScaleCoordinate(std::int64_t coordinate, std::int64_t extent,
                                               int source_extent) noexcept {
     return coordinate * extent / source_extent;
+}
+
+struct ScreenPoint {int x,y;};
+
+inline constexpr std::optional<ScreenPoint> MapScreenPoint(std::uint32_t x,std::uint32_t y,
+                                                            int width,int height) noexcept {
+    if(width<=0 || height<=0 || x>=ScreenWidth || y>=ScreenHeight)return std::nullopt;
+    return ScreenPoint{int(ScaleCoordinate(x,width,ScreenWidth)),
+                       int(ScaleCoordinate(y,height,ScreenHeight))};
 }
 
 enum class DragUpdate { Pending, Started, Continuing };

@@ -172,4 +172,14 @@ bool ConfigFileExists(const char16_t* path) {
   return std::filesystem::is_regular_file(std::filesystem::u8path(resolved), error) && !error;
 }
 
+bool DeleteConfigFile(const char16_t* path) {
+  const auto resolved = ResolveAbsoluteConfigPath(path);
+  if (resolved.empty()) return false;
+  const auto file = std::filesystem::u8path(resolved);
+  std::error_code error;
+  const auto status = std::filesystem::symlink_status(file, error);
+  return !error && std::filesystem::is_regular_file(status) &&
+         std::filesystem::remove(file, error) && !error;
+}
+
 }  // namespace srhd_awa::platform::user_root

@@ -365,15 +365,43 @@
  
          if (id == 0)
          {
-@@ -1056,6 +1079,7 @@
+@@ -1055,16 +1078,20 @@
+     m_Water->Init();
  }
  
++void CMatrixMap::RefreshPointerTrace() {
++    m_Camera.CalcPickVector(m_Cursor.GetPos(), m_MouseDir);
++    const auto& origin = m_Camera.GetFrustumCenter();
++    m_TraceStopObj = Trace(&m_TraceStopPos, origin, origin + m_MouseDir * 10000.0f,
++                           TRACE_ALL, GetPlayerSide()->GetArcadedObject());
++}
++
  void CMatrixMap::BeforeDraw(void) {
 +    srhd_awa::matrixgame::frame_profiler::Scope frame_profile(srhd_awa::matrixgame::frame_profiler::Component::BeforeDraw);
      DTRACE();
  
      ++m_CurFrame;  // uniq number per ~500 days
-@@ -1250,7 +1274,7 @@
+ 
+     m_Camera.BeforeDraw();
+-
+-    CPoint p(m_Cursor.GetPos());
+-    // ScreenToClient(g_Wnd,&p);
+-    m_Camera.CalcPickVector(p, m_MouseDir);
+ 
+     //{
+     //    static bool start = false;
+@@ -1117,9 +1144,7 @@
+     //}
+ 
+     // TAKT_BEGIN();
+-    m_TraceStopObj =
+-            Trace(&m_TraceStopPos, m_Camera.GetFrustumCenter(), m_Camera.GetFrustumCenter() + (m_MouseDir * 10000.0f),
+-                  TRACE_ALL, g_MatrixMap->GetPlayerSide()->GetArcadedObject());
++    RefreshPointerTrace();
+     if (IS_TRACE_STOP_OBJECT(m_TraceStopObj)) {
+         if (m_TraceStopObj->GetObjectType() == OBJECT_TYPE_BUILDING) {
+             ((CMatrixBuilding *)m_TraceStopObj)->ShowHitpoint();
+@@ -1250,7 +1275,7 @@
      //
      //        CDText::T("v", t);
      //
@@ -382,7 +410,7 @@
      //
      //    }
      //#endif
-@@ -1490,16 +1514,17 @@
+@@ -1490,16 +1515,17 @@
  
  void CMatrixMap::DrawLandscapeSurfaces([[maybe_unused]] bool all)
  {
@@ -407,7 +435,7 @@
  
      // int cnt;
      // CMatrixMapGroup * * md;
-@@ -1524,6 +1549,7 @@
+@@ -1524,6 +1550,7 @@
  }
  
  void CMatrixMap::DrawLandscape(bool all) {
@@ -415,7 +443,7 @@
      DTRACE();
  
  #ifdef _DEBUG
-@@ -1531,15 +1557,15 @@
+@@ -1531,15 +1558,15 @@
      CMatrixMapGroup::m_DPCalls = 0;
  #endif
  
@@ -440,7 +468,7 @@
  
      int cnt;
      CMatrixMapGroup **md;
-@@ -1607,6 +1633,7 @@
+@@ -1607,6 +1634,7 @@
  }
  
  void CMatrixMap::DrawObjects(void) {
@@ -448,7 +476,7 @@
      DTRACE();
  
      // ASSERT_DX(g_D3DD->SetTextureStageState(1,D3DTSS_TEXCOORDINDEX,0));
-@@ -1616,19 +1643,19 @@
+@@ -1616,19 +1644,19 @@
  
      // if (m_KeyScan != KEY_L || m_KeyDown == false)
  
@@ -479,7 +507,7 @@
      }
  
      // draw all objects
-@@ -1636,7 +1663,7 @@
+@@ -1636,7 +1664,7 @@
  
      // draw cannon for build
  
@@ -488,7 +516,7 @@
  
      CMatrixSideUnit *player_side = GetPlayerSide();
      if (player_side->m_CannonForBuild.m_Cannon) {
-@@ -1648,26 +1675,27 @@
+@@ -1648,26 +1676,27 @@
  }
  
  void CMatrixMap::DrawWater(void) {
@@ -527,7 +555,7 @@
      }
  
      D3DXMATRIX m = this->GetIdentityMatrix();
-@@ -1692,7 +1720,7 @@
+@@ -1692,7 +1721,7 @@
              }
  
              if (curpass == 0)
@@ -536,7 +564,7 @@
  
              const D3DXVECTOR2 &p = (*(md))->GetPos0();
              m._41 = p.x;
-@@ -1717,7 +1745,7 @@
+@@ -1717,7 +1746,7 @@
  
      g_Render->m_WaterClearSolid();
  
@@ -545,7 +573,7 @@
  
      int cnt;
      CMatrixMapGroup **md;
-@@ -1744,26 +1772,26 @@
+@@ -1744,26 +1773,26 @@
  
      CVOShadowProj::BeforeRenderAll();
  
@@ -590,7 +618,7 @@
  
      CMatrixMapStatic::SortEndDrawShadowProj();
      int cnt = m_VisibleGroupsCount;
-@@ -1774,91 +1802,92 @@
+@@ -1774,91 +1803,92 @@
          cnt--;
      }
  
@@ -743,7 +771,7 @@
  
      CMatrixMapStatic::SortEndDrawShadowProj();
      int cnt = m_VisibleGroupsCount;
-@@ -1869,48 +1898,49 @@
+@@ -1869,48 +1899,49 @@
          cnt--;
      }
  
@@ -828,7 +856,7 @@
      DTRACE();
  
      CMatrixEffect::DrawBegin();
-@@ -1921,7 +1951,7 @@
+@@ -1921,7 +1952,7 @@
          e->Draw();
      }
  
@@ -837,7 +865,7 @@
      CBillboard::SortEndDraw(m_Camera.GetViewInversedMatrix(), m_Camera.GetFrustumCenter());
      CMatrixEffect::DrawEnd();
  }
-@@ -1929,35 +1959,35 @@
+@@ -1929,35 +1960,35 @@
  void CMatrixMap::DrawSky(void) {
      DTRACE();
  
@@ -892,7 +920,7 @@
  
          SVert_V3_C_UV verts[4];
          verts[0].color = 0xFFFFFFFF;
-@@ -2042,14 +2072,14 @@
+@@ -2042,14 +2073,14 @@
  
          CInstDraw::ActualDraw();
  
@@ -911,7 +939,7 @@
          SVert_V4_C v[6];
          v[0].p = D3DXVECTOR4(0, m_SkyHeight - SH1, 0.0f, 1.0f);
          v[0].col = m_SkyColorUp;
-@@ -2064,13 +2094,13 @@
+@@ -2064,13 +2095,13 @@
          v[5].p = D3DXVECTOR4(float(g_ScreenX), m_SkyHeight, 0.0f, 1.0f);
          v[5].col = m_SkyColor;
  
@@ -930,7 +958,7 @@
  
          CInstDraw::BeginDraw(IDFVF_V4_C);
          CInstDraw::AddVerts(v, NULL);
-@@ -2083,7 +2113,7 @@
+@@ -2083,7 +2114,7 @@
          float SH1 = float(g_ScreenY * 0.270416666666667);
          float SH2 = float(g_ScreenY * 0.07);
  
@@ -939,7 +967,7 @@
          SVert_V4_C v[6];
          v[0].p = D3DXVECTOR4(0, m_SkyHeight - SH1, 0.0f, 1.0f);
          v[0].col = m_SkyColorUp;
-@@ -2107,18 +2137,18 @@
+@@ -2107,18 +2138,18 @@
  
          SetAlphaOpDisable(0);
  
@@ -962,7 +990,7 @@
          // r.x1 = 0;
          // r.y1 = Float2Int(g_MatrixMap->m_SkyHeight);
          // r.x2 = g_ScreenX;
-@@ -2126,12 +2156,13 @@
+@@ -2126,12 +2157,13 @@
          // ASSERT_DX(g_D3DD->Clear( 1, &r, D3DCLEAR_TARGET, g_MatrixMap->m_SkyColor, 1.0f, 0 ));
      }
  
@@ -979,7 +1007,7 @@
      DTRACE();
  
      float fBias = -1.0f;
-@@ -2140,37 +2171,37 @@
+@@ -2140,37 +2172,37 @@
          DrawSky();
      }
  
@@ -1030,7 +1058,7 @@
  
      // DrawObjects();
      // DrawLandscape();
-@@ -2187,7 +2218,7 @@
+@@ -2187,7 +2219,7 @@
              SETFLAG(m_Flags, MMFLAG_OBJECTS_DRAWN);
              DrawObjects();
  
@@ -1039,7 +1067,7 @@
              // CMatrixMapGroup::BeforeDrawAll();
              // DrawLandscape();
              CMultiSelection::DrawAllPassEnd();
-@@ -2201,7 +2232,7 @@
+@@ -2201,7 +2233,7 @@
      }
  
      for (int i = 0; i < 4; i++) {
@@ -1048,7 +1076,7 @@
      }
  
      CMatrixEffectLandscapeSpot::DrawAll();  // we should draw landscape spots immediately after draw landscape
-@@ -2210,7 +2241,7 @@
+@@ -2210,7 +2242,7 @@
  
      fBias = 0.0f;
      for (int i = 0; i < 4; i++) {
@@ -1057,7 +1085,7 @@
      }
  #ifndef RENDER_PROJ_SHADOWS_IN_STENCIL_PASS
      if (g_Config.m_ShowProjShadows) {
-@@ -2284,14 +2315,14 @@
+@@ -2284,14 +2316,14 @@
      //                { D3DXVECTOR4(SZ+SME, 0+SME, 0.0f, 1.0f), 1,0}
      //            };
      //
@@ -1077,7 +1105,7 @@
      //
      //        }
      //
-@@ -2320,24 +2351,24 @@
+@@ -2320,24 +2352,24 @@
      //    };
      //
  
@@ -1110,7 +1138,7 @@
  
      //        D3DXVECTOR4 v[4] =
      //        {
-@@ -2347,10 +2378,10 @@
+@@ -2347,10 +2379,10 @@
      //            D3DXVECTOR4(float(g_ScreenX), y, 0.0f, 1.0f),
      //        };
  
@@ -1125,7 +1153,7 @@
  
      //    }
  
-@@ -2359,25 +2390,25 @@
+@@ -2359,25 +2391,25 @@
      //}
  
      if (IsPaused()) {
@@ -1168,7 +1196,7 @@
      }
  
  #if (defined _DEBUG) && !(defined _RELDEBUG)
-@@ -2526,7 +2557,7 @@
+@@ -2526,7 +2558,7 @@
      DCP();
  }
  
@@ -1177,7 +1205,7 @@
                               ENUM_OBJECTS2D callback, uintptr_t user) {
  #ifdef _DEBUG
      static int intercount = 0;
-@@ -2718,7 +2749,7 @@
+@@ -2718,7 +2750,7 @@
      return hit;
  }
  
@@ -1186,7 +1214,7 @@
                               ENUM_OBJECTS callback, uintptr_t user) {
  #ifdef _DEBUG
      static int intercount = 0;
-@@ -3259,19 +3290,7 @@
+@@ -3259,19 +3291,7 @@
      g_MatrixMap->LeaveDialogMode();
      std::wstring fn;
      if (CFile::FileExist(fn, L"Manual.exe")) {
@@ -1391,7 +1419,15 @@
      CTexture *GetSideColorTexture(int id);
      inline CTexture *GetPlayerSideColorTexture(void) { return m_PlayerSide->m_ColorTexture; };
      void ClearSide(void);
-@@ -608,7 +612,7 @@
+@@ -591,6 +595,7 @@
+      *
+      * TODO: document this properly
+      */
++    void RefreshPointerTrace();
+     void BeforeDraw(void);
+     void Draw(void);
+ 
+@@ -608,7 +613,7 @@
  
      void Takt(int step);
  
@@ -1400,7 +1436,7 @@
      void Restart(void);  // boo!
  
      /**
-@@ -667,15 +671,15 @@
+@@ -667,15 +672,15 @@
  
      CTextureManaged *GetReflectionTexture(void) { return m_Reflection; };
      int GetTime(void) const { return m_Time; }
@@ -1420,7 +1456,7 @@
                       ENUM_OBJECTS2D callback, uintptr_t user);
  
      // CMatrixMapGroup * GetGroupByCell(int x, int y) { return m_Group[(x/MATRIX_MAP_GROUP_SIZE) +
-@@ -696,7 +700,7 @@
+@@ -696,7 +701,7 @@
  
      void CheckCandidate(SCalcVisRuntime &cvr, CMatrixMapGroup *g);
  
@@ -1429,7 +1465,7 @@
  
      inline void Pause(bool p) {
          if (FLAG(m_Flags, MMFLAG_DIALOG_MODE))
-@@ -803,14 +807,14 @@
+@@ -803,14 +808,14 @@
      ERROR_E;
  }
  

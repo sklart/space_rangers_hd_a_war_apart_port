@@ -6,8 +6,11 @@ void ConfigureHostedRoots(const char*,const char*,const char*);
 #include <windows.h>
 #include <d3d9.h>
 #include <d3dx9tex.h>
+#include <psapi.h>
+#include <tlhelp32.h>
 #include "platform_win32.hpp"
 #include "buffer_resources.hpp"
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -17,6 +20,50 @@ IDirect3DDevice9* frame_device{};
 std::filesystem::path output_directory;
 unsigned frame_index{};
 template<class T> struct ComOwner {T* p{};~ComOwner(){if(p)p->Release();}};
+}
+
+std::array<std::size_t,4> ReadReferenceProcessResources(){
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    memory.cb=sizeof(memory);
+    DWORD handles{};
+    const HANDLE process=::GetCurrentProcess();
+    if(!::K32GetProcessMemoryInfo(process,reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),sizeof(memory)) ||
+       !::GetProcessHandleCount(process,&handles))throw std::runtime_error("process resource sample failed");
+    const HANDLE snapshot=::CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD,0);
+    if(snapshot==INVALID_HANDLE_VALUE)throw std::runtime_error("thread snapshot failed");
+    THREADENTRY32 thread{};
+    thread.dwSize=sizeof(thread);
+    const auto owner=::GetCurrentProcessId();
+    std::size_t count=0;
+    for(BOOL valid=::Thread32First(snapshot,&thread);valid;valid=::Thread32Next(snapshot,&thread))
+        if(thread.th32OwnerProcessID==owner)++count;
+    ::CloseHandle(snapshot);
+    if(!count)throw std::runtime_error("thread snapshot omitted the current process");
+    return {memory.WorkingSetSize/1024,memory.PrivateUsage/1024,handles,count};
+}
+
+std::array<std::size_t,4> ReadReferenceHeapResources(){
+    std::array<HANDLE,128> heaps{};
+    const DWORD count=::GetProcessHeaps(static_cast<DWORD>(heaps.size()),heaps.data());
+    if(!count || count>heaps.size())return {0,0,0,count ? count : 1};
+
+    std::size_t busy_bytes=0,committed_bytes=0,observed=0;
+    for(DWORD i=0;i<count;++i){
+        if(!::HeapLock(heaps[i]))continue;
+        PROCESS_HEAP_ENTRY entry{};
+        std::size_t busy=0,committed=0;
+        while(::HeapWalk(heaps[i],&entry)){
+            if(entry.wFlags&PROCESS_HEAP_ENTRY_BUSY)busy+=entry.cbData;
+            if(entry.wFlags&PROCESS_HEAP_REGION)committed+=entry.Region.dwCommittedSize;
+        }
+        const auto terminal=::GetLastError();
+        if(::HeapUnlock(heaps[i]) && terminal==ERROR_NO_MORE_ITEMS){
+            busy_bytes+=busy;
+            committed_bytes+=committed;
+            ++observed;
+        }
+    }
+    return {busy_bytes/1024,committed_bytes/1024,observed,count-observed};
 }
 void CaptureOriginalMapFrame(){
     namespace p=srhd_awa::matrixgame::platform3g;

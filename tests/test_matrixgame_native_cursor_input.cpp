@@ -16,8 +16,6 @@ void* operator new(std::size_t n){if(fail_after==0)throw std::bad_alloc();if(fai
 void* operator new[](std::size_t n){return ::operator new(n);}
 void operator delete(void* p)noexcept{std::free(p);}void operator delete[](void* p)noexcept{std::free(p);}
 void operator delete(void* p,std::size_t)noexcept{std::free(p);}void operator delete[](void* p,std::size_t)noexcept{std::free(p);}
-std::uint32_t test_flags=1;std::uint32_t& g_Flags=test_flags;
-CMatrixConfig g_Config;
 namespace c=srhd_awa::matrixgame::native_cursor;
 namespace i=srhd_awa::matrixgame::native_input;
 struct Form final:CForm {
@@ -30,6 +28,7 @@ struct Form final:CForm {
 };
 template<class F>void Fails(F operation){bool threw=false;try{operation();}catch(const std::exception&){threw=true;}assert(threw);}
 int main(){
+    g_Flags=1;
     c::Store cursors,foreign;std::vector<std::byte> rgba(4*2*3);
     for(unsigned p=0;p<6;++p){rgba[p*4]=std::byte(10+p);rgba[p*4+1]=std::byte(20+p);rgba[p*4+2]=std::byte(30+p);rgba[p*4+3]=std::byte(p*51);}
     const auto a=cursors.Create(2,3,1,2,rgba);assert(cursors.Count()==1 && !cursors.Visible());
@@ -83,7 +82,7 @@ int main(){
         router.Repeat(21000);assert(Input::isVKeyPressed(vk));router.Focus(false);assert(!Input::isVKeyPressed(vk));
         router.Focus(true);router.Feed(i::Source::Pad,pad_owner,22000);router.Reset();assert(!Input::isVKeyPressed(vk));
     }
-    test_flags=0;g_FormCur=&form;count=form.keys.size();router.Focus(true);router.Feed(i::Source::Keyboard,keyboard,1200);assert(Input::isVKeyPressed('A') && form.keys.size()==count);
+    g_Flags=0;g_FormCur=&form;count=form.keys.size();router.Focus(true);router.Feed(i::Source::Keyboard,keyboard,1200);assert(Input::isVKeyPressed('A') && form.keys.size()==count);
     router.Reset();i::RestoreEngineKeys(original);assert(i::ReadEngineKeys()==original);
     for(unsigned key=4;key<30;++key)assert(i::HidKeyToVirtual(key)=='A'+key-4);
     assert(i::HidKeyToVirtual(79)==39 && i::HidKeyToVirtual(224)==17 && i::HidKeyToVirtual(225)==16 && i::HidKeyToVirtual(255)==0);

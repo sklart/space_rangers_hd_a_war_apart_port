@@ -5,7 +5,7 @@
 #include <stdexcept>
 namespace srhd_awa::matrixgame::native_input {
 void Router::Extent(unsigned w,unsigned h){if(!w || !h || w>32768 || h>32768)throw std::invalid_argument("native input extent");width_=w;height_=h;x_=std::clamp(x_,0,int(w)-1);y_=std::clamp(y_,0,int(h)-1);}
-void Router::Reset()noexcept{sources_={};keys_.reset();buttons_=mouse_keys_=0;clicks_={};repeat_={};active_=false;sink_.ReconcileMouseKeys(keys_,0);}
+void Router::Reset()noexcept{sources_={};touch_blocked_buttons_={};keys_.reset();buttons_=mouse_keys_=0;clicks_={};repeat_={};active_=false;sink_.ReconcileMouseKeys(keys_,0);}
 void Router::Warp(int x,int y){x_=std::clamp(x,0,int(width_)-1);y_=std::clamp(y,0,int(height_)-1);sink_.Move(x_,y_);}
 void Router::Focus(bool active){
     if(active_==active)return;
@@ -23,8 +23,14 @@ void Router::Feed(Source source,const Sample& sample,std::uint64_t time){
     if(unsigned(source)>=sources_.size() || (sample.buttons&~7u))throw std::invalid_argument("native input source/buttons");
     if(!active_)return;
     const auto keyboard_pressed=source==Source::Keyboard?sample.keys&~sources_[unsigned(Source::Keyboard)].keys:std::bitset<256>{};
-    sources_[unsigned(source)]=sample;
-    if(sample.point){const int x=std::clamp(sample.x,0,int(width_)-1),y=std::clamp(sample.y,0,int(height_)-1);
+    const bool touch_owns_pointer=source!=Source::Touch && sources_[unsigned(Source::Touch)].buttons!=0;
+    // Buttons first seen during a touch drag must lift before taking over.
+    auto& blocked=touch_blocked_buttons_[unsigned(source)];
+    blocked&=sample.buttons;
+    if(touch_owns_pointer)blocked|=sample.buttons;
+    auto& accepted=sources_[unsigned(source)];
+    accepted=sample;accepted.buttons&=~blocked;
+    if(sample.point && !touch_owns_pointer){const int x=std::clamp(sample.x,0,int(width_)-1),y=std::clamp(sample.y,0,int(height_)-1);
         if(x!=x_ || y!=y_){x_=x;y_=y;sink_.Move(x_,y_);}}
     std::bitset<256> keys;unsigned buttons{};
     for(const auto& item:sources_){keys|=item.keys;buttons|=item.buttons;}
@@ -40,13 +46,13 @@ void Router::Feed(Source source,const Sample& sample,std::uint64_t time){
     }
     for(unsigned i=0;i<3;++i)if((buttons^buttons_)&(1u<<i)){
         const bool down=buttons&(1u<<i);const int vk=i==0?1:i==1?2:4;
-        if(down){auto& click=clicks_[i];const bool twice=click.valid && time>=click.time && time-click.time<=500 && std::abs(x_-click.x)<=4 && std::abs(y_-click.y)<=4;
+        if(down){auto& click=clicks_[i];const bool twice=click.valid && click.source==source && time>=click.time && time-click.time<=500 && std::abs(x_-click.x)<=4 && std::abs(y_-click.y)<=4;
             // Original B_DOUBLE invokes its action without Input::onKeyDown.
             // Preserve that latch behaviour, including when aliases overlap.
             if(!twice)mouse_keys_|=1u<<i;
-            click={ !twice,time,x_,y_};buttons_|=1u<<i;sink_.Mouse(twice?Button::Double:Button::Down,vk,x_,y_);
+            click={ !twice,time,x_,y_,source};buttons_|=1u<<i;sink_.Mouse(twice?Button::Double:Button::Down,vk,x_,y_);
         }else{buttons_&=~(1u<<i);mouse_keys_&=~(1u<<i);sink_.Mouse(Button::Up,vk,x_,y_);}}
-    if(sample.wheel)sink_.Mouse(Button::Wheel,sample.wheel,x_,y_);
+    if(sample.wheel && !touch_owns_pointer)sink_.Mouse(Button::Wheel,sample.wheel,x_,y_);
     sink_.ReconcileMouseKeys(keys_,mouse_keys_);
 }
 void Router::Repeat(std::uint64_t time){

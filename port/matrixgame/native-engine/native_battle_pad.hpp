@@ -84,6 +84,7 @@ inline Sample MapBattlePad(const BattlePadButtons& buttons, const BattleSticks& 
         action(buttons.zl, KA_SHIFT); action(buttons.zr, KA_FIRE);
         action(buttons.l, KA_ROTATE_LEFT); action(buttons.r, KA_ROTATE_RIGHT);
         action(buttons.x, KA_UNIT_ENTER); action(buttons.y, KA_ORDER_CANCEL);
+        action(buttons.minus && context == BattlePadContext::Battle, KA_ORDER_ROBOT_SWITCH2);
         action(sticks.robot.up, KA_UNIT_FORWARD); action(sticks.robot.down, KA_UNIT_BACKWARD);
     }
     return sample;

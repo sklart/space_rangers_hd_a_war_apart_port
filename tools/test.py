@@ -103,7 +103,8 @@ def windows_battle_suite(output: Path, args) -> None:
                 "--engine", engine, "--rangers", rangers, "--okgf", okgf / "okgf.lib", "--output", link)
     run_checked(output, "battle-runtime", sys.executable, tools / "matrixgame_reference_two_battles_runtime.py",
                 "--binary", link / "gov-frun.exe", "--output", output / "runtime",
-                "--fixture", fixture, "--game-root", args.game_root, "--require-pad-checks")
+                "--fixture", fixture, "--game-root", args.game_root,
+                "--require-pad-checks", "--require-resource-checks")
     if args.battle_fixture is None:
         inputs = json.loads((output / "battle-fixture-sources.json").read_bytes())
         for path, expected in inputs.items():
@@ -198,9 +199,71 @@ def campaign_result(path: Path, markers: tuple[str, ...]) -> dict:
     return result
 
 
+def stability_suite(output: Path, args) -> None:
+    tools = ROOT / "tools"
+    report_path = output / "stability.json"
+    report = {"status": "INCOMPLETE", "hardware_executed": False, "phases": {}}
+
+    def publish():
+        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+    def accept(label, path, binary, markers):
+        result = json.loads(path.read_bytes())
+        report["phases"][label] = {"report": str(path), "sha256": digest(path)}
+        publish()
+        if (result.get("status", "").split(";", 1)[0] != "PASS" or
+                result.get("binary_sha256") != digest(binary) or
+                any(result.get(marker) is not True for marker in markers)):
+            raise RuntimeError(f"Stability checkpoints did not pass. See {path}")
+        return result
+
+    publish()
+    host = args.campaign_build / "original-game-host"
+    route = (sys.executable, tools / "e2e515_controller_route.py", "--host-build", args.campaign_build,
+             "--game-root", args.game_root, "--config-root", args.game_root, "--normal-exit")
+    run_checked(output, "campaign-stability", *route, "--load-save", args.campaign_save,
+                "--stability", "--stability-station", "--stability-arcade", "--advance-turns", "30",
+                "--resave-name", "Стабильность кампании", "--label", output.name)
+    path = ROOT / "build/e2e515" / output.name / "result.json"
+    first = accept("linux_campaign_and_arcade", path, host,
+                   ("normal_shutdown_verified", "map_command_actual_turn_verified",
+                    "stability_save_preserved_after_arcade", "source_save_unchanged",
+                    "source_configs_unchanged", "original_slots_preserved"))
+    if (first["turns_advanced"] != 30 or not first["stability_station"] or
+            len(first["trade_roundtrip"]) != 2 or len(first["stability_arcade_cycles"]) != 2):
+        raise RuntimeError(f"Campaign stability route omitted a required action. See {path}")
+    saved = Path(first["manual_save_path"])
+    if digest(saved) != first["manual_save_sha256"]:
+        raise RuntimeError("The campaign slot changed before reloading")
+    reload_label = output.name + "-reload"
+    run_checked(output, "campaign-stability-reload", *route, "--load-save", saved,
+                "--expect-checkpoint", path, "--label", reload_label)
+    accept("linux_campaign_reload", ROOT / "build/e2e515" / reload_label / "result.json", host,
+           ("normal_shutdown_verified", "new_process_reload_verified", "checkpoint_comparison_verified",
+            "source_save_unchanged", "source_configs_unchanged"))
+
+    def windows(path):
+        return subprocess.check_output(["wslpath", "-w", path], text=True).strip()
+
+    fixture = args.battle_fixture or stage_battle_fixture(output, args.game_root)
+    battle = output / "battles"
+    run_checked(output, "battle-stability", args.windows_python,
+                windows(tools / "matrixgame_reference_two_battles_runtime.py"),
+                "--binary", windows(args.battle_binary), "--output", windows(battle),
+                "--game-root", windows(args.game_root), "--fixture", windows(fixture),
+                "--require-pad-checks", "--require-resource-checks")
+    final = accept("windows_matrixgame", battle / "result.json", args.battle_binary,
+                   ("battle_pad_verified", "battle_touch_verified", "battle_resource_cleanup_verified",
+                    "campaign_cleanup", "fixture_unchanged"))
+    if final["completed_battles"] != 2:
+        raise RuntimeError(f"Expected two MatrixGame battles. See {battle / 'result.json'}")
+    report["status"] = "PASS"
+    publish()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", choices=("fast", "matrixgame", "full", "battle"), default="fast")
+    parser.add_argument("--suite", choices=("fast", "matrixgame", "full", "battle", "stability"), default="fast")
     parser.add_argument("--sanitizers", action="store_true", help="use the sanitizer preset for fast")
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 1, 8))
     parser.add_argument("--hal-capture", type=Path)
@@ -208,6 +271,9 @@ def main() -> int:
     parser.add_argument("--source-build", type=Path)
     parser.add_argument("--host-report", type=Path, help="battle: report.json from a checked host build")
     parser.add_argument("--battle-fixture", type=Path, help="battle: use an existing local map and configuration directory")
+    parser.add_argument("--battle-binary", type=Path, help="stability: Windows gov-frun.exe from a checked battle build")
+    parser.add_argument("--campaign-build", type=Path, help="stability: checked Linux host build directory")
+    parser.add_argument("--campaign-save", type=Path, help="stability: copy of a station hangar save under build/")
     parser.add_argument("--game-root", type=Path)
     parser.add_argument("--campaign-timeout", type=int, default=180)
     reference = parser.add_mutually_exclusive_group()
@@ -235,6 +301,21 @@ def main() -> int:
         parser.error("this suite requires Linux or WSL")
     if args.sanitizers and args.suite != "fast":
         parser.error("--sanitizers selects the sanitizer preset for fast")
+    if args.suite == "stability":
+        for key, check in (("campaign_build", Path.is_dir), ("campaign_save", Path.is_file),
+                           ("battle_binary", Path.is_file), ("windows_python", Path.is_file), ("game_root", Path.is_dir)):
+            path = getattr(args, key)
+            if path is None or not check(path):
+                parser.error(f"stability requires a valid --{key.replace('_', '-')}")
+            setattr(args, key, path.resolve())
+        if not (args.campaign_build / "original-game-host").is_file():
+            parser.error("--campaign-build must contain original-game-host")
+        if not args.campaign_save.is_relative_to(ROOT / "build"):
+            parser.error("--campaign-save must be a copy under build/")
+        if args.battle_fixture is not None:
+            if not args.battle_fixture.is_dir():
+                parser.error("--battle-fixture must be a directory")
+            args.battle_fixture = args.battle_fixture.resolve()
     if args.suite == "full":
         for option, path, kind in (
             ("--hal-capture", args.hal_capture, Path.is_dir),
@@ -262,6 +343,8 @@ def main() -> int:
     try:
         if args.suite == "battle":
             windows_battle_suite(output, args)
+        if args.suite == "stability":
+            stability_suite(output, args)
         if args.suite in ("fast", "full"):
             host_suite(output, "host-sanitizers" if args.sanitizers else "host-fast", args.jobs)
         if args.suite in ("matrixgame", "full"):

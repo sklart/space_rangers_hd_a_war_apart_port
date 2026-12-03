@@ -787,16 +787,17 @@
              GI_GraphBuf::TGraphBufGI* GBText = pas::checked_cast<GI_GraphBuf::TGraphBufGI*>(GetByName(u"GBText"sv));
 --- a/fGameMenu.cpp
 +++ b/fGameMenu.cpp
-@@ -1,3 +1,8 @@
+@@ -1,3 +1,9 @@
 +#if defined(__SWITCH__)
 +#include "menu_shortcut_suffix.hpp"
 +#include "types/GI_Label.hpp"
 +#endif
 +#include "stage_log.hpp"
++#include "controller_profiles.hpp"
  #include "layout/fGameMenu.hpp"
  #include "types/EC_BlockPar.hpp"
  #include "types/EC_Buf.hpp"
-@@ -82,6 +87,20 @@
+@@ -82,6 +88,20 @@
      }
  
      void TfGameMenu::OnOpen() {
@@ -817,18 +818,29 @@
          if (GR_Main::AuxRenderBuffer->GetPixels() == nullptr) {
              GR_Main::CaptureScreenBackground(true, 0);
          }
-@@ -125,10 +144,20 @@
+@@ -125,10 +145,31 @@
      }
  
      void TfGameMenu::HelpClicked(GI_MessageLoop::TObjectGI* Sender) {
 +#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
-+        srhd_awa::platform::stage_log::Log("game help opened");
++        const auto language = pas::view(GR_Main::SelectedLanguage);
++        const bool russian = language.starts_with(u"ru") || language.starts_with(u"RU") ||
++                             language.starts_with(u"Ru");
++        const bool swapped = srhd_awa::platform::controller_profiles::Get().swap_confirm_cancel;
++        srhd_awa::platform::stage_log::Log(swapped ? "game help opened swapped=1" : "game help opened swapped=0");
++        const auto heading = russian ? u"Справка Nintendo Switch\n"sv : u"Nintendo Switch controls\n"sv;
++        const auto controls = russian
++            ? (swapped ? u"Касание / B: выбор. A: назад.\n"sv : u"Касание / A: выбор. B: назад.\n"sv)
++            : (swapped ? u"Touch / B: select. A: back.\n"sv : u"Touch / A: select. B: back.\n"sv);
++        const auto commands = russian
++            ? u"Кампания: выберите «Задания», затем Y откроет журнал.\n"
++              u"Аркада: левый стик — полёт, правый — указатель.\n"
++              u"ZR/ZL — огонь, L/R — смена оружия."sv
++            : u"Campaign: focus Missions and press Y for the journal.\n"
++              u"Arcade: left stick to fly, right stick for the pointer.\n"
++              u"ZR/ZL to fire, L/R to switch weapons."sv;
 +        GI_MessageBox::ShowMessageBoxGI(Globals::GameMenuScreen,
-+            u"Справка Nintendo Switch\nКасание / A: выбор. Y: назад.\n"
-+            u"Аркада: левый стик — полёт, правый — указатель.\n"
-+            u"ZR/ZL — огонь, L/R — смена оружия.\n"
-+            u"Вернуться в игру: кнопка «Продолжить» в этом меню."_w,
-+            GI_MessageBox::mbgOK, 0, 0, 0);
++            pas::concat_wide({heading, controls, commands}), GI_MessageBox::mbgOK, 0, 0, 0);
 +        srhd_awa::platform::stage_log::Log("game help closed");
 +#else
          pas::AnsiString cpp_text{};
@@ -1929,20 +1941,26 @@
  #include "layout/fPanelMain.hpp"
  #include "types/GI_GraphBuf.hpp"
  #include "types/GI_Image.hpp"
-@@ -164,6 +165,12 @@
+@@ -164,6 +165,18 @@
          QuestButton->UpCallback = pas::bind_method<&TfPanelMain::QuestClicked>(this);
          GalaxyButton->UpCallback = pas::bind_method<&TfPanelMain::GalaxyClicked>(this);
          MenuButton->UpCallback = pas::bind_method<&TfPanelMain::MenuClicked>(this);
 +#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
 +        // These controls are pointer actions on Switch; Space/F2 shortcuts in
 +        // resource tooltips do not have a corresponding handheld binding.
-+        EndTurnButton->HelpText = u"Завершить ход: касание или A на кнопке."_w;
-+        MenuButton->HelpText = u"Игровое меню и сохранение: касание или A на кнопке."_w;
++        EndTurnButton->HelpText = u"Завершить ход: подтвердите выбранную кнопку или коснитесь её."_w;
++        MenuButton->HelpText = u"Игровое меню и сохранение: подтвердите выбранную кнопку или коснитесь её."_w;
++        QuestButton->HelpText = u"Задания: подтверждение или касание. Журнал: Y на выбранной кнопке."_w;
++        QuestButton->RightButtonDownCallback = {
++            [](void* owner, GI_MessageLoop::TObjectGI* sender, std::uint32_t, WindowsSdk::TPoint) {
++                static_cast<TfPanelMain*>(owner)->JournalClicked(sender);
++            }, this
++        };
 +#endif
          DateLabel = pas::checked_cast<GI_Label::TLabelGI*>(this->Screen->GetByName(u"PM_Date"sv));
          DateNextImage = pas::checked_cast<GI_Image::TImageGI*>(this->Screen->GetByName(u"PM_DateNextImage"sv));
          NextDateLabel = pas::checked_cast<GI_Label::TLabelGI*>(this->Screen->GetByName(u"PM_DateNew"sv));
-@@ -346,7 +353,7 @@
+@@ -346,7 +359,7 @@
          }
      }
  
@@ -1951,7 +1969,7 @@
          DateSlideProgress = (TargetTurn - DisplayedTurn) * 0.01L * (TargetTurn - DisplayedTurn) + DateSlideProgress;
          if (DateSlideProgress >= 1.0L) {
              ++DisplayedTurn;
-@@ -368,6 +375,7 @@
+@@ -368,6 +381,7 @@
      }
  
      void TfPanelMain::EndTurnClicked(GI_MessageLoop::TObjectGI* Sender) {
@@ -1959,7 +1977,7 @@
          aGalaxyEvent::TGalaxyEvent* Event{};
          if (fPanelLoad::ActiveLoadPanel != nullptr && fPanelLoad::ActiveLoadPanel->IsAnimatingShutters()) {
              return;
-@@ -721,11 +729,11 @@
+@@ -721,11 +735,11 @@
          Screen->Present();
      }
  
@@ -1973,7 +1991,7 @@
          GI_MessageLoop::TObjectGI* Control{};
          std::uint8_t Finished{};
          Globals::TMessagePlayer* MessageEntry{};
-@@ -749,7 +757,7 @@
+@@ -749,7 +763,7 @@
                  Control = MessagePanel->FirstChild;
                  while (Control != nullptr) {
                      Stage = 2;
@@ -1982,7 +2000,7 @@
                      if (Globals::IsPersistentPlayerMessageQueued(MessageEntry, true) && MessageEntry->Button == Control) {
                          Stage = 3;
                          if (GI_GraphButton::TGraphButtonGI* graphButtonGI = pas::class_cast_if<GI_GraphButton::TGraphButtonGI*>(Control)) {
-@@ -861,7 +869,7 @@
+@@ -861,7 +875,7 @@
                  X = 0;
                  while (MessageEntry != nullptr) {
                      Button = pas::construct_call<GI_GraphButton::TGraphButtonGI>(GI_GraphButton::TGraphButtonGI_Create, Panel);
@@ -1991,7 +2009,7 @@
                      MessageEntry->Button = Button;
                      Button->MouseEnterCallback = pas::bind_method<&TfPanelMain::MessageMouseEnter>(this);
                      Button->MouseLeaveCallback = pas::bind_method<&TfPanelMain::MessageMouseLeave>(this);
-@@ -953,7 +961,7 @@
+@@ -953,7 +967,7 @@
              pas::ScopeExit cpp_cleanup = [&]() noexcept {
                  pas::critical_leave(Globals::PersistentPlayerMessageLock);
              };
@@ -2000,7 +2018,7 @@
              if (!Globals::IsPersistentPlayerMessageQueued(MessageEntry, true)) {
                  return;
              }
-@@ -994,7 +1002,7 @@
+@@ -994,7 +1008,7 @@
              pas::FinallyFlow cpp_flow = pas::FinallyFlow::Normal;
              std::exception_ptr cpp_error{};
              try {
@@ -2009,7 +2027,7 @@
                  if (!Globals::IsPersistentPlayerMessageQueued(MessageEntry, true)) {
                      cpp_flow = pas::FinallyFlow::Return;
                      goto cpp_cleanup;
-@@ -1028,8 +1036,8 @@
+@@ -1028,8 +1042,8 @@
                      Animation->RestartPlayback();
                      Animation->FrameAdvancedCallback = pas::bind_method<&TfPanelMain::AdvanceMessageDeletion>(this);
                      Animation->CycleCompleteCallback = pas::bind_method<&TfPanelMain::FinishMessageDeletion>(this);
@@ -2020,7 +2038,7 @@
                      Control = MessagePanel->FirstChild;
                      while (Control != nullptr) {
                          Control->UserState = Control->LocalPosition.X;
-@@ -1058,7 +1066,7 @@
+@@ -1058,7 +1072,7 @@
      }
  
      void TfPanelMain::AdvanceMessageDeletion(GI_MessageLoop::TObjectGI* Sender) {
@@ -2029,7 +2047,7 @@
          pas::Extended cpp_left = pas::checked_cast<GI_GAI::TgaiGI*>(Sender)->SequenceFrame;
          double Progress = pas::real_divide(cpp_left, pas::checked_cast<GI_GAI::TgaiGI*>(Sender)->SequenceFrameCount);
          GI_MessageLoop::TObjectGI* Control = MessagePanel->FirstChild;
-@@ -1099,10 +1107,10 @@
+@@ -1099,10 +1113,10 @@
              pas::ScopeExit cpp_cleanup = [&]() noexcept {
                  pas::critical_leave(Globals::PersistentPlayerMessageLock);
              };
@@ -2042,7 +2060,7 @@
              // Native retains this cast even though the with-scope uses the outer Sender.
              {
                  GI_GAI::TgaiGI* cpp_with = pas::checked_cast<GI_GAI::TgaiGI*>(Sender);
-@@ -1113,7 +1121,7 @@
+@@ -1113,7 +1127,7 @@
                  MessageEntry = pas::list_at<Globals::TMessagePlayer>(AuxiliaryItems, 0);
                  Control = MessagePanel->FirstChild;
                  while (Control != nullptr) {
@@ -2051,7 +2069,7 @@
                          break;
                      }
                      Control = Control->NextSibling;
-@@ -1152,7 +1160,7 @@
+@@ -1152,7 +1166,7 @@
          }
      }
  
@@ -2060,7 +2078,7 @@
          if (MessageSlideDirection < 0) {
              if (MessagePanel->LocalPosition.Y <= MessagePanelRestTop) {
                  if (MessageSlideTimer != nullptr) {
-@@ -1188,7 +1196,7 @@
+@@ -1188,7 +1202,7 @@
              pas::ScopeExit cpp_cleanup = [&]() noexcept {
                  pas::critical_leave(Globals::PersistentPlayerMessageLock);
              };
@@ -2069,7 +2087,7 @@
              if (!Globals::IsPersistentPlayerMessageQueued(MessageEntry, true)) {
                  return;
              }
-@@ -1334,7 +1342,7 @@
+@@ -1334,7 +1348,7 @@
          RefreshMoneyAndCargo();
      }
  
@@ -2078,7 +2096,7 @@
          --MoneyWarningTicks;
          if (MoneyWarningTicks <= 0) {
              if (MoneyWarningTimer != nullptr) {
-@@ -1357,7 +1365,7 @@
+@@ -1357,7 +1371,7 @@
          RefreshMoneyAndCargo();
      }
  

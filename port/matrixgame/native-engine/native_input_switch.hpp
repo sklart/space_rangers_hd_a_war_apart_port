@@ -32,6 +32,7 @@ private:
     bool keyboard_known_{},mouse_known_{},touch_known_{};
     float pointer_x_{},pointer_y_{};std::uint32_t touch_id_{};bool touching_{};
     TouchGesture touch_gesture_;ZoomRepeat zoom_repeat_;bool battle_touch_{},touch_wait_release_{};int touch_x_{},touch_y_{};
+    const wchar_t* touch_dialog_{};
     void Prime();
 };
 }

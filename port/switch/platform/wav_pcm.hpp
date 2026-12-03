@@ -51,8 +51,8 @@ inline WaveData Parse(const void* buffer, std::size_t length, std::size_t start 
     const std::size_t riff_bytes = Read32(data + start + 4);
     // Some original Rangers PCM assets encode the complete file length here.
     // Opt in only at the legacy loader; never clamp an arbitrary oversized RIFF.
-    out.legacy_riff_size = size_policy == RiffSizePolicy::LegacyTotalBytes &&
-                           riff_bytes == length - start;
+    const bool legacy_rangers = size_policy == RiffSizePolicy::LegacyTotalBytes;
+    out.legacy_riff_size = legacy_rangers && riff_bytes == length - start;
     if (riff_bytes < 4 || (!out.legacy_riff_size && riff_bytes > length - start - 8)) {
         out.error = "truncated RIFF";
         return out;
@@ -102,6 +102,10 @@ inline WaveData Parse(const void* buffer, std::size_t length, std::size_t start 
         }
         const std::size_t padded = bytes + (bytes & 1u);
         if (padded > end - payload) {
+            // Some Rangers assets exclude the last PCM chunk's pad byte from
+            // the RIFF size, even when the file contains the byte after RIFF.
+            if (legacy_rangers && have_data && out.offset == payload &&
+                out.next_position == end) break;
             out.error = "truncated chunk padding";
             return out;
         }

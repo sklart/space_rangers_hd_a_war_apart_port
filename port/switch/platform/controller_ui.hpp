@@ -12,6 +12,7 @@
 #include "units/GR_Main.hpp"
 #include "units/GR_GraphBuf.hpp"
 #include "types/fTalk.hpp"
+#include "types/fGov.hpp"
 #include "types/fGalaxy2.hpp"
 #include "types/fStarMap.hpp"
 #include "units/aGalaxy.hpp"
@@ -39,6 +40,7 @@
 #include "types/fHangar.hpp"
 #include "types/fScaner.hpp"
 #include "types/ab_MainForm.hpp"
+#include "units/aRanger.hpp"
 #include "units/ab_Global.hpp"
 #include "units/ab_Ship.hpp"
 #endif
@@ -83,8 +85,9 @@ inline fTalk::TfTalkA* DialogChoice(GI_MessageLoop::TObjectGI* object) {
   if (!object || !object->Parent || object->Parent->ControlName != u"TalkPA" ||
       !pas::assigned(object->LeftButtonDownCallback) || !pas::assigned(object->LeftButtonUpCallback) ||
       (!pas::class_cast_if<fTalk::TfTalk*>(object->MessageLoop) &&
-       !pas::class_cast_if<fRuinsTalk::TfRuinsTalk*>(object->MessageLoop))) return nullptr;
-  // Effective fTalk/fRuinsTalk store owner-scoped int32 tokens, not pointers.
+       !pas::class_cast_if<fRuinsTalk::TfRuinsTalk*>(object->MessageLoop) &&
+       !pas::class_cast_if<fGov::TfGov*>(object->MessageLoop))) return nullptr;
+  // Dialog choices store owner-scoped int32 tokens, not pointers.
   // Resolve through the same registry as their original choice-up handlers.
   if (object->UserValue >= 0 || object->UserValue < INT32_MIN) return nullptr;
   try {
@@ -276,6 +279,31 @@ inline void TraceGraph(Scope& state) {
     utf16(pas::view(quest->CurrentText));
   }
 #if defined(E2E5_HOST_SDL_WINDOW)
+  if (const auto* selected_quest = std::getenv("E2E515_CAMPAIGN_QUEST")) {
+    if (const auto* player = aPlayer::GetPlayer(); player && player->CurrentPlanet) {
+      const auto number = std::atoi(selected_quest);
+      const aRanger::TQuest* active_quest = nullptr;
+      for (int i = 0; i < pas::list_count(player->Quests); ++i) {
+        const auto* quest = pas::list_at<aRanger::TQuest>(player->Quests, i);
+        if (quest->QuestType == aGalaxyStruct::qtPlanetQuest && quest->QuestNumber == number) {
+          active_quest = quest;
+          break;
+        }
+      }
+      unsigned completed = 0;
+      for (int i = 0; i < pas::list_count(aRanger::PlayerOldQuests); ++i) {
+        const auto* quest = pas::list_at<aRanger::TPlayerOldQuest>(aRanger::PlayerOldQuests, i);
+        if (quest->QuestType == aGalaxyStruct::qtPlanetQuest && quest->QuestNumber == number && quest->Successful)
+          ++completed;
+      }
+      const auto* target = active_quest ? pas::class_cast_if<aPlanet::TPlanet*>(active_quest->ObjectiveTarget) : nullptr;
+      snapshot << "campaign quest planet=" << player->CurrentPlanet->Id << " money=" << player->Money
+               << " active=" << bool(active_quest) << " successful=" << bool(active_quest && active_quest->Successful)
+               << " reward=" << (active_quest ? active_quest->RewardMoney : 0)
+               << " issuer=" << (active_quest && active_quest->Planet ? active_quest->Planet->Id : 0)
+               << " target=" << (target ? target->Id : 0) << " completed=" << completed << '\n';
+    }
+  }
   static const bool trace_arcade_weapons = std::getenv("E2E515_ARCADE_WEAPON_TRACE") != nullptr;
   if (std::getenv("E2E515_ARCADE_TRACE")) {
     if (auto* arcade = pas::class_cast_if<ab_MainForm::TfAB*>(state.owner)) {
@@ -368,6 +396,15 @@ inline void TraceGraph(Scope& state) {
         const auto text = label->GetText();
         snapshot << "quest answer id=" << entry.node.id << " utf16=";
         utf16(pas::view(text));
+      }
+    }
+    if (trace_quest_text) if (auto* government = pas::class_cast_if<fGov::TfGov*>(state.owner)) {
+      if (const auto* row = DialogChoice(entry.control)) {
+        const char* action = nullptr;
+        if (row->Callback == pas::bind_method<&fGov::TfGov::RequestQuest>(government)) action = "request";
+        else if (row->Callback == pas::bind_method<&fGov::TfGov::AcceptQuest>(government)) action = "accept";
+        else if (row->Callback == pas::bind_method<&fGov::TfGov::ReturnToPlanet>(government)) action = "return";
+        if (action) snapshot << "government action id=" << entry.node.id << " name=" << action << '\n';
       }
     }
   }

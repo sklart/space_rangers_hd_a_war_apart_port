@@ -13,6 +13,7 @@ std::string ResolveConfigPath(const char16_t* path);
 // Empty for resource keys and paths outside the selected user config root.
 std::string ResolveAbsoluteConfigPath(const char16_t* path);
 bool ConfigFileExists(const char16_t* path);
+bool DeleteConfigFile(const char16_t* path);
 bool EnsureLayout();
 
 }  // namespace srhd_awa::platform::user_root

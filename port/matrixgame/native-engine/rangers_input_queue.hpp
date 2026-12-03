@@ -16,6 +16,9 @@ public:
  RangersInputQueue(int width,int height,int output_width,int output_height)
   :layout_(MakeLayout(width,height,output_width,output_height)){}
  bool Enabled()const noexcept override{return enabled_;}
+ bool ContainsOutputPoint(int x,int y)const noexcept override{
+  return x>=layout_.x && y>=layout_.y && x<layout_.x+layout_.draw_width && y<layout_.y+layout_.draw_height;
+ }
  // Ownership transitions discard old queued events and held state. Cancellation
  // of a live original control belongs to the message-loop owner before this call.
  void Enable(bool value)noexcept{Clear();enabled_=value;}
@@ -69,7 +72,7 @@ private:
  }
  bool Inside()const noexcept{return x_>=0 && y_>=0;}
  void Map(int x,int y)noexcept{
-  if(x<layout_.x || y<layout_.y || x>=layout_.x+layout_.draw_width || y>=layout_.y+layout_.draw_height){x_=y_=-1;return;}
+  if(!ContainsOutputPoint(x,y)){x_=y_=-1;return;}
   x_=int(std::int64_t(x-layout_.x)*layout_.width/layout_.draw_width);
   y_=int(std::int64_t(y-layout_.y)*layout_.height/layout_.draw_height);
  }

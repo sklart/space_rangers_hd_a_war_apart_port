@@ -33,6 +33,10 @@ inline int Option(const char* key, int fallback) {
     const auto* text = std::getenv(key); return text ? std::atoi(text) : fallback;
 }
 inline FILE* output{};
+inline bool TempoMeasurement() {
+    static const bool enabled = std::getenv("SRHD_TEST_ARCADE_TEMPO") != nullptr;
+    return enabled;
+}
 inline ab_MainForm::TfAB* active{};
 inline bool lethal{}, result{}, result_presented{}, explosion_complete{};
 inline unsigned presents{};
@@ -63,7 +67,7 @@ inline void Row(const char* event, std::uint64_t duration = 0, std::uint64_t cpu
     std::fprintf(output, "%s,%llu,%d,%llu,%llu,%u\n", event,
         static_cast<unsigned long long>(Now() - start), ab_Global::ArcadeTickCount,
         static_cast<unsigned long long>(duration), static_cast<unsigned long long>(cpu), presents);
-    std::fflush(output);
+    if (!TempoMeasurement()) std::fflush(output);
 }
 inline void BeginReplayClock(ab_MainForm::TfAB* form) {
     if (!Option("E2E515_ARCADE_REPLAY", 0)) return;
@@ -140,7 +144,12 @@ struct Tick {
         if (!output) {
             output = std::fopen("arcade-events.csv", "w");
             if (!output) std::_Exit(3);
+            if (TempoMeasurement()) {
+                static std::array<char, 128 * 1024> buffer{};
+                if (std::setvbuf(output, buffer.data(), _IOFBF, buffer.size()) != 0) std::_Exit(3);
+            }
             active = form; start = begin; start_cpu = cpu; measuring = true; Row("begin");
+            Row("tick-interval-ms", ab_Global::ArcadeTickMs);
         }
         if (ab_Global::ArcadeTickCount > 0) {
             const int death_tick = Option("E2E515_ARCADE_DEATH_TICK", 0);
@@ -170,6 +179,8 @@ struct Draw {
 };
 inline void Present() {
     if (!output) return;
+    const int delay = Option("E2E515_ARCADE_PRESENT_DELAY_MS", 0);
+    if (delay) std::this_thread::sleep_for(std::chrono::milliseconds(delay));
     ++presents; Row("present");
     Row("image-hash", srhd_awa::platform::renderer_platform::LastPresentationHash());
     if (result && !result_presented) { result_presented = true; Row("result-presented"); }
