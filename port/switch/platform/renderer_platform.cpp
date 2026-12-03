@@ -585,8 +585,8 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
     }
     char detail[192]{};
     std::snprintf(detail, sizeof(detail),
-        "runtime applet_type=%u game_core=%d cpu_hz=%u clock_result=%u",
-        static_cast<unsigned>(appletGetAppletType()), svcGetCurrentProcessorNumber(),
+        "runtime applet_type=%u game_core=%u cpu_hz=%u clock_result=%u",
+        static_cast<unsigned>(appletGetAppletType()), static_cast<unsigned>(svcGetCurrentProcessorNumber()),
         cpu_hz, clock_read);
     stage_log::Log(detail);
   }

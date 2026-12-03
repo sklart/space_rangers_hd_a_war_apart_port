@@ -68,6 +68,15 @@ int main(int argc, char** argv) {
     assert(ReplaceWithBackup(temp, target, rename) == Status::missing_or_empty_temp);
     assert(Read(target) == "newer");
 
+#ifndef _WIN32
+    const auto link = root / "dangling.sav";
+    fs::create_symlink(root / "absent.sav", link);
+    Write(temp, "pending");
+    assert(ReplaceWithBackup(temp, link, rename) == Status::target_check_failed);
+    assert(fs::is_symlink(link) && Read(temp) == "pending");
+    fs::remove(link);
+#endif
+
     fs::remove(temp);
     fs::remove(target);
     fs::remove(backup);

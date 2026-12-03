@@ -47,7 +47,7 @@ int Draw(const Data& d,const wchar_t* text,int count,Rect& rect,unsigned flags,u
  int maxWidth=0;for(auto& line:lines){int width=line.width;for(auto i=line.glyphs.rbegin();i!=line.glyphs.rend() && (*i)->cp==' ';++i)width-=(*i)->advance;maxWidth=std::max(maxWidth,width);}
  if(std::all_of(lines.begin(),lines.end(),[](const auto& line){return line.width==0;})){if(flags&0x400){rect.right=rect.left;rect.bottom=rect.top;return 0;}return flags&4?int((std::int64_t(rect.bottom)-rect.top)/2):flags&8?int(std::int64_t(rect.bottom)-rect.top):0;}
  const int height=int(lines.size()*d.height);if(flags&0x400){if(std::int64_t(rect.left)+maxWidth>INT32_MAX || std::int64_t(rect.top)+height>INT32_MAX)throw std::length_error("UI text coordinate");rect.right=rect.left+maxWidth;rect.bottom=rect.top+height;return height;}
- if(!w || !h || pitch<w*4 || std::uint64_t(pitch)*h>output.size())throw std::invalid_argument("UI text output extent");
+ if(!w || !h || w>pitch/4 || std::uint64_t(pitch)*h>output.size())throw std::invalid_argument("UI text output extent");
  std::int64_t y=rect.top;if(flags&4)y+=(std::int64_t(rect.bottom)-rect.top-height)/2;if(flags&8)y=std::int64_t(rect.bottom)-height;
  for(const auto& line:lines){std::int64_t x=rect.left;int width=line.width;for(auto i=line.glyphs.rbegin();i!=line.glyphs.rend() && (*i)->cp==' ';++i)width-=(*i)->advance;
   if(flags&1)x+=(bound-maxWidth)/2+(maxWidth-width)/2;if(flags&2)x=std::int64_t(rect.right)-width;

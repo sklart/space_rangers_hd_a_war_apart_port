@@ -53,10 +53,12 @@ Status ReplaceWithBackup(const std::filesystem::path& source,
         return Status::missing_or_empty_temp;
     if (fs::is_symlink(fs::symlink_status(source, error)) || error)
         return Status::invalid_path;
-    const bool old_exists = fs::exists(target, error);
-    if (error || (old_exists && !fs::is_regular_file(target, error)) || error)
+    const auto target_status = fs::symlink_status(target, error);
+    if (error && error != std::errc::no_such_file_or_directory)
         return Status::target_check_failed;
-    if (old_exists && (fs::is_symlink(fs::symlink_status(target, error)) || error))
+    const bool old_exists = fs::is_regular_file(target_status);
+    if (!old_exists && target_status.type() != fs::file_type::not_found &&
+        error != std::errc::no_such_file_or_directory)
         return Status::target_check_failed;
     fs::path backup;
     if (old_exists) {

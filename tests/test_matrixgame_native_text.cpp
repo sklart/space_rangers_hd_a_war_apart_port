@@ -8,6 +8,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 namespace p=srhd_awa::matrixgame::platform3g;
 namespace t=srhd_awa::matrixgame::native_texture;
 namespace text=srhd_awa::matrixgame::text_backend;
@@ -34,6 +35,19 @@ int main(int argc,char** argv){assert(argc==2);unsigned total=0;std::vector<std:
  if(id){text::Rect bounds{};bool shaping=false;try{n::Draw(*data,L"A\u0300",2,bounds,0x520,0,{},0,0,0);}catch(const p::Unsupported&){shaping=true;}assert(shaping);}
  auto bad=assets[id];bad.resize(33);bool rejected=false;try{n::Data::Load(bad);}catch(const std::invalid_argument&){rejected=true;}assert(rejected);
   if(id==0){bool missing=false;try{data->Lookup(wchar_t(0x451));}catch(const p::Unsupported&){missing=true;}assert(missing);} // Original Rangers has no yo; no substitute font.
+ }
+ {
+  const auto fontData = n::Data::Load(assets[0]);
+  text::Rect outside{0, -100, 8, -90};
+  std::byte output[4]{};
+  bool rejected = false;
+  try {
+   n::Draw(*fontData, L"М", 1, outside, 0x120, 0xffffffffu, output,
+           std::numeric_limits<unsigned>::max() / 4 + 1, 1, 4);
+  } catch (const std::invalid_argument&) {
+   rejected = true;
+  }
+  assert(rejected);
  }
  Routing routing;p::Current().ready=true;p::Current().device=&routing;auto identity=text::DeviceIdentity();assert(identity==text::DeviceIdentity());
  for(unsigned cycle=0;cycle<2;++cycle){CBitmap bitmap;Text::Render(L"Меню",L"Font.2Ranger",0xffb0ab99,75,20,1,1,0,0,-2,Base::CRect(0,0,75,20),bitmap);assert(bitmap.Data() && bitmap.SizeX()==75 && bitmap.SizeY()==20);assert(std::memcmp(bitmap.Data(),menu.data(),menu.size())==0);assert(t::HandleCount()==0);Text::ClearFontCache();}

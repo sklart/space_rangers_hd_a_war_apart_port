@@ -244,8 +244,8 @@ bool PreferCalculationCore(std::uint32_t handle) {
   const Result query = svcGetThreadCoreMask(&actual_core, &actual_mask, found->second->worker.handle);
   char detail[256]{};
   std::snprintf(detail, sizeof(detail),
-      "calculation affinity ui_core=%d requested=%d allowed=%llx actual=%d mask=%llx info_result=%u set_result=%u query_result=%u applied=%d",
-      ui_core, target, static_cast<unsigned long long>(allowed), actual_core,
+      "calculation affinity ui_core=%u requested=%d allowed=%llx actual=%d mask=%llx info_result=%u set_result=%u query_result=%u applied=%d",
+      static_cast<unsigned>(ui_core), target, static_cast<unsigned long long>(allowed), actual_core,
       static_cast<unsigned long long>(actual_mask), info, set, query,
       target >= 0 && R_SUCCEEDED(set) && R_SUCCEEDED(query));
   stage_log::Log(detail);
