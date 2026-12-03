@@ -52,6 +52,7 @@ class Pad:
         self.right = None
         self.sent = None
         self.consumed = None
+        self.submitted_at = None
 
     def submit(self, timeout=5):
         mask = sum(BUTTONS[key] for key in self.buttons)
@@ -62,6 +63,7 @@ class Pad:
         self.sent = {"sequence": self.sequence, "buttons": sorted(self.buttons),
                      "touch": self.touch, "left": self.left, "right": self.right}
         send(self.directory, self.sequence, mask, self.touch, self.left, self.right)
+        self.submitted_at = time.monotonic()
         wait_ack(self.directory, self.process, self.sequence, mask, timeout)
         self.consumed = self.sequence
 

@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cassert>
+#include <filesystem>
+#include <fstream>
 
 namespace {
 SDL_Window* focus{};
@@ -83,8 +85,50 @@ int main() {
   raw = adapter.Read();
   assert(raw.touch && raw.touch_x == 640 && raw.touch_y == 360);
   assert(!adapter.Read().touch); // Both edges are delivered even within a poll.
+  click.button.type = SDL_MOUSEBUTTONDOWN;
+  adapter.Event(click);
+  SDL_Event lost{};
+  lost.window.type = SDL_WINDOWEVENT;
+  lost.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+  lost.window.windowID = SDL_GetWindowID(window);
+  adapter.Event(lost);
+  assert(!adapter.Read().touch); // Pending touches from the old focus are discarded.
+  SDL_Event fullscreen{};
+  fullscreen.key.type = SDL_KEYDOWN;
+  fullscreen.key.keysym.sym = SDLK_F11;
+  fullscreen.key.windowID = SDL_GetWindowID(window);
+  adapter.Event(fullscreen);
+  assert(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN);
+  adapter.Event(fullscreen);
+  assert(!(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
   adapter.Close();
   SDL_JoystickClose(joystick);
+
+  const auto recording_dir = std::filesystem::temp_directory_path() /
+      ("hostview-recording-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  assert(std::filesystem::create_directory(recording_dir));
+  const auto gate = recording_dir / "gate";
+  const auto prefix = recording_dir / "input.txt";
+  assert(SDL_setenv("SRHD_HOSTVIEW_RECORD_GATE", gate.c_str(), 1) == 0);
+  assert(SDL_setenv("SRHD_HOSTVIEW_RECORD_RAW", prefix.c_str(), 1) == 0);
+  const srhd_awa::platform::input_platform::RawInput held{.stick_x = 13000, .a = true, .right_stick_y = -5400};
+  for (int generation = 1; generation <= 2; ++generation) {
+    { std::ofstream file(gate); file << generation << '\n'; }
+    Record(held);
+    Record(held);
+    assert(std::filesystem::remove(gate));
+    Record(held);
+    auto file = prefix.string() + "." + std::to_string(generation);
+    assert(std::filesystem::is_regular_file(file + ".closed"));
+    std::ifstream input(file);
+    std::string sample, extra;
+    assert(std::getline(input, sample) && !std::getline(input, extra));
+    assert(sample.ends_with(" 1 13000 0 0 -5400 -1 -1"));
+    input.close();
+    assert(std::filesystem::remove(file));
+    assert(std::filesystem::remove(file + ".closed"));
+  }
+  assert(std::filesystem::remove(recording_dir));
 
   SDL_SetWindowSize(window, 64, 48);
   const std::array<std::uint16_t, 64 * 48> pixels{};

@@ -35,6 +35,7 @@
 #include "types/SE_Planet.hpp"
 #include "types/GI_Image.hpp"
 #if defined(E2E5_HOST_SDL_WINDOW)
+#include "units/GlobalsV.hpp"
 #include "types/aItem.hpp"
 #include "types/GI_Window.hpp"
 #include "types/fHangar.hpp"
@@ -273,7 +274,11 @@ inline void TraceGraph(Scope& state) {
     snapshot << '\n';
   };
   snapshot << "controller graph scope=" << state.serial << " selected=" << state.selected
-           << " count=" << state.entries.size() << '\n';
+           << " count=" << state.entries.size();
+#if defined(E2E5_HOST_SDL_WINDOW)
+  if (std::getenv("SRHD_HOSTVIEW_FOCUS")) snapshot << " screen=" << static_cast<unsigned>(GlobalsV::CurrentScreenId);
+#endif
+  snapshot << '\n';
   if (trace_quest_text) if (auto* quest = pas::class_cast_if<fPlanetQuest::TfPlanetQuest*>(state.owner)) {
     snapshot << "quest page utf16=";
     utf16(pas::view(quest->CurrentText));
@@ -409,7 +414,8 @@ inline void TraceGraph(Scope& state) {
     }
   }
   const auto text = snapshot.str();
-  if (text == state.trace_snapshot) return;
+  static std::uint64_t last_published_scope{};
+  if (text == state.trace_snapshot && last_published_scope == state.serial) return;
   char done[96]{};
   std::snprintf(done, sizeof(done), "controller graph ready scope=%llu", static_cast<unsigned long long>(state.serial));
   if (const auto* path = std::getenv("E2E515_FOCUS_SNAPSHOT")) {
@@ -427,9 +433,11 @@ inline void TraceGraph(Scope& state) {
     stage_log::Log(text.substr(0, text.find('\n')).c_str());
     stage_log::Log(done);
     state.trace_snapshot = text;
+    last_published_scope = state.serial;
     return;
   }
   state.trace_snapshot = text;
+  last_published_scope = state.serial;
   std::istringstream lines(text);
   for (std::string line; std::getline(lines, line);) stage_log::Log(line.c_str());
   stage_log::Log(done);

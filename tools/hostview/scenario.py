@@ -5,6 +5,7 @@ import math
 import re
 
 from .input import BUTTONS
+from .replay import BLOCK_SIZE, EVENT_LIMIT, MAX_DOCUMENT_BYTES, MAX_RECORDING_MS, RECORDING_VERSION
 
 
 @dataclass(frozen=True)
@@ -26,13 +27,14 @@ FIELDS = {
     "wait_focus": ({"name"}, {"timeout_ms"}), "assert_focus": ({"name"}, set()),
     "assert_screen": ({"screen"}, set()), "shot": ({"name"}, {"timeout_ms", "screen"}),
     "assert_no_errors": (set(), set()),
-    "sample": ({"buttons", "left", "right", "touch"}, {"at_ms"}),
+    "sample": ({"buttons", "left", "right", "touch"}, {"at_ms", "timeout_ms"}),
     "text": ({"value"}, {"timeout_ms", "at_ms"}), "cancel_text": (set(), {"timeout_ms", "at_ms"}),
     "assert_checkpoint": ({"field", "equals"}, set()),
     "assert_save_exists": ({"description"}, set()),
     "wait_save": ({"description"}, {"timeout_ms"}),
     "wait_frames": ({"count"}, {"timeout_ms"}),
-    "wait_event": ({"event"}, {"timeout_ms", "description"}),
+    "wait_event": ({"event"}, {"timeout_ms", "description", "slot"}),
+    "mark_events": (set(), set()),
 }
 
 
@@ -42,13 +44,32 @@ def bounded(value, low, high, *, integer=True):
         raise ValueError(f"{value!r} is outside [{low}, {high}]")
 
 
-def read(path):
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1:
-        raise ValueError("expected a version 1 scenario")
-    steps = data.get("steps")
-    if not isinstance(steps, list) or not 1 <= len(steps) <= 5000:
-        raise ValueError("a scenario needs 1 to 5000 steps")
+def read_document(path):
+    with path.open("rb") as stream:
+        data = stream.read(MAX_DOCUMENT_BYTES + 1)
+    if len(data) > MAX_DOCUMENT_BYTES:
+        raise ValueError("scenario exceeds the document size limit")
+    return json.loads(data)
+
+
+def read(path, *, document=None):
+    data = read_document(path) if document is None else document
+    if not isinstance(data, dict) or type(data.get("version")) is not int:
+        raise ValueError("invalid scenario version")
+    long_recording = data["version"] == RECORDING_VERSION and data.get("kind") == "timed-input"
+    if long_recording:
+        blocks = data.get("blocks")
+        if (not isinstance(blocks, list) or not blocks or
+                any(not isinstance(block, list) or not 1 <= len(block) <= BLOCK_SIZE for block in blocks) or
+                sum(map(len, blocks)) > EVENT_LIMIT):
+            raise ValueError("invalid recording blocks or event count")
+        steps = (step for block in blocks for step in block)
+    elif data["version"] == 1:
+        steps = data.get("steps")
+        if not isinstance(steps, list) or not 1 <= len(steps) <= 5000:
+            raise ValueError("a version 1 scenario needs 1 to 5000 steps")
+    else:
+        raise ValueError("unsupported scenario version")
     result, shots, previous_timestamp = [], set(), -1
     for index, item in enumerate(steps, 1):
         try:
@@ -58,6 +79,8 @@ def read(path):
             op = fields.pop("op", None)
             if not isinstance(op, str) or op not in FIELDS:
                 raise ValueError(f"unknown operation {op!r}")
+            if long_recording and (op not in ("sample", "text", "cancel_text") or "at_ms" not in fields):
+                raise ValueError("a version 2 recording contains timed input events only")
             required, optional = FIELDS[op]
             if not required <= fields.keys() <= required | optional:
                 raise ValueError("missing or unexpected fields")
@@ -84,7 +107,8 @@ def read(path):
             if "timeout_ms" in fields:
                 bounded(fields["timeout_ms"], 1, 300_000)
             if "at_ms" in fields:
-                bounded(fields["at_ms"], max(0, previous_timestamp), 3_600_000)
+                bounded(fields["at_ms"], max(0, previous_timestamp),
+                        MAX_RECORDING_MS if long_recording else 3_600_000)
                 previous_timestamp = fields["at_ms"]
             if op == "text":
                 value = fields["value"]
@@ -92,10 +116,16 @@ def read(path):
                         or len(value.encode("utf-16-le")) > 8192):
                     raise ValueError("invalid keyboard text")
             if op == "wait_event":
-                if fields["event"] not in ("SaveCompleted", "LoadCompleted", "ArcadeStarted", "QuestCompleted"):
+                slot_events = ("SaveStarted", "SaveRejected", "SaveRestored")
+                if fields["event"] not in (*slot_events, "SaveCompleted", "LoadCompleted",
+                                          "ArcadeStarted", "QuestCompleted"):
                     raise ValueError("unknown observed event")
                 if ("description" in fields) != (fields["event"] == "SaveCompleted"):
                     raise ValueError("only SaveCompleted needs a description")
+                if "slot" in fields and (fields["event"] not in slot_events or
+                                         not isinstance(fields["slot"], str) or
+                                         not re.fullmatch(r"[^\\/:\x00-\x1f]+\.sav", fields["slot"])):
+                    raise ValueError("invalid slot for a save transaction event")
             if "description" in fields:
                 name = fields["description"]
                 if not isinstance(name, str) or not name.strip() or any(ord(char) < 32 for char in name):

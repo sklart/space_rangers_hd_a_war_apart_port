@@ -469,6 +469,7 @@ def main() -> int:
             raise RuntimeError("Host ELF is missing a GNU Build ID")
         report.update(target="host", profile="release" if args.profile == "optimized" else args.profile,
                       compiler=compiler, build_id=build_id.group(1),
+                      hostview_protocol=2,
                       hostview_header_sha256={
                           name: hashlib.sha256((SWITCH / "platform" / name).read_bytes()).hexdigest()
                           for name in ("hostview_sdl.hpp", "host_frame_capture.hpp")
@@ -477,18 +478,25 @@ def main() -> int:
                       source_directories={"rangers": overlay_headers.relative_to(ROOT).as_posix(),
                                           "runtime": runtime_headers.relative_to(ROOT).as_posix()})
     compiled_units = []
+    compiled_dependencies = set()
     for (original, effective), obj in zip(mapping, objects, strict=True):
         dependencies = dependency_paths(obj.with_suffix(".d"))
         if not dependencies or effective not in dependencies:
             raise RuntimeError('Compiler dependency does not name effective source: ' + str(obj))
+        compiled_dependencies.update(path for path in dependencies if path.is_relative_to(ROOT))
         compiled_units.append({'original': original.relative_to(ROOT).as_posix(),
                                'effective': effective.relative_to(ROOT).as_posix(),
                                'object': obj.relative_to(ROOT).as_posix(),
                                'object_sha256': hashlib.sha256(obj.read_bytes()).hexdigest()})
     report['compiled_units'] = compiled_units
+    report["compiled_dependencies_sha256"] = {
+        path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(compiled_dependencies)
+    }
     (BUILD / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({key: value for key, value in report.items()
-                     if key not in ("source_map", "compiled_units", "compiled_sources_sha256")}, indent=2))
+                     if key not in ("source_map", "compiled_units", "compiled_sources_sha256",
+                                    "compiled_dependencies_sha256")}, indent=2))
     return 0
 
 

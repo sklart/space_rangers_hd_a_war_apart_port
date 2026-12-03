@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import signal
 import shutil
 import subprocess
@@ -17,7 +18,7 @@ from hostview import scenario
 from hostview.capture import ppm_to_png
 from hostview.input import publish
 from hostview.reporting import report
-from hostview.replay import recording
+from hostview.replay import DIAGNOSTIC_LABEL, MAX_RECORDING_MS, recording
 from hostview.session import HOST_BUILD, ROOT, Unavailable, campaign, checked_build, new_run, run_scenario
 from hostview.visual import compare
 
@@ -72,11 +73,33 @@ def build(args):
     return subprocess.call(command)
 
 
+def keyboard_recording_marker(host, args):
+    raw = host.stage / "input-recording.txt"
+    gate = host.stage / "record-input"
+    if args.command != "record" or getattr(args, "after_load", False):
+        try:
+            generation = int(gate.read_text(encoding="ascii"))
+        except FileNotFoundError:
+            return None
+        raw = raw.with_name(f"{raw.name}.{generation}")
+    try:
+        offset = raw.stat().st_size
+    except FileNotFoundError:
+        offset = 0
+    return {"at": time.monotonic_ns() // 1_000_000, "raw_offset": offset}
+
+
 def interactive(args, output):
     result = {"status": "RUNNING", "steps": [], "frames": []}
     report(output, result)
+    after_load = getattr(args, "after_load", False)
+    if after_load:
+        args.observe_checkpoints = True
+        print("Recording waits for the selected save to be loaded from the game menu.", flush=True)
+    initial_checkpoint = None
     with campaign(args, output, interactive=True) as host:
         panel = None
+        restore_possible = after_load
         if args.panel:
             try:
                 from hostview.panel import Panel
@@ -84,8 +107,19 @@ def interactive(args, output):
             except ImportError as error:
                 raise Unavailable("the developer panel requires python3-tk") from error
         while host.process.poll() is None:
+            host.inspect()
+            if (restore_possible and initial_checkpoint is None and
+                    host.screen in (scenario.SCREENS["NewGame"], scenario.SCREENS["Settings"])):
+                restore_possible = False
+                print("Recording checkpoint preparation was interrupted by a different game route.", flush=True)
+            if (restore_possible and initial_checkpoint is None and host.observed_events["LoadCompleted"] and
+                    host.screen in (scenario.SCREENS["Hangar"], scenario.SCREENS["Planet"],
+                                    scenario.SCREENS["StarSystem"], scenario.SCREENS["Trade"],
+                                    scenario.SCREENS["Government"])):
+                initial_checkpoint = {"screen": host.screen, "state": host.checkpoint.copy()}
+                publish(host.stage / "record-input", "1\n")
+                print("Recording started from the loaded checkpoint.", flush=True)
             if panel:
-                host.inspect()
                 panel.update()
             request = host.osk()
             if request is None:
@@ -103,19 +137,20 @@ def interactive(args, output):
             try:
                 while True:
                     value = simpledialog.askstring("Rangers HostView", header, initialvalue=initial, parent=root)
+                    marker = keyboard_recording_marker(host, args)
                     try:
                         host.respond_to_osk(request, value)
                     except ValueError:
                         messagebox.showerror("Rangers HostView", f"{minimum}–{maximum}", parent=root)
                         continue
-                    if args.command == "record" or (host.stage / "record-input").is_file():
+                    if marker is not None:
                         with (output / "logs/osk-recording.jsonl").open("a", encoding="utf-8") as stream:
-                            stream.write(json.dumps({"at": time.monotonic_ns() // 1_000_000, "value": value},
-                                                    ensure_ascii=False) + "\n")
+                            stream.write(json.dumps(dict(marker, value=value), ensure_ascii=False) + "\n")
                     break
             finally:
                 root.destroy()
         status = host.process.returncode
+        stopped_at = time.monotonic_ns() // 1_000_000
         if panel and not panel.closed:
             panel.hide()
         host.inspect()
@@ -123,9 +158,17 @@ def interactive(args, output):
             raise RuntimeError(f"SDL campaign exited with code {status}")
     result.update(status="PASS", exit=status)
     if args.command == "record":
-        content = recording(output / "logs/input-recording.txt", output / "logs/osk-recording.jsonl")
-        content["build"] = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        if after_load and initial_checkpoint is None:
+            raise Unavailable("the selected checkpoint was not loaded before the session exited")
+        content = recording(output / "logs/input-recording.txt", output / "logs/osk-recording.jsonl",
+                            end_at_ms=stopped_at)
+        initial = initial_checkpoint["screen"] if initial_checkpoint else host.initial_screen
+        content.update(build=host.manifest, initial_screen=initial, initial_checkpoint=initial_checkpoint,
+                       recording_type="checkpoint" if initial_checkpoint else "startup" if initial else "diagnostic")
+        if content["recording_type"] == "diagnostic":
+            content["recording_warning"] = DIAGNOSTIC_LABEL
         publish(output / "recording.json", json.dumps(content, ensure_ascii=False, indent=2) + "\n")
+        result.update(recording_type=content["recording_type"], recording_truncated=content["truncated"])
     return result
 
 
@@ -260,6 +303,12 @@ def main():
         cmd = commands.add_parser(mode)
         if mode in ("run", "replay"):
             cmd.add_argument("scenario", type=Path)
+        if mode == "replay":
+            replay_modes = cmd.add_mutually_exclusive_group()
+            replay_modes.add_argument("--cross-build", action="store_true")
+            replay_modes.add_argument("--legacy-replay", action="store_true")
+            cmd.add_argument("--max-lateness-ms", type=int, default=100, metavar="MS")
+            cmd.add_argument("--ack-timeout-ms", type=int, default=30_000, metavar="MS")
         cmd.add_argument("--host-build", type=Path, default=HOST_BUILD)
         cmd.add_argument("--game-root", type=Path, default=ROOT / "windows/Space Rangers HD A War Apart")
         cmd.add_argument("--config-root", type=Path)
@@ -278,6 +327,8 @@ def main():
         if mode in ("play", "record"):
             cmd.add_argument("--panel", action="store_true")
             cmd.add_argument("--fps", type=int, choices=(10, 15, 20, 30, 60))
+        if mode == "record":
+            cmd.add_argument("--after-load", action="store_true")
     battle = commands.add_parser("battle")
     battle.add_argument("--binary", type=Path, required=True)
     battle.add_argument("--fixture", type=Path, required=True)
@@ -300,6 +351,8 @@ def main():
             parser.exit(2, f"{error}\n")
     if args.command in ("play", "record"):
         local_tk()
+    if args.command == "record" and args.seed is None:
+        args.seed = secrets.randbelow(2_147_483_647) + 1
     output = new_run()
     started = time.monotonic()
     print(output, flush=True)
@@ -307,22 +360,75 @@ def main():
                                                  "command": args.command}) + "\n")
     report(output, {"status": "RUNNING"})
     try:
+        if args.command == "record" and args.after_load and args.save is None:
+            raise Unavailable("--after-load requires an explicit --save")
         if args.command in ("run", "replay"):
-            steps = scenario.read(args.scenario)
+            document = scenario.read_document(args.scenario)
+            steps = scenario.read(args.scenario, document=document)
+            if args.command == "run" and document.get("kind") == "timed-input":
+                raise ValueError("use replay to validate and run a recorded input sequence")
             if args.command == "replay":
-                recorded = json.loads(args.scenario.read_text(encoding="utf-8"))
+                if not 1 <= args.max_lateness_ms <= 5000:
+                    raise ValueError("--max-lateness-ms must be between 1 and 5000")
+                if not 100 <= args.ack_timeout_ms <= 90_000:
+                    raise ValueError("--ack-timeout-ms must be between 100 and 90000")
+                recorded = document
                 if recorded.get("kind") != "timed-input":
                     raise ValueError("replay requires a HostView input recording")
+                if recorded.get("recording_type") == "diagnostic":
+                    raise Unavailable(DIAGNOSTIC_LABEL)
+                build_data = recorded.get("build", {})
+                identity = build_data.get("replay_identity")
+                if identity is None and not args.legacy_replay:
+                    raise Unavailable("recording lacks a replay identity; use --legacy-replay to accept limited verification")
+                if identity is not None and args.legacy_replay:
+                    raise ValueError("--legacy-replay is only for recordings without a replay identity")
+                if identity is not None and (not isinstance(identity, dict) or
+                                             identity.get("recording_version") != recorded["version"]):
+                    raise ValueError("recording format differs from the replay identity")
+                args.replay_check = {"expected": identity, "mode": "legacy" if args.legacy_replay else
+                                     "cross-build" if args.cross_build else "strict",
+                                     "initial_screen": recorded.get("initial_screen"),
+                                     "ack_timeout_ms": args.ack_timeout_ms,
+                                     "result_verification": "input delivery does not prove a matching game outcome"}
+                if "duration_ms" in recorded:
+                    duration = recorded["duration_ms"]
+                    last_sample = max((step.fields.get("at_ms", 0) for step in steps), default=0)
+                    scenario.bounded(duration, last_sample, MAX_RECORDING_MS)
+                    args.replay_check["duration_ms"] = duration
+                if recorded.get("recording_type") == "checkpoint":
+                    checkpoint = recorded.get("initial_checkpoint")
+                    if (not identity or not identity.get("save") or not isinstance(checkpoint, dict) or
+                            type(checkpoint.get("screen")) is not int or
+                            not isinstance(checkpoint.get("state"), dict) or
+                            checkpoint["state"].get("phase") != "load"):
+                        raise ValueError("invalid recorded starting checkpoint")
+                    args.replay_check["restore_checkpoint"] = checkpoint
+                if args.legacy_replay:
+                    args.replay_check["warning"] = "legacy recording: initial state is not fully verifiable"
+                if recorded.get("truncated"):
+                    args.replay_check["recording_truncated"] = True
+                if args.cross_build:
+                    args.allow_different_build = True
+                args.fps = identity.get("presentation", {}).get("fps") if identity else None
                 config = args.scenario.resolve().parent / "user-initial/config"
                 if args.config_root is None and config.is_dir():
                     args.config_root = config
-                if args.save is None:
-                    args.save = next(iter((config / "save").glob("*.sav")), None)
-                seed = recorded.get("build", {}).get("fixture_seed")
+                if args.save is None and identity and identity.get("save"):
+                    name = identity["save"]["name"]
+                    if not isinstance(name, str) or Path(name).name != name or "\\" in name:
+                        raise ValueError("invalid recorded save name")
+                    args.save = config / "save" / name
+                elif args.save is None and args.legacy_replay:
+                    candidates = list((config / "save").glob("*.sav"))
+                    if len(candidates) > 1:
+                        raise Unavailable("legacy replay has several save copies; select one using --save")
+                    args.save = next(iter(candidates), None)
+                seed = identity.get("seed") if identity is not None else build_data.get("fixture_seed")
                 if args.seed is None and seed is not None:
                     args.seed = fixture_seed(seed)
             shutil.copyfile(args.scenario, output / "scenario.json")
-            return {"PASS": 0, "BLOCKED": 2}.get(run_scenario(args, output, steps)["status"], 1)
+            return {"PASS": 0, "BLOCKED": 2, "CANCELLED": 130}.get(run_scenario(args, output, steps)["status"], 1)
         if args.command in ("play", "record"):
             result = interactive(args, output)
         elif args.command == "battle":
@@ -349,11 +455,13 @@ def main():
                 result["rationale"] = rationale
     except Unavailable as error:
         result = {"status": "BLOCKED", "error": str(error)}
-    except (Exception, KeyboardInterrupt) as error:
+    except KeyboardInterrupt:
+        result = {"status": "CANCELLED", "error": "session interrupted by the user"}
+    except Exception as error:
         result = {"status": "FAIL", "error": str(error) or type(error).__name__}
     result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
     report(output, result)
-    return {"PASS": 0, "BLOCKED": 2}.get(result["status"], 1)
+    return {"PASS": 0, "BLOCKED": 2, "CANCELLED": 130}.get(result["status"], 1)
 
 
 if __name__ == "__main__":

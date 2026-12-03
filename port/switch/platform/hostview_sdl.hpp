@@ -226,24 +226,47 @@ inline unsigned ButtonMask(const input_platform::RawInput& raw) {
 inline void Record(const input_platform::RawInput& raw) {
   const auto* path = std::getenv("SRHD_HOSTVIEW_RECORD_RAW");
   if (!path) return;
+  static unsigned long long generation{};
+  static unsigned events{};
+  static bool have_previous{};
+  static int previous[7]{};
+  unsigned long long requested = 1;
   if (const auto* gate = std::getenv("SRHD_HOSTVIEW_RECORD_GATE")) {
+    requested = 0;
     auto* enabled = std::fopen(gate, "r");
-    if (!enabled) return;
-    std::fclose(enabled);
+    if (enabled) {
+      if (std::fscanf(enabled, "%llu", &requested) != 1) requested = 0;
+      std::fclose(enabled);
+    }
+    if (generation && requested != generation) {
+      const auto finished = std::string(path) + "." + std::to_string(generation) + ".closed";
+      if (auto* marker = std::fopen(finished.c_str(), "w")) std::fclose(marker);
+    }
   }
+  if (requested != generation) {
+    generation = requested;
+    events = 0;
+    have_previous = false;
+  }
+  if (!generation || events >= 120000) return;
+  const auto destination = std::getenv("SRHD_HOSTVIEW_RECORD_GATE")
+      ? std::string(path) + "." + std::to_string(generation) : std::string(path);
   const auto buttons = ButtonMask(raw);
   const int state[]{static_cast<int>(buttons), raw.stick_x, raw.stick_y,
                     raw.right_stick_x, raw.right_stick_y,
                     raw.touch ? raw.touch_x : -1, raw.touch ? raw.touch_y : -1};
-  static int previous[7]{-1};
-  if (std::equal(std::begin(state), std::end(state), std::begin(previous))) return;
+  if (have_previous && std::equal(std::begin(state), std::end(state), std::begin(previous))) return;
   using namespace std::chrono;
   const auto ms = duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
-  if (auto* file = std::fopen(path, "a")) {
+  if (auto* file = std::fopen(destination.c_str(), "a")) {
     std::fprintf(file, "%lld %d %d %d %d %d %d %d\n", static_cast<long long>(ms), state[0],
                  state[1], state[2], state[3], state[4], state[5], state[6]);
     std::fclose(file);
     std::copy(std::begin(state), std::end(state), std::begin(previous));
+    have_previous = true;
+    if (++events == 120000) {
+      if (auto* marker = std::fopen((destination + ".limit").c_str(), "w")) std::fclose(marker);
+    }
   }
 }
 

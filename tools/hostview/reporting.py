@@ -21,6 +21,12 @@ def report(directory, result):
     for engine in ("campaign", "matrixgame"):
         if (directory / engine / "result.json").is_file():
             native += f'<p><a href="{engine}/result.json">Результаты игрового стенда</a></p>'
+    diagnostics = ""
+    for key in ("replay", "timing"):
+        if key in result:
+            diagnostics += f"<pre>{escape(json.dumps(result[key], ensure_ascii=False, indent=2))}</pre>"
+    if "step_log" in result:
+        diagnostics += '<p><a href="logs/steps.jsonl">Полный журнал шагов</a></p>'
     html = (
         '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Rangers HostView</title>'
         '<style>body{font:16px system-ui;margin:2rem;color:#17233a}td,th{padding:.35rem;text-align:left}'
@@ -31,6 +37,6 @@ def report(directory, result):
         '<p><a href="result.json">Результаты JSON</a> · <a href="manifest.json">Манифест</a> · '
         '<a href="logs/stdout.log">stdout</a> · <a href="logs/stderr.log">stderr</a></p>'
         '<table><tr><th>Шаг</th><th>Команда</th><th>Результат</th><th>мс</th><th>Ошибка</th>'
-        f'</tr>{"".join(rows)}</table>{native}{frames}</html>'
+        f'</tr>{"".join(rows)}</table>{diagnostics}{native}{frames}</html>'
     )
     publish(directory / "report.html", html)

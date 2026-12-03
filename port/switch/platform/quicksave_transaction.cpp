@@ -10,6 +10,7 @@
 #include <array>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iomanip>
@@ -881,9 +882,8 @@ bool GameSavePathExists(const char16_t* path) {
            FileKind(file) == Kind::regular;
 }
 
-Result ReplaceGameSavePath(const char16_t* source, const char16_t* target, const Fault& fault) {
-    const auto temp = GamePath(source);
-    const auto destination = GamePath(target);
+static Result ReplaceManualSave(const fs::path& temp, const fs::path& destination,
+                                const Fault& fault, Fingerprint* published) {
     if (temp.filename() != "save.tmp" || destination.parent_path() != temp.parent_path() ||
         destination.extension() != ".sav" || destination.filename() == "QuickSave.sav" ||
         !SafeDirectory(temp.parent_path()) || FileKind(temp) != Kind::regular ||
@@ -958,9 +958,36 @@ Result ReplaceGameSavePath(const char16_t* source, const char16_t* target, const
         return fail(detail);
     }
     CleanManual(record);
+    if (published) *published = next;
     if (!RemoveVerified(temp, next, {}, "manual-release-temp", detail))
         return {true, false, backup, "manual save verified; temp cleanup deferred: " + detail};
     return {true, false, backup, "manual save installed and readback verified; previous generation retained in backup"};
+}
+
+Result ReplaceGameSavePath(const char16_t* source, const char16_t* target, const Fault& fault) {
+    const auto temp = GamePath(source);
+    const auto destination = GamePath(target);
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+    if (std::getenv("SRHD_HOSTVIEW_SAVE_EVENTS")) {
+        static std::atomic<unsigned long long> sequence{};
+        const auto id = ++sequence;
+        const auto name = destination.filename().u8string();
+        std::string hex_name;
+        for (const auto byte : name) {
+            constexpr char hex[] = "0123456789abcdef";
+            hex_name += hex[byte >> 4];
+            hex_name += hex[byte & 15];
+        }
+        std::fprintf(stderr, "SRHD_HOSTVIEW_SAVE|%llu|started|%s|0|00000000\n", id, hex_name.c_str());
+        Fingerprint published;
+        const auto result = ReplaceManualSave(temp, destination, fault, &published);
+        std::fprintf(stderr, "SRHD_HOSTVIEW_SAVE|%llu|%s|%s|%llu|%08x\n", id,
+            result.ok ? "committed" : result.recovered ? "restored" : "rejected", hex_name.c_str(),
+            static_cast<unsigned long long>(published.size), static_cast<unsigned>(published.crc));
+        return result;
+    }
+#endif
+    return ReplaceManualSave(temp, destination, fault, nullptr);
 }
 
 Result RotateGamePaths(const char16_t* source, const char16_t* quick_slot_one,

@@ -1,6 +1,6 @@
 """Launch the same native host executable in isolated interactive or CI sessions."""
 from contextlib import contextmanager, ExitStack
-import hashlib
+import errno
 import json
 import os
 from pathlib import Path
@@ -15,23 +15,20 @@ import uuid
 from .input import Pad, publish
 from .capture import ppm_to_png
 from .reporting import report
-from .assertions import completed_quests
+from .assertions import committed_save, completed_quests
 from .scenario import SCREENS
+from .provenance import BUILD_FIELDS, digest, replay_differences, replay_identity, runtime_env
 from switch_save_preview_probe import read_header
 
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "build/hostview/runs"
 HOST_BUILD = ROOT / "build/hostview/host"
+STAGING_ROOT = Path("/tmp")
 STAGE_LOG = Path("sdmc:/switch/space-rangers-hd-a-war-apart/logs")
 FAILURES = ("BOOT FAILED", "FAIL HOST", "input owner cancellation failed",
             "input loop stack unwind mismatch", "HostView SDL presentation failed")
-FOCUS_GRAPH = re.compile(r"controller graph scope=(\d+) selected=(\d+) count=(\d+)")
-
-
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+FOCUS_GRAPH = re.compile(r"controller graph scope=(\d+) selected=(\d+) count=(\d+)(?: screen=(\d+))?")
 
 
 def copy_inputs(stage, files, hashes):
@@ -51,8 +48,10 @@ def verify_inputs(hashes):
         raise RuntimeError("original input changed: " + ", ".join(changed))
 
 
-def focus_graph(text):
+def focus_graph(text, screen=None):
     for match in reversed(list(FOCUS_GRAPH.finditer(text))):
+        if screen is not None and match[4] != str(screen):
+            continue
         body, marker, _ = text[match.end():].partition(f"controller graph ready scope={match[1]}\n")
         if not marker:
             continue
@@ -75,27 +74,44 @@ class Campaign:
         self.frame = 0
         self.focus_path = stage / "focus.txt"
         self.osk_sequence = 0
+        self.osk_submitted_at = None
+        self.sample_ack_ms = 30_000
         self.shutdown = None
         self.checkpoint = None
         self.observed_events = {"ArcadeStarted": 0, "LoadCompleted": 0}
-        self.completed_quests = set()
-        self.published_slots = {path: self.slot_identity(path)
-                                for path in (stage / "user/config/save").glob("*.sav")}
+        self.event_floor = self.observed_events.copy()
+        self.delivered_events = self.observed_events.copy()
+        self.save_transactions = {}
+        self.save_trace = []
+        self.delivered_save_status = set()
+        self.save_floor = 0
+        self.trusted_quests = set()
+        self.quest_floor = self.quest_state()
+        self.delivered_quests = set()
+        self.events_pinned = False
         self.logs = (stage / STAGE_LOG / "perf515-stage.log", stage / STAGE_LOG / "e2e.log",
                      run / "logs/stderr.log")
         self.offset = dict.fromkeys(self.logs, 0)
         self.partial = dict.fromkeys(self.logs, b"")
         self.screen = None
+        self.initial_screen = None
         self.errors = []
 
     def inspect(self):
         for path in self.logs:
-            if not path.is_file():
-                continue
-            with path.open("rb") as stream:
-                stream.seek(self.offset[path])
-                data = self.partial[path] + stream.read()
-                self.offset[path] = stream.tell()
+            try:
+                if not path.is_file():
+                    continue
+                with path.open("rb") as stream:
+                    stream.seek(self.offset[path])
+                    data = self.partial[path] + stream.read()
+                    self.offset[path] = stream.tell()
+            except OSError as error:
+                # DrvFS can briefly report ENODATA while the process appends.
+                # Keep the byte cursor so the same events are inspected next poll.
+                if error.errno in (errno.ENOENT, errno.ENODATA):
+                    continue
+                raise
             lines = data.split(b"\n")
             self.partial[path] = lines.pop()
             for entry in lines:
@@ -105,12 +121,16 @@ class Campaign:
                 match = re.search(r"screen first presented id=(\d+).*width=(\d+) height=(\d+)", text)
                 if match:
                     self.screen = int(match[1])
+                    if self.initial_screen is None:
+                        self.initial_screen = self.screen
                     if self.screen == SCREENS["ArcadeBattle"]:
                         self.observed_events["ArcadeStarted"] += 1
                 if text.startswith("E2E515_CHECKPOINT|"):
                     self.checkpoint = json.loads(text.split("|", 1)[1])
                     if self.checkpoint.get("phase") == "load":
                         self.observed_events["LoadCompleted"] += 1
+                if text.startswith("SRHD_HOSTVIEW_SAVE|") and path == self.logs[2]:
+                    self.observe_save(text)
         if self.errors:
             raise RuntimeError(self.errors[-1])
 
@@ -120,8 +140,9 @@ class Campaign:
             self.inspect()
             if self.process.poll() is not None:
                 raise RuntimeError(f"game exited {self.process.returncode} during {description}")
-            if check():
-                return
+            observed = check()
+            if observed:
+                return observed
             time.sleep(0.03)
         raise TimeoutError(f"{description}: did not complete in {ms} ms")
 
@@ -130,7 +151,9 @@ class Campaign:
             text = self.focus_path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return ""
-        _, selected, nodes = focus_graph(text)
+        if self.manifest.get("focus_screen_binding") and self.screen is None:
+            return ""
+        _, selected, nodes = focus_graph(text, self.screen if self.manifest.get("focus_screen_binding") else None)
         return next((name for index, _, name in nodes if index == selected), "")
 
     def osk(self):
@@ -151,6 +174,7 @@ class Campaign:
             raise ValueError("text length does not match the game keyboard request")
         action = "cancel" if text is None else "accept"
         publish(self.stage / "osk-response.txt", f"{sequence} {action}\n{text or ''}\n")
+        self.osk_submitted_at = time.monotonic()
         self.osk_sequence = sequence
 
     def stop(self, *, interactive, native_stop):
@@ -187,17 +211,13 @@ class Campaign:
         state = path.stat()
         return state.st_ino, state.st_size, state.st_mtime_ns
 
-    def find_save(self, description, *, new=False):
+    def find_save(self, description):
         for path in (self.stage / "user/config/save").glob("*.sav"):
             try:
                 identity = self.slot_identity(path)
-                if new and self.published_slots.get(path) == identity:
-                    continue
                 with path.open("rb") as stream:
                     fields, _ = read_header(stream.read(32_800))
                 if fields[2] == description and self.slot_identity(path) == identity:
-                    if new:
-                        self.published_slots[path] = identity
                     return path
             except (FileNotFoundError, UnicodeError, ValueError):
                 continue
@@ -209,22 +229,119 @@ class Campaign:
         except FileNotFoundError:
             return 0
 
-    def event(self, name, description=None):
+    def observe_save(self, line):
+        _, operation, status, encoded, size, crc = line.split("|")
+        operation = int(operation)
+        slot = bytes.fromhex(encoded).decode("utf-8")
+        if not slot or Path(slot).name != slot or "\\" in slot or not slot.endswith(".sav"):
+            return
+        prior = self.save_transactions.get(slot)
+        if status == "started" and (prior is None or operation > prior["operation"]):
+            self.save_transactions[slot] = {"operation": operation, "status": status, "slot": slot}
+            self.save_trace.append(self.save_transactions[slot].copy())
+        elif prior and prior["operation"] == operation and prior["status"] == "started":
+            prior.update(status=status, bytes=int(size), crc32=int(crc, 16))
+            self.save_trace.append(prior.copy())
+
+    def quest_state(self):
+        try:
+            self.trusted_quests = set(completed_quests(self.stage / "user/config/QuestComplate.dat"))
+        except (FileNotFoundError, ValueError):
+            pass
+        return self.trusted_quests
+
+    def mark_events(self):
+        self.event_floor = self.observed_events.copy()
+        self.save_floor = max((item["operation"] for item in self.save_transactions.values()), default=0)
+        self.quest_floor = self.quest_state()
+
+    def saved_event(self, description):
+        for item in self.save_transactions.values():
+            if item["operation"] <= self.save_floor or item["status"] != "committed" or item.get("delivered"):
+                continue
+            _, published = self.verify_save_transaction(item)
+            if published["description"] == description:
+                item["delivered"] = True
+                return {"operation": item["operation"], "slot": item["slot"], **published}
+        return None
+
+    def verify_save_transaction(self, item):
+        path = self.stage / "user/config/save" / item["slot"]
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("committed save file is missing or unsafe")
+        identity = self.slot_identity(path)
+        published = committed_save(path, item["bytes"], item["crc32"])
+        if self.slot_identity(path) != identity:
+            raise ValueError("committed save file changed during verification")
+        return path, published
+
+    def latest_manual_checkpoint(self):
+        excluded = ("autosave.sav", "turnsave.sav", "quicksave.sav")
+        return max((item for item in self.save_transactions.values()
+                    if item["status"] == "committed" and item["slot"].casefold() not in excluded),
+                   default=None, key=lambda item: item["operation"])
+
+    def export_checkpoint(self):
+        checkpoint = self.latest_manual_checkpoint()
+        if checkpoint is None:
+            raise Unavailable("создайте штатное сохранение в доступном игровом контексте")
+        path, observed = self.verify_save_transaction(checkpoint)
+        target = Path("checkpoints") / str(checkpoint["operation"]) / path.name
+        temporary = target.with_suffix(".tmp")
+        try:
+            copy_inputs(self.run, {path: temporary}, {path: observed["sha256"]})
+            (self.run / temporary).replace(self.run / target)
+        finally:
+            (self.run / temporary).unlink(missing_ok=True)
+        publish(self.run / target.with_suffix(".json"),
+                json.dumps({"operation": checkpoint["operation"], **observed}, ensure_ascii=False) + "\n")
+        return self.run / target
+
+    def event(self, name, description=None, slot=None):
         if name == "SaveCompleted":
-            return self.find_save(description, new=True)
+            return self.saved_event(description)
+        if name in ("SaveStarted", "SaveRejected", "SaveRestored"):
+            status = name.removeprefix("Save").lower()
+            for record in self.save_trace:
+                token = (record["operation"], status)
+                if (record["operation"] > self.save_floor and record["status"] == status and
+                        token not in self.delivered_save_status and (slot is None or record["slot"] == slot)):
+                    self.delivered_save_status.add(token)
+                    return record.copy()
+            return None
         if name == "QuestCompleted":
-            record = self.stage / "user/config/QuestComplate.dat"
-            try:
-                # The record can be visible while the game is still writing it.
-                recent = set(completed_quests(record)) - self.completed_quests
-                self.completed_quests.update(recent)
-                return recent
-            except (FileNotFoundError, ValueError):
-                return False
-        if self.observed_events[name]:
-            self.observed_events[name] -= 1
-            return True
+            recent = self.quest_state() - self.quest_floor - self.delivered_quests
+            self.delivered_quests.update(recent)
+            return {"quests": sorted(recent)} if recent else None
+        latest = self.observed_events[name]
+        if latest > max(self.event_floor[name], self.delivered_events[name]):
+            self.delivered_events[name] = latest
+            return {"generation": latest}
         return False
+
+    def restore_checkpoint(self, expected):
+        """Load the single staged slot using the original menu and console input."""
+        self.wait(lambda: self.screen == SCREENS["MainMenu"], "main menu for checkpoint", 90_000)
+        self.mark_events()
+        for node, screen in (("Load", SCREENS["MainMenu"]), ("Slot0", SCREENS["LoadManager"]),
+                             ("ButLoad", SCREENS["LoadManager"])):
+            def target():
+                if self.screen != screen or not self.focus_path.is_file():
+                    return None
+                _, _, nodes = focus_graph(self.focus_path.read_text(encoding="utf-8"),
+                                          screen if self.manifest["focus_screen_binding"] else None)
+                return next((box for _, box, label in nodes if label == node), None)
+
+            x, y, w, h = self.wait(target, f"checkpoint control {node}", 90_000)
+            self.pad.touch = (x + w // 2, y + h // 2)
+            self.pad.submit(timeout=30)
+            time.sleep(0.1)
+            self.pad.touch = None
+            self.pad.submit(timeout=90)
+        self.wait(lambda: self.observed_events["LoadCompleted"] > self.event_floor["LoadCompleted"]
+                  and self.screen == expected["screen"], "restored checkpoint and presented screen", 90_000)
+        if self.checkpoint != expected["state"]:
+            raise ValueError("the restored checkpoint differs from the recorded game state")
 
     def capture(self, name, screen=None, timeout=8000):
         self.inspect()
@@ -247,6 +364,22 @@ class Campaign:
         publish(self.run / "frames" / f"{name}.json", json.dumps(data) + "\n")
 
 
+def failure_frame(session):
+    if session.screen is not None and session.process.poll() is None:
+        try:
+            session.capture("failure", timeout=1500)
+            return {"name": "failure", "fresh": True, "screen": session.screen}
+        except (OSError, RuntimeError, ValueError):
+            pass
+    latest = sorted((session.run / "frames").glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
+    for path in latest:
+        if path.with_suffix(".png").is_file():
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            return {"name": path.stem, "fresh": False, "screen": saved.get("screen"),
+                    "current_screen": session.screen, "age_ms": round((time.time() - path.stat().st_mtime) * 1000)}
+    return None
+
+
 def checked_build(args, *, interactive=False):
     if sys.platform != "linux":
         raise Unavailable("campaign backend requires Linux/WSLg; use the Windows launcher")
@@ -257,6 +390,13 @@ def checked_build(args, *, interactive=False):
     build_report = json.loads((build / "report.json").read_text(encoding="utf-8"))
     binary_hash = digest(binary)
     if binary_hash != build_report.get("binary_sha256"):
+        replay_check = getattr(args, "replay_check", None)
+        if replay_check and replay_check.get("expected"):
+            replay_check["differences"] = [{
+                "field": "binary_sha256", "recorded": replay_check["expected"].get("binary_sha256"),
+                "current": binary_hash,
+            }]
+            raise ValueError("the current binary does not match its own build report")
         raise Unavailable("host binary SHA-256 disagrees with its build report")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     header_matches = build_report.get("hostview_header_sha256") == {
@@ -264,12 +404,10 @@ def checked_build(args, *, interactive=False):
         for name in ("hostview_sdl.hpp", "host_frame_capture.hpp")
     }
     if not args.allow_different_build:
-        expected = build_report.get("compiled_sources_sha256", {})
-        key_files = ("tools/host_game_main.cpp", "port/switch/platform/runtime_platform.cpp",
-                     "port/switch/platform/win32_compat_messages.cpp",
-                     "port/switch/platform/renderer_platform.cpp")
-        if revision != build_report.get("git_head") or not header_matches or any(
-                expected.get(name) != digest(ROOT / name) for name in key_files):
+        expected = build_report.get("compiled_dependencies_sha256") or build_report.get("compiled_sources_sha256", {})
+        if revision != build_report.get("git_head") or not header_matches or not expected or any(
+                not (ROOT / name).is_file() or digest(ROOT / name) != checksum
+                for name, checksum in expected.items()):
             raise Unavailable("host build differs from the current revision or HostView sources; rebuild it")
     elif interactive and not build_report.get("hostview_header_sha256"):
         raise Unavailable("this historical host binary has no interactive HostView backend")
@@ -281,10 +419,17 @@ def campaign(args, run, *, interactive=False):
     game = args.game_root.resolve()
     if not (game / "CFG/Main.dat").is_file() or not (game / "DATA").is_dir():
         raise Unavailable(f"missing original CFG/Main.dat or DATA under {game}")
+    if interactive:
+        driver = os.environ.get("SDL_VIDEODRIVER")
+        if ((driver == "x11" and not os.environ.get("DISPLAY")) or
+                (driver == "wayland" and not os.environ.get("WAYLAND_DISPLAY")) or
+                (not driver and not any(os.environ.get(key) for key in ("DISPLAY", "WAYLAND_DISPLAY")))):
+            raise Unavailable("interactive HostView needs an SDL desktop display (X11 or Wayland)")
     binary, build_report, binary_hash, revision, header_matches = checked_build(args, interactive=interactive)
     config = (args.config_root or game).resolve()
     files = {path: Path("user/config") / path.name for path in
-             (config / name for name in ("CFG.TXT", "Lang.txt", "newgame.txt", "controller.ini"))
+             (config / name for name in ("CFG.TXT", "Lang.txt", "newgame.txt", "controller.ini",
+                                         "controller.ini.bak", "QuestComplate.dat"))
              if path.is_file()}
     if args.save:
         slot = args.save.resolve(strict=True)
@@ -298,19 +443,33 @@ def campaign(args, run, *, interactive=False):
                 "fixture_seed": getattr(args, "seed", None),
                 "build_revision": build_report.get("git_head"), "checkout_revision": revision,
                 "inputs": {str(path): sha for path, sha in hashes.items()},
+                "focus_screen_binding": build_report.get("hostview_protocol", 1) >= 2,
                 "game_root": str(game), "backend": "linux-sdl2" if interactive else "linux-headless"}
+    replay_check = getattr(args, "replay_check", None)
+    if replay_check is not None or getattr(args, "command", None) == "record" or getattr(args, "panel", False):
+        manifest["replay_identity"] = replay_identity(
+            binary, build_report, binary_hash, files, hashes, game, RUNS.parent / "resource-manifests",
+            manifest["fixture_seed"], getattr(args, "fps", None))
     publish(run / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
-    with tempfile.TemporaryDirectory(prefix="rangers-hostview-", dir="/tmp") as directory, ExitStack() as stack:
+    if replay_check is not None and replay_check["mode"] != "legacy":
+        differences = replay_differences(replay_check["expected"], manifest["replay_identity"])
+        replay_check["differences"] = differences
+        allowed = BUILD_FIELDS if replay_check["mode"] == "cross-build" else ()
+        if any(change["field"] not in allowed for change in differences):
+            raise ValueError("recording preconditions differ; see replay differences in the report")
+    with tempfile.TemporaryDirectory(prefix="rangers-hostview-", dir=STAGING_ROOT) as directory, ExitStack() as stack:
         stage = Path(directory)
         (stage / "frames").mkdir()
         copy_inputs(stage, files, hashes)
         if (getattr(args, "command", None) == "record" or getattr(args, "panel", False)) and (stage / "user").is_dir():
             shutil.copytree(stage / "user", run / "user-initial")
-        env = {name: value for name, value in os.environ.items()
-               if not name.startswith(("E2E", "SRHD_HOSTVIEW_"))}
-        env.update(E2E5_GAME_ROOT=str(game), LD_LIBRARY_PATH=str(binary.parent / "okgf"),
+        env = runtime_env(binary, {name: value for name, value in os.environ.items()
+                                   if not name.startswith(("E2E", "SRHD_HOSTVIEW_"))})
+        env.update(E2E5_GAME_ROOT=str(game),
                    E2E515_FOCUS_SNAPSHOT=str(stage / "focus.txt"), E2E515_FOCUS_TRACE="1",
                    SRHD_HOSTVIEW_FRAMES=str(stage / "frames"), SRHD_HOSTVIEW_OSK="1",
+                   SRHD_HOSTVIEW_SAVE_EVENTS="1",
+                   SRHD_HOSTVIEW_FOCUS="1",
                    SRHD_HOSTVIEW_STOP=str(stage / "stop-game"))
         if not header_matches:
             env.update(E2E511_HOST_FRAMES=str(stage / "frames"), E2E515_HOST_FRAME_CAPTURE="1")
@@ -329,6 +488,8 @@ def campaign(args, run, *, interactive=False):
                 env["SRHD_HOSTVIEW_FPS_LIMIT"] = str(args.fps)
             if getattr(args, "command", None) == "record":
                 env["SRHD_HOSTVIEW_RECORD_RAW"] = str(stage / "input-recording.txt")
+                if getattr(args, "after_load", False):
+                    env["SRHD_HOSTVIEW_RECORD_GATE"] = str(stage / "record-input")
             elif getattr(args, "panel", False):
                 env.update(SRHD_HOSTVIEW_RECORD_RAW=str(stage / "input-recording.txt"),
                            SRHD_HOSTVIEW_RECORD_GATE=str(stage / "record-input"))
@@ -343,15 +504,22 @@ def campaign(args, run, *, interactive=False):
                 env["E2E515_HOST_PAD_MAILBOX"] = "1"
         stdout, stderr = (stack.enter_context((run / "logs" / name).open("wb"))
                           for name in ("stdout.log", "stderr.log"))
-        process = subprocess.Popen([str(binary)], cwd=stage, env=env, stdout=stdout, stderr=stderr)
+        process = subprocess.Popen([str(binary)], cwd=stage, env=env, stdout=stdout, stderr=stderr,
+                                   start_new_session=True)
         session = Campaign(process, stage, run, manifest)
         try:
             yield session
         finally:
             session.stop(interactive=interactive, native_stop=header_matches)
-            for path in (*session.logs[:2], session.focus_path, stage / "input-recording.txt"):
+            for path in (*session.logs[:2], session.focus_path, stage / "input-recording.txt",
+                         stage / "input-recording.txt.limit"):
                 if path.is_file():
                     shutil.copy2(path, run / "logs" / path.name)
+            if getattr(args, "after_load", False):
+                for suffix in ("", ".limit"):
+                    raw = stage / f"input-recording.txt.1{suffix}"
+                    if raw.is_file():
+                        shutil.copy2(raw, run / "logs" / f"input-recording.txt{suffix}")
             if (stage / "user").is_dir():
                 shutil.copytree(stage / "user", run / "user", symlinks=True)
             verify_inputs(hashes)
@@ -370,6 +538,9 @@ def execute(session, step, result):
     ms = fields.get("ms", 100)
     timeout = fields.get("timeout_ms", 30_000)
     session.inspect()
+    evidence = None
+    if op in ("press", "down", "hold", "sample", "stick", "touch", "swipe") and not session.events_pinned:
+        session.mark_events()
     if op in ("press", "down", "hold", "up"):
         keys = set(fields["buttons"])
         previous = pad.buttons.copy()
@@ -395,7 +566,7 @@ def execute(session, step, result):
         pad.left = fields["left"] if any(fields["left"]) else None
         pad.right = fields["right"] if any(fields["right"]) else None
         pad.touch = fields["touch"]
-        pad.submit()
+        pad.submit(timeout=fields.get("timeout_ms", session.sample_ack_ms) / 1000)
     elif op in ("touch", "swipe"):
         x, y = fields["x"], fields["y"]
         pad.touch = (x, y)
@@ -425,12 +596,14 @@ def execute(session, step, result):
             session.wait(lambda: session.screen == expected, f"screen {expected}", timeout)
         elif session.screen != expected:
             raise AssertionError(f"screen {session.screen}, expected {expected}")
+        evidence = {"screen": session.screen}
     elif op in ("wait_focus", "assert_focus"):
         expected = fields["name"]
         if op == "wait_focus":
             session.wait(lambda: session.focus() == expected, f"focus {expected}", timeout)
         elif session.focus() != expected:
             raise AssertionError(f"focus {session.focus()!r}, expected {expected!r}")
+        evidence = {"screen": session.screen, "focus": session.focus()}
     elif op == "shot":
         session.capture(fields["name"], fields.get("screen"), timeout)
         result["frames"].append(fields["name"])
@@ -441,63 +614,139 @@ def execute(session, step, result):
         value = (session.checkpoint or {}).get(fields["field"])
         if value != fields["equals"]:
             raise AssertionError(f"checkpoint {fields['field']}: {value!r} != {fields['equals']!r}")
+        evidence = {"checkpoint": {fields["field"]: value}}
     elif op == "wait_save":
-        session.wait(lambda: session.find_save(fields["description"], new=True),
-                     f"save publication {fields['description']}", timeout)
+        evidence = session.wait(lambda: session.saved_event(fields["description"]),
+                                f"save publication {fields['description']}", timeout)
+        session.events_pinned = False
     elif op == "wait_event":
         name = fields["event"]
-        session.wait(lambda: session.event(name, fields.get("description")), name, timeout)
-    elif op == "assert_save_exists" and not session.find_save(fields["description"]):
-        raise AssertionError(f"save with description {fields['description']!r} is missing")
+        evidence = session.wait(lambda: session.event(name, fields.get("description"), fields.get("slot")), name, timeout)
+        if name != "SaveStarted":
+            session.events_pinned = False
+    elif op == "mark_events":
+        session.mark_events()
+        session.events_pinned = True
+    elif op == "assert_save_exists":
+        saved = session.find_save(fields["description"])
+        if not saved:
+            raise AssertionError(f"save with description {fields['description']!r} is missing")
+        evidence = {"slot": saved.name}
     session.inspect()
     if session.process.poll() is not None:
         raise RuntimeError(f"game exited {session.process.returncode} during {op}")
+    return evidence
 
 
 def run_scenario(args, run, steps):
     session_start = time.monotonic()
     result = {"status": "RUNNING", "steps": [], "frames": [], "last_successful_step": 0}
-    args.observe_checkpoints = any(step.op == "assert_checkpoint" or
-                                   step.fields.get("event") == "LoadCompleted" for step in steps)
+    verification = {"input_samples_accepted": 0, "observed_game_checks": 0}
+    result["verification"] = verification
+    if getattr(args, "replay_check", None) is not None:
+        result["replay"] = {key: value for key, value in args.replay_check.items() if key != "expected"}
+    timing = {"samples": 0, "max_lateness_ms": 0, "outside_tolerance": 0,
+              "tolerance_ms": getattr(args, "max_lateness_ms", 100)}
+    if any("at_ms" in step.fields for step in steps):
+        result["timing"] = timing
+    extended = len(steps) > 500
+    if extended:
+        result["step_log"] = "logs/steps.jsonl"
+    restore = (getattr(args, "replay_check", None) or {}).get("restore_checkpoint")
+    args.observe_checkpoints = restore is not None or any(
+        step.op == "assert_checkpoint" or step.fields.get("event") == "LoadCompleted" for step in steps)
     args.observe_frames = any(step.op == "wait_frames" for step in steps)
     report(run, result)
+    session = None
     try:
-        with campaign(args, run) as session:
+        with ExitStack() as stack:
+            session = stack.enter_context(campaign(args, run))
+            session.sample_ack_ms = getattr(args, "ack_timeout_ms", session.sample_ack_ms)
+            if restore:
+                session.restore_checkpoint(restore)
+                result["checkpoint_verified"] = {"screen": session.screen, "state": session.checkpoint}
+            trace = stack.enter_context((run / result["step_log"]).open("w", encoding="utf-8", buffering=1)) if extended else None
             playback_start = None
             for index, step in enumerate(steps, 1):
+                scheduled = None
                 if "at_ms" in step.fields:
                     if playback_start is None:
-                        session.wait(lambda: session.screen is not None, "first playable frame", 60_000)
+                        session.wait(lambda: session.screen is not None, "first playable frame", 90_000)
+                        expected_screen = (getattr(args, "replay_check", None) or {}).get("initial_screen")
+                        if expected_screen is not None and session.screen != expected_screen:
+                            raise ValueError(f"initial replay screen {session.screen} differs from {expected_screen}")
                         playback_start = time.monotonic()
-                    time.sleep(max(0, playback_start + step.fields["at_ms"] / 1000 - time.monotonic()))
+                    scheduled = playback_start + step.fields["at_ms"] / 1000
+                    time.sleep(max(0, scheduled - time.monotonic()))
                 started = time.monotonic()
+                before_input = session.pad.consumed
                 entry = {"index": index, "op": step.op, "fields": step.fields, "status": "RUNNING"}
                 result["steps"].append(entry)
+                if extended and len(result["steps"]) > 160:
+                    del result["steps"][0]
                 try:
-                    execute(session, step, result)
+                    evidence = execute(session, step, result)
+                    if evidence is not None:
+                        entry["game_evidence"] = evidence
+                        verification["observed_game_checks"] += 1
                     entry["status"] = "PASS"
                     result["last_successful_step"] = index
                 except (Exception, KeyboardInterrupt) as error:
-                    entry.update(status="FAIL", error=str(error) or type(error).__name__)
-                    if session.screen is not None and session.process.poll() is None:
-                        try:
-                            session.pad.reset()
-                            session.capture("failure", timeout=1500)
-                            result["frames"].append("failure")
-                        except (OSError, RuntimeError, ValueError):
-                            pass
+                    entry.update(status="CANCELLED" if isinstance(error, KeyboardInterrupt) else "FAIL",
+                                 error=str(error) or type(error).__name__)
+                    try:
+                        frame = failure_frame(session)
+                        if frame:
+                            result["failure_frame"] = frame
+                            if frame["name"] not in result["frames"]:
+                                result["frames"].append(frame["name"])
+                    except (OSError, RuntimeError, ValueError):
+                        pass
                     raise
                 finally:
+                    accepted = (session.pad.consumed or 0) - (before_input or 0)
+                    if accepted > 0:
+                        verification["input_samples_accepted"] += accepted
+                    submitted = session.osk_submitted_at if step.op in ("text", "cancel_text") else session.pad.submitted_at
+                    if scheduled is not None and submitted is not None and submitted >= started:
+                        lateness = max(0, round((submitted - scheduled) * 1000))
+                        entry["replay_lateness_ms"] = lateness
+                        timing["samples"] += 1
+                        timing["max_lateness_ms"] = max(timing["max_lateness_ms"], lateness)
+                        if lateness > timing["tolerance_ms"]:
+                            timing["outside_tolerance"] += 1
                     entry.update(elapsed_ms=round((time.monotonic() - started) * 1000),
                                  input_sent=session.pad.sent, input_consumed=session.pad.consumed,
                                  screen=session.screen, focus=session.focus(),
                                  checkpoint=session.checkpoint)
-                    report(run, result)
+                    if trace:
+                        trace.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                    if not extended or index % 128 == 0:
+                        report(run, result)
+            if playback_start is not None:
+                duration = (getattr(args, "replay_check", None) or {}).get("duration_ms")
+                if duration is not None:
+                    until = playback_start + duration / 1000
+                    while time.monotonic() < until:
+                        session.inspect()
+                        if session.process.poll() is not None:
+                            raise RuntimeError("game exited before the recorded input ended")
+                        time.sleep(max(0, min(0.02, until - time.monotonic())))
+            session.inspect()
+            result["final_screen"] = session.screen
         result.update(status="PASS", shutdown=session.shutdown, original_inputs_unchanged=True)
+        if timing["outside_tolerance"]:
+            result.update(status="FAIL", error="recorded input exceeded the replay timing tolerance")
     except Unavailable as error:
         result.update(status="BLOCKED", error=str(error))
-    except (Exception, KeyboardInterrupt) as error:
+    except KeyboardInterrupt:
+        result.update(status="CANCELLED", error="scenario interrupted by the user")
+    except Exception as error:
         result.update(status="FAIL", error=str(error) or type(error).__name__)
+    if session is not None and session.save_trace:
+        result["save_transactions"] = session.save_trace
     result["elapsed_ms"] = round((time.monotonic() - session_start) * 1000)
+    if "replay" in result:
+        result["replay"]["differences"] = args.replay_check.get("differences", [])
     report(run, result)
     return result

@@ -1,15 +1,18 @@
 """Opt-in developer window. The captured framebuffer contains only the game."""
 from pathlib import Path
+import copy
 import json
 import signal
 import subprocess
 import sys
 import tkinter as tk
+import time
 from tkinter import filedialog
 
 from .input import BUTTONS, publish
-from .replay import recording
-from .scenario import SCREENS
+from .provenance import digest
+from .replay import DIAGNOSTIC_LABEL, recording
+from .scenario import SCREENS, read_document
 from .session import ROOT
 
 
@@ -19,6 +22,8 @@ class Panel:
         self.args = args
         self.replay = None
         self.record_gate = host.stage / "record-input"
+        self.record_generation = 0
+        self.record_start = None
         self.root = tk.Tk()
         self.root.title("Rangers HostView")
         self.root.protocol("WM_DELETE_WINDOW", self.hide)
@@ -35,14 +40,16 @@ class Panel:
         controls.pack(fill="x", padx=8, pady=(0, 8))
         if args.command != "record":
             tk.Button(controls, text="Запись / стоп", command=self.toggle_recording).pack(side="left")
+        self.checkpoint_button = tk.Button(controls, text="Копия сохранения", command=self.export_checkpoint)
+        self.checkpoint_button.pack(side="left")
         tk.Button(controls, text="Открыть сценарий", command=self.start_replay).pack(side="left")
         tk.Button(controls, text="Стоп сценария", command=self.stop_replay).pack(side="left")
         self.message = ""
 
     def hide(self):
-        if self.record_gate.is_file():
+        if self.args.command != "record" and self.record_gate.is_file():
             self.toggle_recording()
-        self.stop_replay()
+        self.stop_replay(wait=True)
         self.closed = True
         self.root.destroy()
 
@@ -65,22 +72,42 @@ class Panel:
         except OSError as error:
             self.message = str(error)
 
+    def export_checkpoint(self):
+        try:
+            path = self.host.export_checkpoint()
+            self.message = f"Для записи после загрузки используйте {path.relative_to(self.host.run)}"
+        except (OSError, RuntimeError, ValueError) as error:
+            self.message = str(error)
+
     def toggle_recording(self):
-        raw = self.host.stage / "input-recording.txt"
         keys = self.host.run / "logs/osk-recording.jsonl"
         if not self.record_gate.is_file():
-            raw.unlink(missing_ok=True)
             keys.unlink(missing_ok=True)
-            self.record_gate.touch()
-            self.message = "Запись началась"
+            self.record_generation += 1
+            self.record_start = {"screen": self.host.screen, "focus": self.host.focus(),
+                                 "configuration": {path.name: digest(path) for path in
+                                     (self.host.stage / "user/config").glob("*") if path.is_file()},
+                                 "build": copy.deepcopy(self.host.manifest)}
+            publish(self.record_gate, str(self.record_generation) + "\n")
+            self.message = "Диагностическая запись · контрольная точка недоступна"
             return
+        stopped_at = time.monotonic_ns() // 1_000_000
         self.record_gate.unlink()
         try:
-            data = recording(raw, keys)
-            data["build"] = self.host.manifest
-            destination = self.host.run / f"recording-{len(list(self.host.run.glob('recording-*.json'))) + 1}.json"
+            raw = self.host.stage / f"input-recording.txt.{self.record_generation}"
+            closed = raw.with_name(raw.name + ".closed")
+            until = time.monotonic() + 1
+            while not closed.exists() and self.host.process.poll() is None and time.monotonic() < until:
+                time.sleep(0.01)
+            data = recording(raw, keys, end_at_ms=stopped_at)
+            data.update(recording_type="diagnostic", recording_warning=DIAGNOSTIC_LABEL,
+                        generation=self.record_generation, initial_configuration=self.record_start["configuration"],
+                        initial_screen=self.record_start["screen"], initial_focus=self.record_start["focus"],
+                        initial_checkpoint=None, build=self.record_start["build"])
+            destination = self.host.run / f"recording-{self.record_generation}.json"
             publish(destination, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-            self.message = f"Сохранено в {destination.name}"
+            suffix = " · достигнут предел записи" if data["truncated"] else ""
+            self.message = f"Диагностическая запись сохранена в {destination.name}{suffix}"
         except (ValueError, OSError) as error:
             self.message = str(error)
 
@@ -91,7 +118,10 @@ class Panel:
         if not path:
             return
         try:
-            content = json.loads(Path(path).read_text(encoding="utf-8"))
+            content = read_document(Path(path))
+            if content.get("recording_type") == "diagnostic":
+                self.message = DIAGNOSTIC_LABEL
+                return
             operation = "replay" if content.get("kind") == "timed-input" else "run"
             command = [sys.executable, str(ROOT / "tools/hostview.py"), operation, path,
                        "--game-root", str(self.args.game_root.resolve()),
@@ -110,15 +140,29 @@ class Panel:
         except (OSError, ValueError, AttributeError) as error:
             self.message = str(error)
 
-    def stop_replay(self):
+    def stop_replay(self, *, wait=False):
         if self.replay and self.replay.poll() is None:
-            self.replay.send_signal(signal.SIGINT)
+            try:
+                self.replay.send_signal(signal.SIGINT)
+                if wait:
+                    self.replay.wait(timeout=15)
+            except ProcessLookupError:
+                pass
+            except subprocess.TimeoutExpired:
+                self.message = "Отмена отправлена · процесс завершает очистку"
+                return
             self.message = "Остановка сценария"
 
     def update(self):
         if self.closed:
             return
         host = self.host
+        raw_limit = host.stage / f"input-recording.txt.{self.record_generation}.limit"
+        if self.args.command != "record" and self.record_gate.is_file() and raw_limit.exists():
+            self.toggle_recording()
+        checkpoint = host.latest_manual_checkpoint()
+        self.checkpoint_button.configure(state="normal" if checkpoint else "disabled")
+        checkpoint_info = f"Слот для записи после загрузки · {checkpoint['slot']}" if checkpoint else "Штатного сохранения для записи пока нет"
         if self.replay and self.replay.poll() is not None:
             self.message = f"Сценарий завершился с кодом {self.replay.returncode}"
             self.replay = None
@@ -151,7 +195,7 @@ class Panel:
         self.status.set(f"Сборка {host.manifest['build_id'][:16]} · {profile}\n"
                         f"Экран {screen} · фокус {host.focus() or '—'} · ход {turn}\n"
                         f"{frame_info}Память {fields.get('VmRSS', '—')} · "
-                        f"потоки {fields.get('Threads', '—')}\n{self.message}")
+                        f"потоки {fields.get('Threads', '—')}\n{checkpoint_info}\n{self.message}")
         try:
             self.root.update()
         except tk.TclError:

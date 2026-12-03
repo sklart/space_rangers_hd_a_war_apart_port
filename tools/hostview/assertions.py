@@ -1,6 +1,29 @@
 """Read validation records written by the actual game."""
 import struct
 import zlib
+from hashlib import sha256
+
+from switch_save_preview_probe import read_header
+
+
+def committed_save(path, expected_size, expected_crc):
+    """Verify the published bytes against the native transaction's validated generation."""
+    digest = sha256()
+    crc, size = 0, 0
+    with path.open("rb") as source:
+        initial = source.read(32_800)
+        fields, _ = read_header(initial)
+        source.seek(0)
+        while chunk := source.read(256 * 1024):
+            size += len(chunk)
+            if size > expected_size:
+                raise ValueError("published save is larger than the committed transaction")
+            crc = zlib.crc32(chunk, crc)
+            digest.update(chunk)
+    if size != expected_size or crc != expected_crc:
+        raise ValueError("published save differs from the native transaction size or CRC32")
+    return {"description": fields[2], "bytes": size, "sha256": digest.hexdigest(),
+            "crc32": f"{crc:08x}"}
 
 
 def completed_quests(path):
