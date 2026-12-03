@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "steps": [
+    {"op": "wait_screen", "screen": "MainMenu", "timeout_ms": 60000},
+    {"op": "wait_focus", "name": "New"},
+    {"op": "shot", "name": "before"},
+    {"op": "press", "buttons": ["DOWN"], "ms": 100},
+    {"op": "wait_focus", "name": "Load"},
+    {"op": "press", "buttons": ["UP"], "ms": 100},
+    {"op": "wait_focus", "name": "New"},
+    {"op": "shot", "name": "after"},
+    {"op": "assert_screen", "screen": "MainMenu"}
+  ]
+}

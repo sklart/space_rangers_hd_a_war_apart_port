@@ -7,9 +7,13 @@
 #include "threading.hpp"
 #include "performance_diagnostics.hpp"
 #include "units/GI_MessageLoop.hpp"
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+#include "hostview_sdl.hpp"
+#include "win32_compat_window.hpp"
+#endif
 #if defined(E2E5_HOST_SDL_WINDOW)
 #include "galaxy_generation_state.hpp"
-#include "e2e515_host_frame_capture.hpp"
+#include "host_frame_capture.hpp"
 #include "e2e516_map_probe.hpp"
 #include <array>
 #include <cstdlib>
@@ -779,6 +783,14 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
     g_present_us_max = std::max(g_present_us_max, present_us);
   }
 #else
+#if defined(E2E5_HOST_SDL_WINDOW)
+  if (hostview_sdl::Enabled() &&
+      (!g_native_window || !hostview_sdl::presenter.Present(
+          static_cast<SDL_Window*>(g_native_window), pixels, pitch, width, height))) {
+    std::fprintf(stderr, "HostView SDL presentation failed: %s\n", SDL_GetError());
+    return false;
+  }
+#endif
   g_presentation_diagnostics.present_succeeded = true;
 #endif
   }
@@ -807,6 +819,28 @@ bool PresentRgb565(const void* pixels, std::int32_t pitch, std::int32_t width, s
     last_screen = GlobalsV::CurrentScreenId;
   }
 #if defined(E2E5_HOST_SDL_WINDOW)
+  if (std::getenv("SRHD_HOSTVIEW_FRAMES")) {
+    const auto depth = GI_MessageLoop::MessageLoopStack
+        ? pas::list_count(GI_MessageLoop::MessageLoopStack) : 0;
+    unsigned screen = static_cast<unsigned>(GlobalsV::CurrentScreenId);
+    bool registered_owner = false;
+    if (depth) {
+      const auto top = pas::list_get(GI_MessageLoop::MessageLoopStack, depth - 1);
+      for (unsigned id = 1; id < 42; ++id) {
+        if (GlobalsV::RegisteredScreens[id] != top) continue;
+        screen = id;
+        registered_owner = true;
+        break;
+      }
+    }
+    std::int32_t cursor_x{}, cursor_y{};
+    win32_compat::InputCursor(&cursor_x, &cursor_y);
+    host_frame_capture::last_frame.Remember(screen, pixels, pitch, width, height, depth, registered_owner,
+        GR_Main::AuxRenderBuffer ? GR_Main::AuxRenderBuffer->Width : 0,
+        GR_Main::AuxRenderBuffer ? GR_Main::AuxRenderBuffer->Height : 0, g_last_presentation_hash,
+        cursor_x, cursor_y);
+    host_frame_capture::last_frame.Service();
+  }
   if (g_presentation_count == 1) {
     char detail[160]{};
     std::snprintf(detail, sizeof(detail),
@@ -865,6 +899,9 @@ void ResumeSdlPresentationAfterBattle() {
 }
 
 void ShutdownPresentation() {
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+  hostview_sdl::presenter.Close();
+#endif
   if (g_sdl_handoff.Suspended())
     throw std::logic_error("cannot shut down SDL presentation during battle ownership");
 #if defined(__SWITCH__)

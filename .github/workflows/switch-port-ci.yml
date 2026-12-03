@@ -18,7 +18,7 @@ jobs:
         preset: [host-fast, host-sanitizers]
     steps:
       - uses: actions/checkout@v5
-      - run: sudo apt-get update && sudo apt-get install -y cmake zlib1g-dev
+      - run: sudo apt-get update && sudo apt-get install -y cmake zlib1g-dev python3-pil
       - run: python3 tools/test.py --suite fast ${{ matrix.preset == 'host-sanitizers' && '--sanitizers' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
@@ -39,6 +39,18 @@ jobs:
           python3 -m unittest discover -s tests -p test_ci_stage_switch_artifacts.py -v
           python3 -m unittest discover -s tests -p test_e2e5_tools.py -v
           python3 -m unittest discover -s tests -p test_e2e5_generation_compare.py -v
+      - name: Test asset-free HostView contracts
+        if: matrix.preset == 'host-fast'
+        run: |
+          /usr/bin/python3 -m unittest discover -s tests/hostview/contracts -v
+          sudo apt-get install -y libsdl2-dev
+          mkdir -p build/checks/hostview
+          c++ -std=c++20 -Iport/switch/platform tests/hostview/contracts/sdl_input.cpp \
+            $(pkg-config --cflags --libs sdl2) -Wl,--wrap=SDL_GetKeyboardFocus \
+            -o build/checks/hostview/sdl-input
+          for limit in 0 10 15 20 30 60; do
+            SDL_VIDEODRIVER=dummy SRHD_HOSTVIEW_FPS_LIMIT="$limit" build/checks/hostview/sdl-input
+          done
       - name: Report private asset availability
         if: matrix.preset == 'host-fast'
         run: python3 tools/resource_validator.py --output build/checks/resource-validation.json

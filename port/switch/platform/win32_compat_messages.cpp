@@ -25,6 +25,9 @@
 
 #if defined(__SWITCH__)
 #include <SDL2/SDL.h>
+#elif defined(E2E5_HOST_SDL_WINDOW)
+#include "hostview_sdl.hpp"
+#include "host_frame_capture.hpp"
 #endif
 
 namespace srhd_awa::platform::win32_compat {
@@ -124,6 +127,23 @@ void Enqueue(std::uint32_t window, std::uint32_t message,
 void Pump() {
   const auto window = MainWindow();
   if (!window) return;
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+  host_frame_capture::last_frame.Service();
+  if (const auto* stop = std::getenv("SRHD_HOSTVIEW_STOP"); stop && std::remove(stop) == 0) {
+    std::lock_guard lock(g_mutex);
+    Enqueue(0, kWmQuit);
+  }
+  if (hostview_sdl::Enabled()) {
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      if (event.type == SDL_QUIT) {
+        std::lock_guard lock(g_mutex);
+        Enqueue(0, kWmQuit);
+      }
+      hostview_sdl::input.Event(event);
+    }
+  }
+#endif
 #if defined(__SWITCH__)
   SDL_Event event;
   while (SDL_PollEvent(&event))
@@ -143,6 +163,14 @@ void Pump() {
   MainWindowSize(&width, &height);
 #if !defined(__SWITCH__)
   std::uint64_t host_revision{};
+#if defined(E2E5_HOST_SDL_WINDOW)
+  if (hostview_sdl::Enabled()) {
+    const auto raw = hostview_sdl::input.Read();
+    hostview_sdl::Record(raw);
+    hostview_sdl::PublishStatus(raw);
+    input_platform::InjectHostRaw(&g_input, raw);
+  } else
+#endif
   {
     std::lock_guard lock(g_host_input_mutex);
     input_platform::InjectHostRaw(&g_input, g_host_input);

@@ -24,6 +24,44 @@
 #include <thread>
 
 namespace {
+bool HostViewKeyboard(const srhd_awa::platform::controller_text_input::Request& request,
+                      std::u16string& value, void* context) {
+  const auto& directory = *static_cast<const std::filesystem::path*>(context);
+  static std::uint64_t sequence{};
+  const auto id = ++sequence;
+  const auto utf8 = std::filesystem::path(request.initial).u8string();
+  const auto temporary = directory / "osk-request.tmp";
+  std::ofstream output(temporary);
+  output << id << ' ' << request.min_length << ' ' << request.max_length << '\n'
+         << request.header << '\n';
+  output.write(reinterpret_cast<const char*>(utf8.data()), utf8.size());
+  output << '\n';
+  output.close();
+  std::error_code error;
+  if (!output) return false;
+  std::filesystem::rename(temporary, directory / "osk-request.txt", error);
+  if (error) return false;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(5);
+  while (std::chrono::steady_clock::now() < deadline) {
+    std::ifstream response(directory / "osk-response.txt");
+    std::uint64_t reply{};
+    std::string action, text;
+    if ((response >> reply >> action) && reply == id) {
+      if (action != "accept") return false;
+      std::getline(response, text);
+      if (!std::getline(response, text) || text.size() > request.max_length * 4) return false;
+      try {
+        value = std::filesystem::path(std::u8string(text.begin(), text.end())).u16string();
+      } catch (const std::filesystem::filesystem_error&) {
+        return false;
+      }
+      return true;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  return false;
+}
+
 bool RouteKeyboard(const srhd_awa::platform::controller_text_input::Request& request,
                    std::u16string& value, void*) {
   static unsigned calls{};
@@ -70,7 +108,7 @@ void DriveRawPadMailbox(const std::filesystem::path& stage, const std::atomic<bo
   while (running.load()) {
     std::ifstream file(stage / "pad-input.txt");
     std::uint64_t sequence{}, mask{};
-    if ((file >> sequence >> mask) && sequence > previous && mask < (1u << 18)) {
+    if ((file >> sequence >> mask) && sequence > previous && mask < (1u << 19)) {
       srhd_awa::platform::input_platform::RawInput raw{};
       raw.a = mask & 1; raw.b = mask & 2; raw.dpad_up = mask & 4; raw.dpad_down = mask & 8;
       raw.dpad_left = mask & 16; raw.dpad_right = mask & 32; raw.r3 = mask & 64;
@@ -91,6 +129,14 @@ void DriveRawPadMailbox(const std::filesystem::path& stage, const std::atomic<bo
       if (mask & 32768) {
         if (!(file >> raw.stick_x >> raw.stick_y) || raw.stick_x < -32767 || raw.stick_x > 32767 ||
             raw.stick_y < -32767 || raw.stick_y > 32767) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(20));
+          continue;
+        }
+      }
+      if (mask & (1u << 18)) {
+        if (!(file >> raw.right_stick_x >> raw.right_stick_y) ||
+            raw.right_stick_x < -32767 || raw.right_stick_x > 32767 ||
+            raw.right_stick_y < -32767 || raw.right_stick_y > 32767) {
           std::this_thread::sleep_for(std::chrono::milliseconds(20));
           continue;
         }
@@ -841,7 +887,7 @@ int main() {
 #if defined(SRHD_PERFORMANCE_DIAGNOSTICS)
   srhd_awa::platform::perf515::Session perf_session(srhd_awa::platform::stage_log::kRoot);
 #endif
-  const auto stage = std::filesystem::current_path();
+  auto stage = std::filesystem::current_path();
   const char* installed = std::getenv("E2E5_GAME_ROOT");
   const auto game = installed && *installed
       ? std::filesystem::canonical(installed)
@@ -858,7 +904,9 @@ int main() {
   if (!srhd_awa::platform::user_root::EnsureLayout()) return 4;
   GR_Main::OverrideGameUserDirectory =
       pas::WideString((user / "config").u16string().c_str());
-  if (std::getenv("E2E515_HOST_ROUTE_OSK"))
+  if (std::getenv("SRHD_HOSTVIEW_OSK"))
+    srhd_awa::platform::campaign_text_entry::SetHostBackend(&HostViewKeyboard, &stage);
+  else if (std::getenv("E2E515_HOST_ROUTE_OSK"))
     srhd_awa::platform::campaign_text_entry::SetHostBackend(&RouteKeyboard);
   std::atomic<bool> running{true};
   std::thread new_game_driver;
@@ -875,7 +923,9 @@ int main() {
   const char* options = std::getenv("E2E5_HOST_AUTO_OPTIONS");
   const char* menu_probe = std::getenv("E2E5_HOST_MENU_PROBE");
   const bool exit_from_menu = std::getenv("E2E5_HOST_EXIT_FROM_MENU") != nullptr;
-  if (std::getenv("E2E515_HOST_PAD_MAILBOX"))
+  if (const auto* mailbox = std::getenv("SRHD_HOSTVIEW_MAILBOX"))
+    new_game_driver = std::thread(DriveRawPadMailbox, std::filesystem::path(mailbox), std::cref(running));
+  else if (std::getenv("E2E515_HOST_PAD_MAILBOX"))
     new_game_driver = std::thread(DriveRawPadMailbox, stage, std::cref(running));
   else if (menu_probe && (*menu_probe == 'M' || *menu_probe == 'A'))
     new_game_driver = std::thread(DriveMenuProbe, stage, std::cref(running), *menu_probe);

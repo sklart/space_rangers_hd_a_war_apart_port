@@ -1,5 +1,7 @@
 # Проверки порта
 
+Для запуска игрового окна и ресурсных сценариев используйте [Rangers HostView](HOSTVIEW.md). Быстрые контракты инструмента проверяются командой `python3 -m unittest discover -s tests/hostview/contracts -v` и входят в существующее задание CI `host-fast`.
+
 ## Быстрые проверки на хосте
 
 На Linux или в WSL с CMake, GCC или Clang, Python 3.11+ и Zlib:

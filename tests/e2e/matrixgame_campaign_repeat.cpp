@@ -63,6 +63,9 @@ std::array<std::size_t,4> ReadReferenceProcessResources();
 std::array<std::size_t,4> ReadReferenceHeapResources();
 #endif
 using namespace srhd_awa::matrixgame;
+void DrawOriginalWindowsFrame(void (*)());
+void CaptureHostViewBattleFrame();
+
 namespace {
 std::wstring matrix_root,output_root;
 void HostClean(){assert(!EngineCallbacks::Bound() && !GR_Main::MainDataConfig && !GR_Main::CacheDataRoot && !GR_Main::SoundManager && !GR_Main::MusicManager && !GR_Main::GlobalCache && !EC_HsFile::PackageCollection && !g_RangersInterface);}
@@ -692,7 +695,19 @@ struct Driver final:native_loop::Backend {
   }
  }
  void Idle()override{throw std::runtime_error("hosted original form unexpectedly inactive");}
- void Draw(CForm& form)override{form.Draw();++draws;}
+ void Draw(CForm& form)override{
+#ifdef _WIN32
+  if(pumps>=8 && !hostview_frame && std::getenv("SRHD_HOSTVIEW_BATTLE_FRAMES")){
+   DrawOriginalWindowsFrame(CaptureHostViewBattleFrame);
+   hostview_frame=true;
+  }else
+#endif
+  form.Draw();
+  ++draws;
+ }
+#ifdef _WIN32
+ bool hostview_frame{};
+#endif
  native_loop::Clock::time_point Now()override{return native_loop::Clock::time_point{}+std::chrono::milliseconds((warming+pumps)*25);}
 };
 }

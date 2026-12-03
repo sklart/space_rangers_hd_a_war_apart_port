@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "steps": [
+    {"op": "wait_screen", "screen": "MainMenu", "timeout_ms": 60000},
+    {"op": "shot", "name": "main-menu"},
+    {"op": "assert_no_errors"}
+  ]
+}

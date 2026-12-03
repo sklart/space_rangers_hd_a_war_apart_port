@@ -65,7 +65,7 @@ std::array<std::size_t,4> ReadReferenceHeapResources(){
     }
     return {busy_bytes/1024,committed_bytes/1024,observed,count-observed};
 }
-void CaptureOriginalMapFrame(){
+static void CaptureReferenceFrame(bool standard_viewport){
     namespace p=srhd_awa::matrixgame::platform3g;
     ComOwner<IDirect3DSurface9> source,copy;
     p::CheckDeviceResult(frame_device->GetRenderTarget(0,&source.p),"frame GetRenderTarget");
@@ -74,9 +74,10 @@ void CaptureOriginalMapFrame(){
     ComOwner<IDirect3DSurface9> depth;
     p::CheckDeviceResult(frame_device->GetDepthStencilSurface(&depth.p),"frame depth target");
     D3DSURFACE_DESC depth_desc{};p::CheckDeviceResult(depth.p->GetDesc(&depth_desc),"frame depth descriptor");
-    if(viewport.X || viewport.Y || viewport.Width!=800 || viewport.Height!=600 ||
-       depth_desc.Width!=800 || depth_desc.Height!=600)throw std::runtime_error("frame viewport/depth extent mismatch");
-    if(description.Width!=800 || description.Height!=600 ||
+    if(viewport.X || viewport.Y || viewport.Width!=description.Width || viewport.Height!=description.Height ||
+       depth_desc.Width!=description.Width || depth_desc.Height!=description.Height)
+        throw std::runtime_error("frame viewport/depth extent mismatch");
+    if((standard_viewport && (description.Width!=800 || description.Height!=600)) ||
        (description.Format!=D3DFMT_A8R8G8B8 && description.Format!=D3DFMT_X8R8G8B8))throw std::runtime_error("frame target extent/format mismatch");
     p::CheckDeviceResult(frame_device->CreateOffscreenPlainSurface(description.Width,description.Height,description.Format,D3DPOOL_SYSTEMMEM,&copy.p,nullptr),"frame system surface");
     p::CheckDeviceResult(frame_device->GetRenderTargetData(source.p,copy.p),"actual framebuffer readback");
@@ -92,6 +93,8 @@ void CaptureOriginalMapFrame(){
     p::CheckDeviceResult(D3DXSaveSurfaceToFileW(name.c_str(),D3DXIFF_PNG,copy.p,nullptr,nullptr),"save original map snapshot");
     std::printf("actual map framebuffer readback: %ux%u distinct_rgb=%zu snapshot=%ls\n",description.Width,description.Height,colors.size(),name.c_str());
 }
+void CaptureOriginalMapFrame(){CaptureReferenceFrame(true);}
+void CaptureHostViewBattleFrame(){CaptureReferenceFrame(false);}
 static LONG CALLBACK TraceEngineException(EXCEPTION_POINTERS* info){
     if(info->ExceptionRecord->ExceptionCode==0xe06d7363u || info->ExceptionRecord->ExceptionCode==EXCEPTION_ACCESS_VIOLATION){
         void* stack[24]{};const auto count=CaptureStackBackTrace(0,24,stack,nullptr);

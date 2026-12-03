@@ -17,6 +17,9 @@ import uuid
 import zlib
 
 from switch_save_preview_probe import read_header
+from hostview.input import send as send_pad, wait_ack as wait_pad_ack
+from hostview.session import focus_graph
+from hostview.assertions import completed_quests
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'port/switch/build/e2e5-host-game/optimized'
@@ -105,6 +108,9 @@ def main():
                         help='Resave an unsuffixed manual fixture with its existing name and verify collision handling')
     parser.add_argument('--expect-checkpoint', type=Path, help='Compare the loaded state to a prior route result')
     parser.add_argument('--label', help='Separate result folder under build/e2e515')
+    parser.add_argument('--route-output', type=Path, help='Use a new isolated result directory under build')
+    parser.add_argument('--hostview-captures', action='store_true', help='Capture manager/settings entry for HostView')
+    parser.add_argument('--fixture-seed', type=int, help='Use a fixed generation seed in an isolated host run')
     parser.add_argument('--scene-cycles', type=int, default=0, help='After campaign takeoff, repeat real ship/menu/modal/return transitions with requested frame captures')
     parser.add_argument('--planet-cycles', type=int, default=0, help='After loading a copied docked save, visit equipment/goods/info/hangar/planet via real pad actions')
     parser.add_argument('--ship-inventory', action='store_true',
@@ -164,6 +170,8 @@ def main():
     parser.add_argument('--planet-departure', action='store_true',
                         help='Load a verified uninhabited planet save and take off via the original UI')
     args = parser.parse_args()
+    if args.fixture_seed is not None and not 1 <= args.fixture_seed <= 2_147_483_647:
+        parser.error('--fixture-seed is outside 1..2147483647')
     if args.campaign_arcade_fixture:
         args.campaign = args.save = True
     if args.arcade_selector or args.arcade_weapons:
@@ -315,6 +323,10 @@ def main():
         OUTPUT = ROOT / 'build/console-experience/quest-route'
     if args.label:
         OUTPUT = ROOT / 'build/e2e515' / args.label
+    if args.route_output:
+        OUTPUT = args.route_output.resolve()
+        if (ROOT / 'build').resolve() not in OUTPUT.parents or OUTPUT.exists():
+            parser.error('--route-output requires a new directory under build')
     stage = OUTPUT / 'runs' / uuid.uuid4().hex
     local_runtime = None
     if args.local_runtime:
@@ -400,6 +412,8 @@ def main():
                SDL_AUDIODRIVER='dummy', LD_LIBRARY_PATH=str((BUILD / 'okgf').resolve()),
                E2E515_HOST_PAD_MAILBOX='1', E2E515_FOCUS_TRACE='1',
                E2E511_HOST_FRAMES=str(frames.resolve()))
+    if args.fixture_seed is not None:
+        env['E2E511_HOST_GENERATION_SEED'] = str(args.fixture_seed)
     if args.campaign:
         env['E2E515_HOST_ROUTE_OSK'] = '1'
     osk_fixture = 'Ёж Switch' if args.resource_text_dialog else (args.info_search or args.journal_entry)
@@ -548,17 +562,7 @@ def main():
                 return ''
 
         def graph():
-            text = read_focus()
-            records = list(re.finditer(r'controller graph scope=(\d+) selected=(\d+) count=(\d+)', text))
-            for match in reversed(records):
-                tail = text[match.end():]
-                if f'controller graph ready scope={match[1]}' in tail:
-                    body = tail[:tail.index(f'controller graph ready scope={match[1]}')]
-                    nodes = [(int(m[1]), tuple(map(int, m[2].split(','))), m[3]) for m in
-                             re.finditer(r'controller node scope=' + match[1] + r' id=(\d+) box=([-\d,]+) name=(\S*)', body)]
-                    if len(nodes) == int(match[3]):
-                        return int(match[1]), int(match[2]), nodes
-            return 0, 0, []
+            return focus_graph(read_focus())
 
         def state():
             scope, selected, nodes = graph()
@@ -568,25 +572,11 @@ def main():
             nonlocal sequence
             sequence += 1
             at = 0 if switch_effective else len(lines())
-            temporary = stage / 'pad-input.tmp'
-            axes = ''.join(f' {coordinates[0]} {coordinates[1]}' for coordinates in (touch, stick)
-                           if coordinates is not None)
-            temporary.write_text(f'{sequence} {mask}{axes}\n')
-            temporary.replace(stage / 'pad-input.txt')
+            send_pad(stage, sequence, mask, touch, stick)
             if switch_effective:
-                def acknowledged(text):
-                    try:
-                        return (stage/'pad-ack.txt').read_text().strip()==f'{sequence} {mask}'
-                    except OSError as error:
-                        if error.errno not in (errno.ENODATA,errno.ENOENT):raise
-                        return False
                 # Do not read the potentially multi-MiB asynchronous journal
                 # while a navigation key is held; even reads can exceed repeat delay.
-                deadline=time.monotonic()+ack_timeout
-                while not acknowledged(''):
-                    if process.poll() is not None or time.monotonic()>deadline:
-                        raise RuntimeError(f'raw HID consumption acknowledgement failed: sequence={sequence} mask={mask}')
-                    time.sleep(.005)
+                wait_pad_ack(stage, process, sequence, mask, ack_timeout)
                 time.sleep(duration)
                 return
             wait(lambda text: f'HOST raw pad sequence={sequence} mask={mask}' in text, 'raw HID delivery')
@@ -635,10 +625,7 @@ def main():
                 if process.poll() is not None:
                     break
                 sequence += 1
-                temporary = stage / 'pad-input.tmp'
-                coordinates = f' {touch[0]} {touch[1]}' if touch and mask else ''
-                temporary.write_text(f'{sequence} {mask}{coordinates}\n')
-                temporary.replace(stage / 'pad-input.txt')
+                send_pad(stage, sequence, mask, touch if mask else None)
                 if not mask:
                     # Quit has already stopped the input loop. Publish the
                     # release, but verify completion by process exit instead.
@@ -849,6 +836,8 @@ def main():
             at = len(lines()); pulse(1)
             wait(lambda text: 'screen dispatch id=23 ' in text[at:] and
                  any(re.fullmatch(r'Slot\d+Edit', node[2]) for node in graph()[2]), 'original manual save UI')
+            if args.hostview_captures:
+                capture(23, 'save-manager')
             editable = [node for node in graph()[2] if re.fullmatch(r'Slot\d+Edit', node[2])]
             target = 'Slot1Edit' if args.resave_existing else min(editable, key=lambda node: node[1][1])[2]
             select(target)
@@ -1099,16 +1088,11 @@ def main():
                 report.update(status='PASS', quest_answers=args.quest_answers, quest_outcome='failure',
                               scope='original standalone quest through RawInput and return without success')
                 return
-            data = completion.read_bytes()
-            checksum, count = struct.unpack_from('<Ii', data)
-            if count <= 0 or count % 2 or len(data) != 8 + count * 4 or zlib.crc32(data[4:]) != checksum:
-                raise RuntimeError('Invalid original quest completion record')
-            entries = struct.unpack_from(f'<{count}i', data, 8)
-            completed = [i for i, status in enumerate(entries[1::2]) if status == 1]
+            completed = completed_quests(completion)
             if len(completed) != 1:
                 raise RuntimeError('Original quest did not record exactly one success')
             report.update(status='PASS', quest_id=completed[0], quest_answers=args.quest_answers, quest_outcome='success',
-                          quest_completion_sha256=hashlib.sha256(data).hexdigest(),
+                          quest_completion_sha256=hashlib.sha256(completion.read_bytes()).hexdigest(),
                           scope='original quest through RawInput and persisted success')
 
         def travel_for_quest(star_id, planet_id, label, *, refuel=False):
@@ -1671,6 +1655,8 @@ def main():
                         return parent
 
                     parent = open_preferences()
+                    if args.hostview_captures:
+                        capture(1, 'controller-settings')
                     # The mailbox acknowledges a consumed press. Release immediately
                     # so host scheduling delays cannot push a single step into repeat.
                     pulse(8, duration=0)  # deadzone
@@ -1804,7 +1790,8 @@ def main():
             else:
                 slots = ('Slot0', 'Slot1') if args.corrupt_save_recovery else ('Slot0',)
                 open_load_manager(*slots)
-                if args.planet_cycles: capture(23, 'load-manager')
+                if args.planet_cycles or args.hostview_captures:
+                    capture(23, 'load-manager')
                 if args.corrupt_save_recovery:
                     reject_corrupt_save()
                 if args.delete_save:
@@ -1835,7 +1822,9 @@ def main():
                 pulse(1)
                 select('ButLoad')
                 at = len(lines())
-                pulse(1)
+                # The input loop may pause while the load screen fetches its GI
+                # and the worker restores the copied slot under a CPU quota.
+                pulse(1, release_ack_timeout=90)
                 wait(lambda text: 'screen dispatch id=24 ' in text[at:] and restored_screen(text),
                      'fresh-process original load and gameplay', 90)
                 wait(lambda text: any(row['phase'] == 'load' for row in checkpoints()), 'loaded world checkpoint')

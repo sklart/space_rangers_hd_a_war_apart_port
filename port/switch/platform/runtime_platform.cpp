@@ -6,6 +6,9 @@
 #if defined(__SWITCH__) || defined(E2E5_HOST_SDL_WINDOW)
 #include <SDL2/SDL.h>
 #endif
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+#include "hostview_sdl.hpp"
+#endif
 #if defined(__SWITCH__)
 #include <switch.h>
 #endif
@@ -45,8 +48,12 @@ bool CreateMainWindow(State* state, std::string* error) {
   // keep SDL input services but register only the logical Win32 window here.
   if (!renderer_platform::CurrentRgb565Presenter()) {
 #endif
+  std::uint32_t window_flags = SDL_WINDOW_SHOWN;
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+  if (hostview_sdl::Enabled()) window_flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
   SDL_Window* window = SDL_CreateWindow("Space Rangers HD: A War Apart", SDL_WINDOWPOS_CENTERED,
-      SDL_WINDOWPOS_CENTERED, 1280, 720, SDL_WINDOW_SHOWN);
+      SDL_WINDOWPOS_CENTERED, 1280, 720, window_flags);
   if (!window) {
     if (error) *error = SDL_GetError();
     std::fprintf(stderr,"SDL_CreateWindow failed: %s\n",SDL_GetError());
@@ -83,6 +90,9 @@ void ShutdownPlatformServices(State* state) {
   if (state->window_token) win32_compat::UnregisterMainWindow(state->window_token);
 #endif
 #if defined(__SWITCH__) || defined(E2E5_HOST_SDL_WINDOW)
+#if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+  if (hostview_sdl::Enabled()) hostview_sdl::input.Close();
+#endif
   if (state->native_window) SDL_DestroyWindow(static_cast<SDL_Window*>(state->native_window));
   if (state->services_initialized) SDL_Quit();
 #endif
