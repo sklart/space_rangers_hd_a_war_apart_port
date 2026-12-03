@@ -100,7 +100,7 @@ source/input hashes, stdout и результаты в отдельный number
 Требуются установленные WSL GCC, ARM64 GCC15/QEMU и Windows MSVC2022.
 SDK: `python tools/matrixgame_current_diagnostic_sdk.py --output-root
 build/matrixgame/e610-copy-r21` — создаёт новый numbered каталог.
-Package: `python tools/matrixgame_e610_freeze.py package --build
+Package: `python tools/matrixgame_renderer_release_evidence.py package --build
 build/matrixgame/e610-copy-r21/1 --source-commit 3282afcd569f84a633108abefbfbf53e3e4bb1a0
 --output dist/matrixgame-e610-switch-test-r21-copy.zip --readme
 docs/matrixgame-e610-copy-r21-readme.ru.md --rangers-root

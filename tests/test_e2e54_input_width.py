@@ -2,7 +2,7 @@ from pathlib import Path
 import sys,unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
-from e2e5_ui_width_overrides import apply
+from ui_pointer_width_overrides import apply
 
 class PayloadTests(unittest.TestCase):
     def test_both_crashing_pointer_producers_and_consumers_are_full_width(self):

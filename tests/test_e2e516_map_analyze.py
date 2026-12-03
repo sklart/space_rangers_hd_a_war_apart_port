@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-spec=importlib.util.spec_from_file_location('map516',Path(__file__).parents[1]/'tools/e2e516_map_analyze.py')
+spec=importlib.util.spec_from_file_location('map516',Path(__file__).parents[1]/'tools/rangers_map_render_analyzer.py')
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 
 class MapEvidenceTests(unittest.TestCase):

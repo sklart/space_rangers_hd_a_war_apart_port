@@ -32,10 +32,10 @@ flags = json.loads((build / 'report.json').read_text())['compile_flags']
 flags = [f for f in flags if not f.startswith(('-O', '-g'))]
 flags += ['-O1', '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
 sys.path.insert(0, str(root / 'tools'))
-from e2e_source_overrides import generated_source
+from source_compat_overrides import generated_source
 objects = []
 replace = {'EC_File', 'EC_FileStream', 'EC_Thread', 'package', 'ec_file_adapter',
-           'e2e5_host_game_main'}
+           'host_game_main'}
 with tempfile.TemporaryDirectory(prefix='e2e58-real-stream-') as temp:
     staging = Path(temp)
     for original in (build / 'link-objects.rsp').read_text().splitlines():
@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix='e2e58-real-stream-') as temp:
         target = staging / f'{len(objects)}.o'
         shutil.copyfile(obj, target)
         objects.append(target)
-    for name in sorted(replace - {'e2e5_host_game_main'}):
+    for name in sorted(replace - {'host_game_main'}):
         if name in {'package', 'ec_file_adapter'}:
             source = root / 'port/switch/platform' / (name + '.cpp')
         else:

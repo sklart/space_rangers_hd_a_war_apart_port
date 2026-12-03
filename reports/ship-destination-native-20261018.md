@@ -63,7 +63,7 @@ GetDword/SetDword с сохранением типа integer destination. Обы
 регрессия также прошла; Python tool regressions — 25/25.
 
 ```text
-python3 tools/e2e5_host_game_build.py --profile optimized --jobs 2
+python3 tools/host_game_build.py --profile optimized --jobs 2
 python3 tests/probe_e2e59_film_history.py --ship-destination
 python3 tests/probe_e2e59_film_history.py --width
 ```

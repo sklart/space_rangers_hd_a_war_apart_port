@@ -3,8 +3,8 @@ import json,os,shlex,shutil,subprocess
 from pathlib import Path
 from matrixgame_standard_nro_audit import ROOT,read,sha,check_hashes
 from matrixgame_legacy_wav_sdk_dependency import members
-from e2e4_script_width_overrides import prepare_script_source_overlay
-from e2e_source_overrides import generated_source
+from script_width_overrides import prepare_script_source_overlay
+from source_compat_overrides import generated_source
 
 def main():
  parent=ROOT/'build/matrixgame/e2e606-caller-presentation/sdk';parent.mkdir(parents=True,exist_ok=True);i=1
@@ -28,7 +28,7 @@ def main():
   command=[str(archive) if s==str(old_archive) else str(interface_archive) if s==str(old_interface) else ('-Wl,-Map='+str(out/'caller-presentation.map')) if s.startswith('-Wl,-Map=') else s for s in command];run(command,'link-retained-native-caller-and-campaign',ROOT/'build/matrixgame/e2e592-native-rangers-interface/sdk')
   nm='C:/devkitPro/devkitA64/bin/aarch64-none-elf-nm.exe';symbols=run([nm,'-g',elf],'symbols');assert not any(' U ' in line for line in symbols.splitlines());assert 'RangersCallerPresentation' in symbols and 'NativeRangersCanvas' in symbols
   elf_header=run(['C:/devkitPro/devkitA64/bin/aarch64-none-elf-readelf.exe','-h',elf],'header');assert 'AArch64' in elf_header
-  sources=[header,caller,interface,source,ROOT/'port/matrixgame/native-engine/rangers_caller_presentation.hpp',ROOT/'port/matrixgame/native-engine/CMakeLists.txt',ROOT/'tools/matrixgame_campaign_caller_overrides.py',ROOT/'tools/e2e_source_overrides.py',ROOT/'tools/e2e5_host_game_build.py',Path(__file__).resolve()];hashes={k:v for k,v in prior['dependency_objects_sha256'].items() if Path(k).name!='Robot.o'};hashes[str(robot.relative_to(ROOT))]=sha(robot);check_hashes(hashes)
+  sources=[header,caller,interface,source,ROOT/'port/matrixgame/native-engine/rangers_caller_presentation.hpp',ROOT/'port/matrixgame/native-engine/CMakeLists.txt',ROOT/'tools/matrixgame_campaign_caller_overrides.py',ROOT/'tools/source_compat_overrides.py',ROOT/'tools/host_game_build.py',Path(__file__).resolve()];hashes={k:v for k,v in prior['dependency_objects_sha256'].items() if Path(k).name!='Robot.o'};hashes[str(robot.relative_to(ROOT))]=sha(robot);check_hashes(hashes)
   result.update(status='PASS PRODUCTION FRUN CALLER DISPATCH/NATIVE OWNER SDK COMPILE/RETAINED LINK; ZERO STRONG UNDEFINED; NOT RUN',sources_sha256={str(p.relative_to(ROOT)):sha(p) for p in sources},dependency_objects_sha256=hashes,archive_path=str(archive.relative_to(ROOT)),dependency_archive_sha256=sha(archive),archive_members_sha256=after,changed_members=['Robot.o'],native_interface_archive_members_sha256=after_interface,artifacts={str(p.relative_to(ROOT)):{'sha256':sha(p),'bytes':p.stat().st_size} for p in (*objects,robot,archive,interface_archive,elf,out/'caller-presentation.map')},preserved_E604_link_inputs_sha256=saved['all_link_inputs_sha256'],preserved_previous_NRO_sha256=saved['protected_previous_NRO_sha256'])
   check_hashes(result['sources_sha256']);check_hashes(saved['all_link_inputs_sha256']);check_hashes(saved['protected_previous_NRO_sha256']);assert members(old_archive)==before and members(old_interface)==before_interface
  finally:(out/'result.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')

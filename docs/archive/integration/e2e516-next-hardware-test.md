@@ -33,8 +33,8 @@ HARDWARE PENDING. Настройки Atmosphère, HOC/sys-clk и частоты 
 Анализ на ПК из папки `analysis/`:
 
 ```text
-python e2e515_perf_analyze.py --game COPIED_LOGS/perf515.csv --stage-log COPIED_LOGS/perf515-stage.log --screen 21 --out NEW_ARCADE_ANALYSIS
-python e2e515_scene_analyze.py --log COPIED_LOGS/perf515-stage.log --images COPIED_LOGS --out NEW_SCENE_ANALYSIS
+python switch_performance_analyzer.py --game COPIED_LOGS/perf515.csv --stage-log COPIED_LOGS/perf515-stage.log --screen 21 --out NEW_ARCADE_ANALYSIS
+python scene_performance_analyzer.py --log COPIED_LOGS/perf515-stage.log --images COPIED_LOGS --out NEW_SCENE_ANALYSIS
 ```
 
 Снимки показывают CPU-буфер перед SDL upload, а не GPU readback. Изменение

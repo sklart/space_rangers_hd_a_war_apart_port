@@ -93,7 +93,7 @@ LeakSanitizer failure не должен проходить. Partial audit фик
 повторно не компилировался; новые owner/data/generator/probe TUs
 инструментированы, остальные оригинальные зависимости — частично.
 
-Дополнительно проверен штатный `e2e_source_overrides.generated_source` на
+Дополнительно проверен штатный `source_compat_overrides.generated_source` на
 неизменённом upstream fGameSettings.cpp: он действительно выдаёт native
 sizeof allocation ровно в одном исходном месте. Генераторный gate сохранён
 в `fixture/production-pipeline/result.json`; это отдельная проверка генерации

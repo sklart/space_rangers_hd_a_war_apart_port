@@ -1,8 +1,8 @@
 """Compile original Rangers and portable services for a new MSVC reference."""
 import argparse,concurrent.futures,hashlib,json,shutil,subprocess
 from pathlib import Path
-from e2e_runtime_overrides import prepare_runtime_overlay
-from e2e_dat_cleanup import apply as dat_cleanup
+from runtime_compat_overrides import prepare_runtime_overlay
+from staged_game_data_cleanup import apply as dat_cleanup
 from matrixgame_windows_host_env import environment,compiler
 ROOT=Path(__file__).resolve().parents[1];BASE=ROOT/'build/matrixgame/windows-reference-rebuild-20261123'
 def sha(path):
@@ -58,7 +58,7 @@ def main():
   flags += ['/I'+str(p) for p in includes]
   units=[];source_hashes={}
   for unit in report['compiled_units']:
-   if unit['original']=='tools/e2e5_host_game_main.cpp':continue
+   if unit['original']=='tools/host_game_main.cpp':continue
    original=unit['original'];source=ROOT/unit['effective'].replace('\\','/')
    assert source.is_file(),source;source_hashes[unit['effective']]=sha(source)
    if args.host_report and source_hashes[unit['effective']]!=report['compiled_sources_sha256'][unit['effective']]:

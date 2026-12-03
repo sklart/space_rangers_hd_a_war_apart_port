@@ -107,7 +107,7 @@ Runner сохраняет frozen r22 CPP/header, actual gather, wrapper, hashes 
 в новый numbered каталог; тестовая сборка использует versioned header по variant.
 SDK: `python tools/matrixgame_current_diagnostic_sdk.py --output-root
 build/matrixgame/e610-guard-r23` — создаётся новый numbered каталог.
-Package: `python tools/matrixgame_e610_freeze.py package --build
+Package: `python tools/matrixgame_renderer_release_evidence.py package --build
 build/matrixgame/e610-guard-r23/1 --source-commit 0d31db18d16e34a68d219c8a7ed26d3d8e268d70
 --output dist/matrixgame-e610-switch-test-r23-guard.zip --readme
 docs/matrixgame-e610-guard-r23-readme.ru.md --rangers-root

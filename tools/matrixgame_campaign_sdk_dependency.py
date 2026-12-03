@@ -25,7 +25,7 @@ def main():
   changed=[name for name in before if before[name]!=after[name]];assert changed==['fGameSettings.o'] and after['fGameSettings.o']==sha(obj)
   objects=dict(prior['dependency_objects_sha256']);key=next(k for k in objects if Path(k).name=='fGameSettings.o');del objects[key];objects[str(obj.relative_to(ROOT))]=sha(obj)
   check_hashes(objects);assert sha(old)==prior['dependency_archive_sha256']
-  result.update(status='PASS; SDK ORIGINAL CAMPAIGN GENERATOR COMPILE; ONE OF 378 MEMBERS REPLACED; NOT RUN',dependency_objects_sha256=objects,dependency_archive_sha256=sha(archive),archive_path=str(archive.relative_to(ROOT)),old_archive_sha256=sha(old),archive_members_sha256=after,changed_members=changed,source_sha256={str(p.relative_to(ROOT)):sha(p) for p in (source,original,ROOT/'tools/matrixgame_campaign_overrides.py',ROOT/'tools/e2e_source_overrides.py',Path(__file__).resolve())})
+  result.update(status='PASS; SDK ORIGINAL CAMPAIGN GENERATOR COMPILE; ONE OF 378 MEMBERS REPLACED; NOT RUN',dependency_objects_sha256=objects,dependency_archive_sha256=sha(archive),archive_path=str(archive.relative_to(ROOT)),old_archive_sha256=sha(old),archive_members_sha256=after,changed_members=changed,source_sha256={str(p.relative_to(ROOT)):sha(p) for p in (source,original,ROOT/'tools/matrixgame_campaign_overrides.py',ROOT/'tools/source_compat_overrides.py',Path(__file__).resolve())})
  finally:
   path=BASE/'result.json';i=1
   while path.exists():path=BASE/f'result-{i}.json';i+=1

@@ -40,7 +40,7 @@ def main():
   old_members=members(old_archive);new_members=members(archive);assert set(old_members)==set(new_members)
   changed=[k for k in old_members if old_members[k]!=new_members[k]];assert changed==['EC_CacheSound.o'] and new_members['EC_CacheSound.o']==sha(obj)
   objects=dict(prior['dependency_objects_sha256']);key=next(k for k in objects if Path(k).name=='EC_CacheSound.o');del objects[key];objects[str(obj.relative_to(ROOT))]=sha(obj)
-  result.update(status='PASS; SDK LEGACY WAV LOADER COMPILED; ONE OF 378 ORIGINAL HOST OBJECTS REPLACED; NOT RUN',dependency_objects_sha256=objects,dependency_archive_sha256=sha(archive),archive_path=str(archive.relative_to(ROOT)),old_archive_sha256=sha(old_archive),archive_members_sha256=new_members,changed_members=changed,source_sha256={str(p.relative_to(ROOT)):sha(p) for p in (source,original,ROOT/'port/switch/platform/e2e4_wav.hpp',ROOT/'tools/e2e_source_overrides.py',Path(__file__).resolve())})
+  result.update(status='PASS; SDK LEGACY WAV LOADER COMPILED; ONE OF 378 ORIGINAL HOST OBJECTS REPLACED; NOT RUN',dependency_objects_sha256=objects,dependency_archive_sha256=sha(archive),archive_path=str(archive.relative_to(ROOT)),old_archive_sha256=sha(old_archive),archive_members_sha256=new_members,changed_members=changed,source_sha256={str(p.relative_to(ROOT)):sha(p) for p in (source,original,ROOT/'port/switch/platform/e2e4_wav.hpp',ROOT/'tools/source_compat_overrides.py',Path(__file__).resolve())})
  finally:
   with (BASE/'result.json').open('x',encoding='utf-8') as stream:json.dump(result,stream,indent=2);stream.write('\n')
  print(result['status'])

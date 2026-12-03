@@ -4,7 +4,7 @@ import os
 import subprocess
 from pathlib import Path
 from matrixgame_standard_nro_audit import ROOT,read,sha,check_hashes
-from e2e_dat_cleanup import apply as dat_cleanup
+from staged_game_data_cleanup import apply as dat_cleanup
 BASE=ROOT/'build/matrixgame/e2e573-rangers-data/sdk-final'
 
 def main():
@@ -13,7 +13,7 @@ def main():
     check_hashes(prior['archive_objects_sha256']);check_hashes(prior['dependency_sha256'])
     protected={name:value['sha256'] for name,value in prior['artifacts'].items()};check_hashes(protected)
     sources=[ROOT/'port/matrixgame/native'/name for name in ('CMakeLists.txt','engine_callbacks.cpp','engine_callbacks.hpp','rangers_bridge.cpp','rangers_host_callbacks.cpp','rangers_audio_session.cpp','rangers_audio_session.hpp','rangers_music_session.cpp','rangers_music_session.hpp','rangers_data_session.cpp','rangers_data_session.hpp')]
-    sources += [ROOT/'tests/probe_matrixgame_rangers_owned_host.cpp',Path(__file__).resolve(),ROOT/'tools/e2e_dat_cleanup.py',ROOT/'tools/e2e_source_overrides.py']
+    sources += [ROOT/'tests/probe_matrixgame_rangers_owned_host.cpp',Path(__file__).resolve(),ROOT/'tools/staged_game_data_cleanup.py',ROOT/'tools/source_compat_overrides.py']
     before={str(path.relative_to(ROOT)):sha(path) for path in sources}
     env=dict(os.environ,DEVKITPRO='C:/devkitPro',DEVKITA64='C:/devkitPro/devkitA64')
     def run(command,label):

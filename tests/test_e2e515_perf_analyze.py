@@ -9,7 +9,7 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
-from e2e515_perf_analyze import analyze,sysclk,timestamp
+from switch_performance_analyzer import analyze,sysclk,timestamp
 
 class Analysis(unittest.TestCase):
     def setUp(self):
@@ -82,7 +82,7 @@ class Analysis(unittest.TestCase):
     def test_cli_graphs_and_inputs_unchanged(self):
         before={p:p.read_bytes() for p in [self.game,self.clock,self.log]}
         out=self.root/'analysis'
-        subprocess.run([sys.executable,str(ROOT/'tools/e2e515_perf_analyze.py'),'--game',str(self.game),
+        subprocess.run([sys.executable,str(ROOT/'tools/switch_performance_analyzer.py'),'--game',str(self.game),
             '--sys-clk-csv',str(self.clock),'--stage-log',str(self.log),'--out',str(out)],check=True,stdout=subprocess.DEVNULL)
         self.assertTrue((out/'performance.png').is_file());self.assertTrue((out/'report.md').is_file())
         self.assertEqual(json.loads((out/'summary.json').read_text())['matched_frames'],2)

@@ -1,7 +1,7 @@
 """Build the two production units requiring a completed pre-battle save."""
 import hashlib, json, os, shutil, subprocess
 from pathlib import Path
-from e2e_source_overrides import generated_source
+from source_compat_overrides import generated_source
 from matrixgame_legacy_wav_sdk_dependency import members
 
 ROOT = Path(__file__).resolve().parents[1]

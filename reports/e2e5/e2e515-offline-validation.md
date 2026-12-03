@@ -36,7 +36,7 @@ SHA-256 `8837b62d493b6ae7b74bb22fd4e857cffe89553dfb15b0fd45c57856edbdfdbd`.
   `218115a72fa9c5d43269f4ca84a8596a0bcb82f1`; upstream не редактируется.
 - `build/e2e515/data-baseline.json`: восемь найденных оригинальных файлов
   (пользовательское дерево saves и G:/pack*.zip), размеры и потоковые SHA-256.
-  Повторная проверка PASS. Скрипт `tools/e2e515_data_baseline.py` не пишет в эти пути
+  Повторная проверка PASS. Скрипт `tools/game_data_baseline.py` не пишет в эти пути
   и не перезаписывает baseline при расхождении. При временном отказе сети lookup
   не препятствует фиксации данных, но отмечается UNAVAILABLE, а не live PASS.
 
@@ -92,12 +92,12 @@ headers; -isystem сохранил строгую проверку собств�
 
 ```sh
 python3 tools/e2e515_input_tests.py --sanitize
-python3 tools/e2e_win32_host_test.py --only window-message-input --sanitize
-python3 tools/e2e515_engine_tests.py
+python3 tools/win32_compat_host_test.py --only window-message-input --sanitize
+python3 tools/campaign_engine_tests.py
 ```
 
 После preflight Save ON и наличия `compile-flags.txt` этого SDK-профиля:
-`py -3 tools/e2e515_sdk_input_probe.py`. Инструмент берёт настоящие release flags,
+`py -3 tools/switch_input_compile_probe.py`. Инструмент берёт настоящие release flags,
 проверяет effective manifest/оба lifecycle sites, сохраняет исходные/object/header
 SHA-256; старый PASS инвалидируется перед запуском. Он не создаёт NRO и не
 выдаёт objects за полный link. Первая попытка вне подходящей среды с отсутствующим
@@ -152,7 +152,7 @@ SDK source/header SHA повторно сопоставлены с сохран�
 Воспроизведение ресурсного маршрута (Linux/WSL, законные локальные assets и копии CFG):
 
 ```sh
-python3 tools/e2e515_main_route.py --game-root /path/to/game --config-root /path/to/copied/config
+python3 tools/campaign_main_route.py --game-root /path/to/game --config-root /path/to/copied/config
 ```
 
 Процедура копирует настройки в отдельный stage, сохраняет hashes, log/frame data и
@@ -202,7 +202,7 @@ R3 открывает штатный GI_MessageBox для профиля, deadzo
 - SHA исходных восьми пользовательских файлов/архивов повторно совпали;
   pinned submodules чистые. Push не выполняется.
 
-tools/e2e515_controller_route.py запускает отдельную копию host ELF с настоящими
+tools/campaign_controller_route.py запускает отдельную копию host ELF с настоящими
 ресурсами и копиями CFG. Единственный driver — mailbox RawInput; legacy
 PostHostKey/PostHostLeftClick в этом режиме не запускается. Диагностические graph
 snapshots создаёт UI thread; driver не читает живые игровые объекты. Пять циклов
@@ -222,7 +222,7 @@ Cursor, L3→native NewGame→B, R3→X→Confirm возвращает все de
 Код и адресные тесты зафиксированы локально:
 `cc70493a18367d46b795059ec81223d6751118b4`. Push не выполнялся.
 
-Добавлен --campaign в tools/e2e515_controller_route.py. Этот режим отдельно
+Добавлен --campaign в tools/campaign_controller_route.py. Этот режим отдельно
 проходит настоящий ProgramMain, главную кнопку New, поле PlayerName, Ok,
 генерацию мира, Continue, диалог персонажа, ангар и ButTakeOff. Путь между
 controls планируется по опубликованному UI graph, но каждый шаг D-pad и каждый
@@ -308,8 +308,8 @@ graph snapshot теперь заменена отдельным focus.txt с ato
 Воспроизведение после сборки optimized host (пути к законным assets и копиям CFG):
 
 ```sh
-python3 tools/e2e515_controller_route.py --campaign --save --game-root /path/to/game --config-root /path/to/copied/config
-python3 tools/e2e515_controller_route.py --load-save /path/inside/build/Проба\ Ёж.sav --game-root /path/to/game --config-root /path/to/copied/config
+python3 tools/campaign_controller_route.py --campaign --save --game-root /path/to/game --config-root /path/to/copied/config
+python3 tools/campaign_controller_route.py --load-save /path/inside/build/Проба\ Ёж.sav --game-root /path/to/game --config-root /path/to/copied/config
 ```
 
 | Требование ТЗ | Состояние |
@@ -414,9 +414,9 @@ screen-context, native-focus (`build/e2e515/engine-tests/result.json`).
 Воспроизведение на host (законные ресурсы и копия CFG отдельно):
 
 ```sh
-python3 tools/e2e515_save_faults.py --old build/e2e514/recovered/Recovered-turn-346.sav --new '<полный путь нового сейва внутри build>'
-python3 tools/e2e515_controller_route.py --load-save build/e2e514/recovered/Recovered-turn-346.sav --advance-turns 3 --resave-name 'Повтор Ёж 515' --fail-save-once --label real346-retry --game-root '/path/to/game' --config-root '/path/to/copied/config'
-python3 tools/e2e515_controller_route.py --load-save '<manual_save_path из result.json>' --expect-checkpoint build/e2e515/real346-retry/result.json --label real349-retry-reload --game-root '/path/to/game' --config-root '/path/to/copied/config'
+python3 tools/save_fault_fixtures.py --old build/e2e514/recovered/Recovered-turn-346.sav --new '<полный путь нового сейва внутри build>'
+python3 tools/campaign_controller_route.py --load-save build/e2e514/recovered/Recovered-turn-346.sav --advance-turns 3 --resave-name 'Повтор Ёж 515' --fail-save-once --label real346-retry --game-root '/path/to/game' --config-root '/path/to/copied/config'
+python3 tools/campaign_controller_route.py --load-save '<manual_save_path из result.json>' --expect-checkpoint build/e2e515/real346-retry/result.json --label real349-retry-reload --game-root '/path/to/game' --config-root '/path/to/copied/config'
 ```
 
 ## Пакет 7: настоящая арена, смерть, взрыв и slow callbacks
@@ -424,7 +424,7 @@ python3 tools/e2e515_controller_route.py --load-save '<manual_save_path из res
 Добавлены только diagnostic observer/header и host builder/runner; нового
 исправления игровой механики или оптимизации в этом пакете нет.
 `tests/e2e515_arcade_observer.hpp` вызывается из трёх disposable translation units,
-`tools/e2e515_arcade_probe.py` линкует их с остальной полной host-игрой.
+`tools/arcade_runtime_probe.py` линкует их с остальной полной host-игрой.
 Смертельный удар на тике 50 проходит настоящий ApplyDamage; DefeatPanel появляется
 из оригинального countdown, ExplosionComplete вызывается исходной анимацией.
 

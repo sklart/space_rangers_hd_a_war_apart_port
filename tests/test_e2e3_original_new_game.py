@@ -15,7 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / "upstream/cpp/src"
 sys.path.insert(0, str(ROOT))
-from tools.e2e_source_overrides import generated_source  # noqa: E402
+from tools.source_compat_overrides import generated_source  # noqa: E402
 
 
 def method(source: str, signature: str, following: str) -> str:

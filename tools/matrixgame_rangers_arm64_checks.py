@@ -52,7 +52,7 @@ def main():
   run(['cmake','--build',BASE/'okgf','-j','4'],'build-okgf')
   report=read(HOST/'report.json');units=[]
   for unit in report['compiled_units']:
-   if unit['original']=='tools/e2e5_host_game_main.cpp':continue
+   if unit['original']=='tools/host_game_main.cpp':continue
    source=path(unit['effective'])
    if source.name in ('EC_BlockPar.cpp','EC_Data.cpp'):source=ROOT/'build/matrixgame/e2e573-rangers-data/host-final/source'/source.name
    category='original' if unit['original'].startswith('upstream/') else 'platform'

@@ -67,7 +67,7 @@ GI в ошибочном аппаратном переходе, по-прежн�
 Запуск в WSL из корня репозитория:
 
 ```sh
-python3 tools/e2e555_cache_contract.py
+python3 tools/gi_cache_resource_contract.py
 ```
 
 Команды, логи шести сценариев, frozen object и binary находятся в

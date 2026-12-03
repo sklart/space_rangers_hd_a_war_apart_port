@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 sys.path.insert(0, str(Path('tools').resolve()))
-from e2e56_cache_overrides import apply
+from cache_exception_safety_overrides import apply
 
 text = apply(Path('upstream/cpp/src/EC_Cache.cpp').read_text(encoding='utf-8'))
 def body(marker):

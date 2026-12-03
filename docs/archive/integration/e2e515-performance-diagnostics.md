@@ -163,7 +163,7 @@ context.csv, log.txt и log.flag. Ранее приведённый катало
 Скрипт читает входы, записывает результат только в новый каталог:
 
 ```powershell
-py -3 tools/e2e515_perf_analyze.py --game run-B/perf515.csv --stage-log run-B/perf515-stage.log --sys-clk-csv run-B/context.csv --sys-clk-log run-B/log.txt --out build/e2e515/run-B-analysis
+py -3 tools/switch_performance_analyzer.py --game run-B/perf515.csv --stage-log run-B/perf515-stage.log --sys-clk-csv run-B/context.csv --sys-clk-log run-B/log.txt --out build/e2e515/run-B-analysis
 ```
 
 Параметры sys-clk необязательны. Для графиков нужен matplotlib в используемом
@@ -198,9 +198,9 @@ CPU, GPU, backlog, лишняя отрисовка, память либо час
 (старые checked manifests стандартной сборки не заменять):
 
 ```powershell
-py -3 tools/e2e_arm64_build.py --profile release --experimental-e2e4-combined --enable-experimental-saves --no-e2e3-trace --performance-diagnostics --preflight-only
+py -3 tools/legacy_rangers_arm64_build.py --profile release --experimental-e2e4-combined --enable-experimental-saves --no-e2e3-trace --performance-diagnostics --preflight-only
 py -3 tools/audit_win32_surface.py --effective --build-root port/switch/build/e2e-game-perf515 --manifest port/switch/build/e2e-game-perf515/effective-import-manifest.json
-py -3 tools/e2e_arm64_build.py --profile release --experimental-e2e4-combined --enable-experimental-saves --no-e2e3-trace --performance-diagnostics
+py -3 tools/legacy_rangers_arm64_build.py --profile release --experimental-e2e4-combined --enable-experimental-saves --no-e2e3-trace --performance-diagnostics
 ```
 
 Для совершенно пустого build сначала скопировать checked Save ON manifest в

@@ -95,7 +95,7 @@ Runner сохраняет frozen r26 CPP, commands/stdout/source hashes и ре�
 в новый numbered каталог; test корпус и warmup unchanged от r26.
 SDK: `python tools/matrixgame_current_diagnostic_sdk.py --output-root
 build/matrixgame/e610-raster-r27` — создаётся новый numbered каталог.
-Package: `python tools/matrixgame_e610_freeze.py package --build
+Package: `python tools/matrixgame_renderer_release_evidence.py package --build
 build/matrixgame/e610-raster-r27/1 --source-commit b9122aadf9b346f56fc77a019084c3da4510f683
 --output dist/matrixgame-e610-switch-test-r27-raster.zip --readme
 docs/matrixgame-e610-raster-r27-readme.ru.md --rangers-root

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools import e2e5_host_game_probe
+from tools import host_game_probe
 
 
 @unittest.skipUnless(os.name == "posix", "host process fixture uses a POSIX script")
@@ -18,14 +18,14 @@ class HostGameProbeTests(unittest.TestCase):
                "[E2E] screen dispatch id=3 postload=0\n"
                "[E2E] screen Run first frame attempted\n"
                "[E2E] screen dispatch id=5 postload=0\n")
-        self.assertEqual(e2e5_host_game_probe.screen_frames(log), {3})
+        self.assertEqual(host_game_probe.screen_frames(log), {3})
 
     def test_frame_count_belongs_only_to_its_dispatched_screen(self) -> None:
         log = ("[E2E] screen dispatch id=3 postload=0\n"
                "[E2E] screen Run frames=60\n"
                "[E2E] screen dispatch id=20 postload=0\n"
                "[E2E] screen Run frames=2\n")
-        self.assertEqual(e2e5_host_game_probe.screen_frame_milestones(log),
+        self.assertEqual(host_game_probe.screen_frame_milestones(log),
                          {3: {60}, 20: {2}})
 
     def test_timeout_keeps_frame_and_reports_menu_from_full_log(self) -> None:
@@ -45,8 +45,8 @@ class HostGameProbeTests(unittest.TestCase):
             game.mkdir()
             library = base / "lib"
             library.mkdir()
-            with patch.object(e2e5_host_game_probe, "RUNS", base / "runs"):
-                result = e2e5_host_game_probe.run(
+            with patch.object(host_game_probe, "RUNS", base / "runs"):
+                result = host_game_probe.run(
                     binary, game, library, timeout=1, crash_trace=None,
                     continue_after_frame=True)
             self.assertTrue(result["timed_out"])
@@ -70,8 +70,8 @@ class HostGameProbeTests(unittest.TestCase):
             game.mkdir()
             library = base / "lib"
             library.mkdir()
-            with patch.object(e2e5_host_game_probe, "RUNS", base / "runs"):
-                result = e2e5_host_game_probe.run(
+            with patch.object(host_game_probe, "RUNS", base / "runs"):
+                result = host_game_probe.run(
                     binary, game, library, timeout=2, crash_trace=None,
                     continue_after_frame=True)
             self.assertTrue(result["crashed"])
@@ -92,8 +92,8 @@ class HostGameProbeTests(unittest.TestCase):
             game.mkdir()
             library = base / "lib"
             library.mkdir()
-            with patch.object(e2e5_host_game_probe, "RUNS", base / "runs"):
-                result = e2e5_host_game_probe.run(
+            with patch.object(host_game_probe, "RUNS", base / "runs"):
+                result = host_game_probe.run(
                     binary, game, library, timeout=2, crash_trace=None,
                     continue_after_frame=True)
             self.assertEqual(result["status"], "PROCESS_ERROR_AFTER_FIRST_FRAME")

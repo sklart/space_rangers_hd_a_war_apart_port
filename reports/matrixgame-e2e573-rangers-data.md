@@ -43,11 +43,11 @@ audio/music Main/CacheData/CaseConv остаются доступными до d
 до обычного `pas::free(FileObj)`. В TDataEC имеется аналогичная схема владения.
 Очищение только внешних config globals не устраняет эту утечку.
 
-В `tools/e2e_dat_cleanup.py` добавлен узкий generated-source overlay обоих методов:
+В `tools/staged_game_data_cleanup.py` добавлен узкий generated-source overlay обоих методов:
 local resource scope освобождает FileObj/Buf при исключениях; прежние явные точки
 освобождения сохранены и обнуляют pointers. Работа чтения, проверки целостности,
 декодирование и построение trees остаются исходными. Overlay включён в обычный
-`e2e_source_overrides.generated_source`; upstream не редактировался.
+`source_compat_overrides.generated_source`; upstream не редактировался.
 
 Для текущих проверок две прежние effective TUs преобразованы в отдельные port
 копии и пересобраны, включая ASan/UBSan. Новый SDK archive содержит эти два objects

@@ -36,6 +36,6 @@ def main():
   result['stdout']=run([binary,ROOT/'windows/Space Rangers HD A War Apart',runtime],'runtime',out)
   assert 'original_generation_complete=PASS stage=8' in result['stdout'] and 'original_world_worker_cleanup=PASS no_save_load=PASS victory_Gov_return=NOT_RUN' in result['stdout']
   check_hashes(prior['link_inputs_sha256']);check_hashes(prior['sources_sha256'])
-  result.update(status='PASS; PARTIAL WINDOWS ASAN ORIGINAL FULL CAMPAIGN/PLAYER/WORKER/CLEANUP; NO BATTLE/GOV RETURN',flags=flags,sources_sha256={str(p.relative_to(ROOT)):sha(p) for p in [*sources,ROOT/'port/matrixgame/native/rangers_campaign_session.hpp',ROOT/'tests/matrixgame_campaign_probe.inc',ROOT/'tools/matrixgame_campaign_overrides.py',ROOT/'tools/e2e_source_overrides.py',Path(__file__).resolve()]},link_inputs_sha256={str(p):sha(p) for p in inputs},binary_sha256=sha(binary))
+  result.update(status='PASS; PARTIAL WINDOWS ASAN ORIGINAL FULL CAMPAIGN/PLAYER/WORKER/CLEANUP; NO BATTLE/GOV RETURN',flags=flags,sources_sha256={str(p.relative_to(ROOT)):sha(p) for p in [*sources,ROOT/'port/matrixgame/native/rangers_campaign_session.hpp',ROOT/'tests/matrixgame_campaign_probe.inc',ROOT/'tools/matrixgame_campaign_overrides.py',ROOT/'tools/source_compat_overrides.py',Path(__file__).resolve()]},link_inputs_sha256={str(p):sha(p) for p in inputs},binary_sha256=sha(binary))
  finally:(out/'result.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
 if __name__=='__main__':main()

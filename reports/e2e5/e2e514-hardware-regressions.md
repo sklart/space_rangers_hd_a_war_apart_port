@@ -118,7 +118,7 @@ scripts=15), прошёл три хода и сохранил латинский
 Локальный коммит исходников:
 `7546467bcd4a516dd85ff2b6b057666f2a003be1`.
 Команда сборки:
-`py -3.14 tools/e2e_arm64_build.py --profile release --experimental-e2e4-combined --enable-experimental-saves`.
+`py -3.14 tools/legacy_rangers_arm64_build.py --profile release --experimental-e2e4-combined --enable-experimental-saves`.
 **PASS** ARM64 release link, required symbols и локальные аудиты; undefined=0,
 Win32 UNKNOWN=0. Пересобрано 11 объектов с проверкой зависимостей остальных.
 В ELF проверены маркеры нового планировщика, readback publication и scene samples.

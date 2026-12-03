@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from e2e_source_overrides import generated_source  # noqa: E402
+from source_compat_overrides import generated_source  # noqa: E402
 
 
 class ShipSlotOverrideTests(unittest.TestCase):

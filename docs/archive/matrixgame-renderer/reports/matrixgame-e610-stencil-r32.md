@@ -161,7 +161,7 @@ SHA256: `01e60cdbae7b40e1c023f6d3ad13199dbbbc6d5021f1dd887a94be134316926c`.
 | matrixgame-e610-interactive.nro | `270d7df7b81902d8f8a822f9a6f12c868d5f714f65f84cd5f260ad784e258749` | `dc2f1a6259a84ba692ed459ae2fa61bb5f640ec7` |
 
 SDK output: build/matrixgame/e610-stencil-r32/1. Package command:
-`python tools/matrixgame_e610_freeze.py package --build build/matrixgame/e610-stencil-r32/1
+`python tools/matrixgame_renderer_release_evidence.py package --build build/matrixgame/e610-stencil-r32/1
 --source-commit 3d4c8c8a2dbffb60cd0023df9f988d1b206d3324
 --output dist/matrixgame-e610-switch-test-r32-stencil.zip
 --readme docs/matrixgame-e610-stencil-r32-readme.ru.md

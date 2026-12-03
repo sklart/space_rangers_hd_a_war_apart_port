@@ -35,13 +35,13 @@ jobs:
       - name: Verify the portability inventory and host tools
         if: matrix.preset == 'host-fast'
         run: |
-          python3 tools/e2e5_static_audit.py --check --output build/checks/pointer-width-audit.json
+          python3 tools/static_audit.py --check --output build/checks/pointer-width-audit.json
           python3 -m unittest discover -s tests -p test_ci_stage_switch_artifacts.py -v
           python3 -m unittest discover -s tests -p test_e2e5_tools.py -v
           python3 -m unittest discover -s tests -p test_e2e5_generation_compare.py -v
       - name: Report private asset availability
         if: matrix.preset == 'host-fast'
-        run: python3 tools/e2e5_resource_validator.py --output build/checks/resource-validation.json
+        run: python3 tools/resource_validator.py --output build/checks/resource-validation.json
       - uses: actions/upload-artifact@v4
         if: always() && matrix.preset == 'host-fast'
         with:
@@ -142,7 +142,7 @@ jobs:
           PYTHON
       - name: Verify native pointer contracts against compiled Rangers sources
         run: |
-          python3 tools/e2e59_pointer_audit.py --build-root build/ci/switch/rangers \
+          python3 tools/effective_pointer_audit.py --build-root build/ci/switch/rangers \
             --check --output build/ci/switch/pointer-width-audit.json
       - name: Compile and link native deko3d mesh pass without packaging NRO
         run: python3 tools/matrixgame_deko_build.py

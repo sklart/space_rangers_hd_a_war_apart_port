@@ -1,7 +1,7 @@
 """Compile current native host API/real runtime with MSVC before big reference build."""
 import json
 import subprocess
-from e2e_runtime_overrides import prepare_runtime_overlay
+from runtime_compat_overrides import prepare_runtime_overlay
 from pathlib import Path
 from matrixgame_standard_nro_audit import ROOT,sha
 from matrixgame_windows_host_env import environment,compiler

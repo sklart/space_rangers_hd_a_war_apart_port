@@ -50,7 +50,7 @@ Switch-путь полного `SDL_UpdateTexture` в первом диапаз�
 
 ## Проверка реально собранного кода
 
-Добавлен отдельный `--switch-effective` в `e2e5_host_game_build.py`.
+Добавлен отдельный `--switch-effective` в `host_game_build.py`.
 Он использует ARM `effective-source-map.json`, фактический ARM
 `link-objects.rsp` и ARM overlay/runtime headers. `program.cpp` заменён
 host entrypoint; `EC_HsFile.cpp` исключён именно по ARM-линковке,
@@ -432,7 +432,7 @@ full SDL upload/copy/present; добавлялись host-only capture и мет
    это отделит оставшийся ENOSYS-путь от иных причин отказа.
 
 Это инструкция на будущее, не запрос аппаратного прогона сейчас.
-Проверка: `tools/e2e5161_final_audit.py`, результат
+Проверка: `tools/frozen_integration_bundle_audit.py`, результат
 `build/e2e5161/final-audit.json`, function diff/preprocessed inputs рядом.
 Следующий самостоятельный этап — MatrixGame CPU-компоненты; основная
 игра и её неизменяемый ZIP остаются зафиксированными отдельно.

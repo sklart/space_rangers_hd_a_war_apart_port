@@ -1,8 +1,8 @@
 """Verify production-generated affected methods match the compiled SDK cleanup/seed sources."""
 import json
 from pathlib import Path
-from e2e_source_overrides import generated_source
-from e2e4_script_width_overrides import prepare_script_source_overlay
+from source_compat_overrides import generated_source
+from script_width_overrides import prepare_script_source_overlay
 from matrixgame_standard_nro_audit import ROOT,sha
 
 def main():
@@ -42,7 +42,7 @@ def main():
     a=left.index(start);b=left.index(end,a+len(start));c=right.index(start);d=right.index(end,c+len(start));assert left[a:b]==right[c:d],start
     result['methods'].append({'source':name,'method':start.strip(),'generated_matches_compiled_SDK':True})
    for p in (original,input_source,dest,compiled):result['sources_sha256'][str(p.relative_to(ROOT))]=sha(p)
-  for p in (ROOT/'tools/e2e_source_overrides.py',ROOT/'tools/e2e4_script_width_overrides.py',ROOT/'tools/e2e5_host_game_build.py',ROOT/'tools/matrixgame_campaign_cleanup_overrides.py',ROOT/'tools/matrixgame_campaign_snapshot_overrides.py',ROOT/'tools/matrixgame_campaign_revolution_overrides.py',Path(__file__).resolve()):result['sources_sha256'][str(p.relative_to(ROOT))]=sha(p)
+  for p in (ROOT/'tools/source_compat_overrides.py',ROOT/'tools/script_width_overrides.py',ROOT/'tools/host_game_build.py',ROOT/'tools/matrixgame_campaign_cleanup_overrides.py',ROOT/'tools/matrixgame_campaign_snapshot_overrides.py',ROOT/'tools/matrixgame_campaign_revolution_overrides.py',Path(__file__).resolve()):result['sources_sha256'][str(p.relative_to(ROOT))]=sha(p)
   assert len(result['full_source_matches'])==8 and len(result['methods'])==13
   result['status']='PASS; EIGHT PRODUCTION GENERATED SOURCES AND THIRTEEN CAMPAIGN CLEANUP/SEED METHODS MATCH COMPILED SDK INPUTS'
  finally:(out/'result.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')

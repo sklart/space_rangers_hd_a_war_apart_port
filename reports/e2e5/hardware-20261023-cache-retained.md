@@ -27,6 +27,6 @@ nullptr binding не доказывает повторный вывод стар
 Тест фиксирует опасное условие для дальнейшей проверки, не выдавая его за
 найденную первопричину. Основная NRO, frozen ZIP, ресурсы и сейвы не менялись.
 
-Воспроизведение: `python3 tools/e2e523_cache_retained.py` в WSL.
+Воспроизведение: `python3 tools/cache_retained_resource_probe.py` в WSL.
 Результат и команда: [evidence](hardware-20261023-cache-retained.json).
 Host native slice, без нового sanitizer/ARM64/hardware результата.

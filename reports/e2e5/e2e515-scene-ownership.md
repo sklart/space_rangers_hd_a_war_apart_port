@@ -14,7 +14,7 @@ framebuffer родителя и терял подготовленное изоб
 
 | Файл / функция | Изменение |
 |---|---|
-| tools/e2e_source_overrides.py / GR_Main::CaptureScreenBackground | После исходных эффектов передаёт результат переносимому владельцу; hook есть в host и Save ON effective sources |
+| tools/source_compat_overrides.py / GR_Main::CaptureScreenBackground | После исходных эффектов передаёт результат переносимому владельцу; hook есть в host и Save ON effective sources |
 | renderer_platform::PreserveCapturedBackground | Копирует подготовленный Aux в собственный snapshot активного scene scope; исходный Aux можно безопасно очистить |
 | SceneCanvas constructor | Вложенное окно получает копию снимка своего родителя, если тот подготовлен; самостоятельная сцена не наследует предыдущий кадр |
 | SceneCanvas destructor | Дочерний snapshot освобождается; snapshot родителя остаётся. При последовательном выходе готовый snapshot передаётся следующему overlay однократно |
@@ -77,9 +77,9 @@ BGBuf по-прежнему заимствует стабильный отдел
 ## Воспроизведение и остаток
 
 ```sh
-python3 tools/e2e515_engine_tests.py --sanitize-scene
-python3 tools/e2e515_controller_route.py --campaign --scene-cycles 5 --label scene-owned --game-root /path/to/game --config-root /path/to/copied/config
-python3 tools/e2e515_scene_frames.py build/e2e515/scene-owned/result.json
+python3 tools/campaign_engine_tests.py --sanitize-scene
+python3 tools/campaign_controller_route.py --campaign --scene-cycles 5 --label scene-owned --game-root /path/to/game --config-root /path/to/copied/config
+python3 tools/scene_frame_capture.py build/e2e515/scene-owned/result.json
 ```
 
 Последняя команда требует Pillow и NumPy; локально использован bundled Python

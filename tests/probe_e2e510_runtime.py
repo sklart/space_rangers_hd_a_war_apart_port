@@ -5,7 +5,7 @@ import sys
 
 root = Path.cwd()
 sys.path.insert(0, str(root / 'tools'))
-from e2e_runtime_overrides import prepare_runtime_overlay
+from runtime_compat_overrides import prepare_runtime_overlay
 out = root / 'build/e2e510/runtime-tests'
 out.mkdir(parents=True, exist_ok=True)
 overlay = prepare_runtime_overlay(root / 'upstream/cpp/runtime', out / 'overlay')

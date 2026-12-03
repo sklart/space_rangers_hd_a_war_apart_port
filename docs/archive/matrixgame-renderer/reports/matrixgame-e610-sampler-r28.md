@@ -109,7 +109,7 @@ SHA256: `a57fb2fa6528885e174b31cf8ec9653049ca6de4b1730a137e78e696692b4472`.
 | matrixgame-e610-interactive.nro | `3e5709f9b9159020d0d7b69a8f41a0866242c8eca9e30512c9665648311c0d3e` | `b960e5f690ee78954dcbcfdbcf61fa1688e13527` |
 
 SDK output: build/matrixgame/e610-sampler-r28/2. Package command:
-`python tools/matrixgame_e610_freeze.py package --build build/matrixgame/e610-sampler-r28/2
+`python tools/matrixgame_renderer_release_evidence.py package --build build/matrixgame/e610-sampler-r28/2
 --source-commit 7ca1c4db4d896bfb6bcc2ba348ff34fe54708a26
 --output dist/matrixgame-e610-switch-test-r28-sampler.zip
 --readme docs/matrixgame-e610-sampler-r28-readme.ru.md

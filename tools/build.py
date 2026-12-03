@@ -158,7 +158,7 @@ if __name__ == "__main__":
         if args.rangers_patches_at:
             selection += ("--rangers-patches-at", args.rangers_patches_at)
         sys.exit(subprocess.call([
-            sys.executable, str(ROOT / "tools/e2e5_host_game_build.py"),
+            sys.executable, str(ROOT / "tools/host_game_build.py"),
             "--build-dir", str(args.build_dir.resolve()), "--profile", profile,
             "--jobs", str(args.jobs), "--cmake", args.cmake, *selection,
         ], cwd=ROOT))

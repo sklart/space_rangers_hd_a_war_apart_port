@@ -131,7 +131,7 @@ Runner сохраняет frozen r25 CPP, commands/stdout/source hashes и ре�
 в новый numbered каталог. Probe имеет одинаковый state/draw warmup.
 SDK: `python tools/matrixgame_current_diagnostic_sdk.py --output-root
 build/matrixgame/e610-scalar-r26` — создаётся новый numbered каталог.
-Package: `python tools/matrixgame_e610_freeze.py package --build
+Package: `python tools/matrixgame_renderer_release_evidence.py package --build
 build/matrixgame/e610-scalar-r26/1 --source-commit 73c86b5c6ccbd4b2912a34f8107faf1b9fd7cd87
 --output dist/matrixgame-e610-switch-test-r26-scalar.zip --readme
 docs/matrixgame-e610-scalar-r26-readme.ru.md --rangers-root

@@ -20,7 +20,7 @@ def main():
  mapping=read(ROOT/'port/switch/build/e2e-game-perf515/effective-source-map.json');originals={}
  for name in ('aGalaxy.cpp','aShip.cpp'):
   original=ROOT/mapping['upstream/cpp/src/'+name];fixed=out/name;fixed.write_text(snapshot_cleanup(name,cleanup(name,original.read_text(encoding='utf-8'))),encoding='utf-8');sources.append(fixed);originals[str(original.relative_to(ROOT))]=sha(original)
- result={'status':'INCOMPLETE','commands':[],'Switch':'NOT RUN','battle_Gov_return':'NOT RUN','sources_sha256':{str(p.relative_to(ROOT)):sha(p) for p in [*sources,ROOT/'port/matrixgame/native/rangers_campaign_session.hpp',ROOT/'port/matrixgame/native/rangers_achievement_session.hpp',ROOT/'tools/matrixgame_campaign_snapshot_overrides.py',ROOT/'tools/e2e_source_overrides.py',Path(__file__).resolve()]},'original_source_sha256':originals,'reused_objects_sha256':reused,'prior_result_sha256':sha(old/'result.json'),'reference_result_sha256':sha(win/'result.json'),'flags':flags}
+ result={'status':'INCOMPLETE','commands':[],'Switch':'NOT RUN','battle_Gov_return':'NOT RUN','sources_sha256':{str(p.relative_to(ROOT)):sha(p) for p in [*sources,ROOT/'port/matrixgame/native/rangers_campaign_session.hpp',ROOT/'port/matrixgame/native/rangers_achievement_session.hpp',ROOT/'tools/matrixgame_campaign_snapshot_overrides.py',ROOT/'tools/source_compat_overrides.py',Path(__file__).resolve()]},'original_source_sha256':originals,'reused_objects_sha256':reused,'prior_result_sha256':sha(old/'result.json'),'reference_result_sha256':sha(win/'result.json'),'flags':flags}
  def run(command,label,timeout=600):
   command=list(map(str,command))
   try:

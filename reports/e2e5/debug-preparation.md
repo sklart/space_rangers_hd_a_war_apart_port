@@ -6,7 +6,7 @@ not an ELF address until the module load base is subtracted. Record the base
 from the debugger's loaded-section view for that process; ASLR can change it
 between launches.
 
-1. Start `aarch64-none-elf-gdb -q -x tools/e2e5_switch_debug.gdb MATCHING.elf`.
+1. Start `aarch64-none-elf-gdb -q -x tools/switch_debug.gdb MATCHING.elf`.
 2. When a device and gdbstub are available, use `target remote HOST:PORT`.
 3. At a stop, run `e2e5-snapshot`. Save the registers, all-thread backtraces,
    module base, and exact ELF/NRO hashes together.

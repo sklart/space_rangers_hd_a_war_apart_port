@@ -30,7 +30,7 @@ MatrixGame и изменения формата сохранений не вып
 тестовый config/Save, включая save.tmp/.bak/recovery, и logs.
 Инструкция также включена в [README-test](../../docs/archive/integration/e2e515-hardware-followup-test.md).
 
-В начале работы `e2e515_data_baseline.py` подтвердил SHA восьми исходных
+В начале работы `game_data_baseline.py` подтвердил SHA восьми исходных
 пользовательских файлов. Извлечённые аппаратные материалы остаются в ignored
 build; оригинальные saves/, G:/pack.zip, D:/logs.zip и MP4 не изменялись.
 Старый untracked e2e510-artifact-provenance.json и saves/ не включались в commit.
@@ -110,7 +110,7 @@ pitch/bpp, alpha/borrowed, saved pixel/line counts. BGBuf сообщает ис�
 от срока жизни исходного framebuffer. Режим может увеличить CPU-затраты на
 выбранных кадрах, поэтому для сравнения аркады scene-mode=off.
 
-Скрипт tools/e2e515_scene_analyze.py формирует JSON и таблицу:
+Скрипт tools/scene_performance_analyzer.py формирует JSON и таблицу:
 изменилось состояние? изменился центр без курсора? изменилась панель?
 совпадает compose-after с upload-input того же поколения и кадра?
 Результат на дисплее требует пользовательского видео; GPU readback отсутствует.

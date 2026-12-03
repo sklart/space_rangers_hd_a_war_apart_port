@@ -9,8 +9,8 @@ import subprocess
 import zipfile
 
 import archive_tool_path
-from e2e516_menu_shortcuts import apply as menu
-from e2e516_switch_settings import apply as settings
+from switch_menu_shortcut_overrides import apply as menu
+from switch_settings_overrides import apply as settings
 from matrixgame_campaign_caller_overrides import apply as caller
 from matrixgame_campaign_exception_overrides import apply as recovery
 from matrixgame_legacy_wav_sdk_dependency import members

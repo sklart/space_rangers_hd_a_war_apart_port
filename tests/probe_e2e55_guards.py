@@ -2,7 +2,7 @@
 from pathlib import Path
 import subprocess,sys
 root=Path.cwd();sys.path.insert(0,str(root/'tools'))
-from e2e_source_overrides import generated_source
+from source_compat_overrides import generated_source
 out=root/'build/e2e55';out.mkdir(parents=True,exist_ok=True)
 def source(name):
     return generated_source(root/'upstream/cpp/src'/name,out/name,audio_on=True,e2e5_profile=True).read_text()

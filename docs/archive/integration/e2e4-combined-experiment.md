@@ -1,6 +1,6 @@
 # E2E-4 combined Switch experiment
 
-Use `python3 tools/e2e_arm64_build.py --experimental-e2e4-combined` to make one
+Use `python3 tools/legacy_rangers_arm64_build.py --experimental-e2e4-combined` to make one
 isolated NRO containing the SDL2 Audio ON bridge, script-width source overlay,
 and diagnostics for the next gameplay test. Disk saving is refused for every
 save mode until a separate-process round trip validates it. The ordinary E2E

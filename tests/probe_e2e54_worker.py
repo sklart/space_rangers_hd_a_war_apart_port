@@ -2,7 +2,7 @@
 from pathlib import Path
 import sys,subprocess
 root=Path.cwd();sys.path.insert(0,str(root/'tools'))
-from e2e_source_overrides import generated_source
+from source_compat_overrides import generated_source
 out=root/'build/e2e54';out.mkdir(parents=True,exist_ok=True)
 p=generated_source(root/'upstream/cpp/src/EC_Thread.cpp',out/'EC_Thread.cpp',audio_on=True,e2e5_profile=True)
 s=p.read_text();s=s[s.index('    void TThreadEC::ProcessRequests() {'):s.index('    void TThreadEC_Execute(')]

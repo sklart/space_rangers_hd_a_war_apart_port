@@ -3,7 +3,7 @@ import json
 import subprocess
 import time
 from pathlib import Path
-from e2e_runtime_overrides import prepare_runtime_overlay
+from runtime_compat_overrides import prepare_runtime_overlay
 from matrixgame_standard_nro_audit import ROOT,read,sha
 from matrixgame_windows_host_env import environment,compiler
 BASE=ROOT/'build/matrixgame/e2e577-rangers-windows'

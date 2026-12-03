@@ -87,8 +87,8 @@
 ## Анализ на ПК (Python, matplotlib для графика; NumPy/Pillow для снимков)
 
 ```text
-python tools/e2e515_perf_analyze.py --game COPIED_LOGS/perf515.csv --stage-log COPIED_LOGS/perf515-stage.log --screen 21 --out NEW_ANALYSIS
-python tools/e2e515_scene_analyze.py --log COPIED_LOGS/perf515-stage.log --images COPIED_LOGS --out NEW_SCENE_ANALYSIS
+python tools/switch_performance_analyzer.py --game COPIED_LOGS/perf515.csv --stage-log COPIED_LOGS/perf515-stage.log --screen 21 --out NEW_ANALYSIS
+python tools/scene_performance_analyzer.py --log COPIED_LOGS/perf515-stage.log --images COPIED_LOGS --out NEW_SCENE_ANALYSIS
 ```
 
 В ZIP скрипты находятся в analysis/. Выходные каталоги должны быть новыми.

@@ -90,7 +90,7 @@ CPU: `python tools/matrixgame_unmap_checks.py host` (также arm64/windows,
 Требуются те же установленные WSL g++, ARM64 GCC15/QEMU и MSVC2022.
 SDK: `python tools/matrixgame_current_diagnostic_sdk.py --output-root
 build/matrixgame/e610-unmap-r20` (новый numbered каталог, прежний не заменяется).
-Package: `python tools/matrixgame_e610_freeze.py package --build
+Package: `python tools/matrixgame_renderer_release_evidence.py package --build
 build/matrixgame/e610-unmap-r20/1 --source-commit 33356be5cf30e47513ec66bb8ce7a885c3bcfa8d
 --output dist/matrixgame-e610-switch-test-r20-unmap.zip --readme
 docs/matrixgame-e610-unmap-r20-readme.ru.md --rangers-root

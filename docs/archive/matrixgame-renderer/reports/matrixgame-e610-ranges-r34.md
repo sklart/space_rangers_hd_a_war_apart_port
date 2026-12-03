@@ -139,7 +139,7 @@ SHA256: `b86242b03b07b8fe141f1d5f22e116f49b914aa1213307abbece846726a5ea55`.
 | matrixgame-e610-quick-smoke.nro | `95584261d2e621faea4e85193cdbb9a2933bb8fa0f5f8016d427445b103d6679` | `954b1c1194af81e456ffc42ff5a57cc067741b21` |
 | matrixgame-e610-interactive.nro | `f01cc316c4ca925034ae05f3610e3746e64cc9c9e04c7bcd92ba207dc61d3d59` | `affdea515058bb1472cf1636c25bac1dc40019ee` |
 
-Package command: `python tools/matrixgame_e610_freeze.py package
+Package command: `python tools/matrixgame_renderer_release_evidence.py package
 --build build/matrixgame/e610-ranges-r34/1
 --source-commit da540f87431e338714cd05957405556c1017be3a
 --output dist/matrixgame-e610-switch-test-r34-ranges.zip

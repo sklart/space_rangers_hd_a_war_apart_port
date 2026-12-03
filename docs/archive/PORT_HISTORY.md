@@ -352,11 +352,11 @@ M20 добавляет `host-gi-object-test` и отдельный symbol audit:
 Для E2E-5 доступны проверка указателей, запуск host-проверок с собственной установленной игрой и проверка исходных методов GI/кэша на Linux или WSL:
 
 ```text
-python tools/e2e5_static_audit.py --check --output reports/e2e5/pointer-width-audit.json
-python tools/e2e5_host_runner.py --game-root "<каталог установленной игры>"
-bash tools/e2e5_original_graphbuf_host.sh "<каталог установленной игры>"
-bash tools/e2e5_original_graphbuf_arm64_host.sh "<каталог установленной игры>"
-python tools/e2e5_report.py --output reports/e2e5/summary.json
+python tools/static_audit.py --check --output reports/e2e5/pointer-width-audit.json
+python tools/host_evidence_runner.py --game-root "<каталог установленной игры>"
+bash tools/original_graphbuf_host.sh "<каталог установленной игры>"
+bash tools/original_graphbuf_arm64_host.sh "<каталог установленной игры>"
+python tools/port_evidence_report.py --output reports/e2e5/summary.json
 ```
 
 Для ARM64/QEMU нужны `aarch64-linux-gnu` GCC/G++, QEMU user mode, CMake и заголовки JPEG/PNG. Уровни проверок, зависимости и ограничения описаны в [архитектуре тестов E2E-5](integration/e2e5-test-architecture.md). Отчёт может показывать `PARTIAL` или `NOT RUN` при успешном завершении отдельных команд: это не результат полного игрового сценария.

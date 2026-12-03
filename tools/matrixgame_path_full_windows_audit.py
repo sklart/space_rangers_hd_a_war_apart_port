@@ -64,7 +64,7 @@ def main():
     for name,expected in original['source_cfg_sha256'].items():
         assert digest(ROOT/'upstream/matrixgame/MatrixGame/CFG'/name)==expected
     source_names=['tools/matrixgame_effects_overrides.py','tools/matrixgame_full_game_overrides.py',
-        'tools/matrixgame_engine_prepare.py','tools/e2e523_cache_frozen_audit.py',
+        'tools/matrixgame_engine_prepare.py','tools/frozen_cache_evidence_audit.py',
         'tools/matrixgame_path_full_windows_audit.py','tests/test_matrixgame_path_effect.cpp',
         'tests/matrixgame_windows_game_main.cpp','tests/matrixgame_windows_game_init.cpp',
         'port/matrixgame/native-engine/platform_win32.cpp','port/matrixgame/native-engine/CMakeLists.txt']

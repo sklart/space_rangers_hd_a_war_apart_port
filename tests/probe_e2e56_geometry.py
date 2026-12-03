@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 sys.path.insert(0,str(Path('tools').resolve()))
-from e2e56_geometry_overrides import apply
+from geometry_trig_overrides import apply
 original=Path('upstream/cpp/src/ab_Global.cpp').read_text(encoding='utf-8')
 optimized=apply(original)
 helpers=Path('upstream/cpp/src/aMyFunction.cpp').read_text(encoding='utf-8')

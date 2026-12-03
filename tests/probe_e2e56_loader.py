@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import subprocess
 sys.path.insert(0,str(Path('tools').resolve()))
-from e2e_source_overrides import generated_source
+from source_compat_overrides import generated_source
 out=Path('build/e2e56/loader-probe');out.mkdir(parents=True,exist_ok=True)
 p=generated_source(Path('upstream/cpp/src/fLoad.cpp'),out/'fLoad.cpp',audio_on=True,e2e5_profile=True)
 s=p.read_text(encoding='utf-8');a=s.index('    void TCacheLoader_Execute(');b=s.index('\n    }',a)+len('\n    }')

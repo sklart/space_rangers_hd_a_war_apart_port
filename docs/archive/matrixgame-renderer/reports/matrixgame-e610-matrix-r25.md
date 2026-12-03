@@ -132,7 +132,7 @@ numbered каталог с SDK object/section/bin/relocation proof, ABI wrapper,
 gate дополнительно требует exact byte identity с настоящими NRO ELF.
 SDK: `python tools/matrixgame_current_diagnostic_sdk.py --output-root
 build/matrixgame/e610-matrix-r25` — создаётся новый numbered каталог.
-Package: `python tools/matrixgame_e610_freeze.py package --build
+Package: `python tools/matrixgame_renderer_release_evidence.py package --build
 build/matrixgame/e610-matrix-r25/1 --source-commit d6ad833e2a4bb9418abfe5480065a1ce7717be64
 --output dist/matrixgame-e610-switch-test-r25-matrix.zip --readme
 docs/matrixgame-e610-matrix-r25-readme.ru.md --rangers-root

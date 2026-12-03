@@ -106,11 +106,11 @@ CMake configure/generate проверен; минимальный bootstrap и �
 Воспроизведение на этом рабочем дереве:
 
 ```text
-python tools/matrixgame_e2e520_windows.py
-python tools/matrixgame_e2e520_checks.py host
-python tools/matrixgame_e2e520_checks.py arm64
-python tools/matrixgame_e2e520_checks.py sdk
-python tools/matrixgame_e2e520_audit.py
+python tools/matrixgame_staging_draw_windows_probe.py
+python tools/matrixgame_staging_draw_checks.py host
+python tools/matrixgame_staging_draw_checks.py arm64
+python tools/matrixgame_staging_draw_checks.py sdk
+python tools/matrixgame_staging_draw_evidence_audit.py
 ```
 
 Host/ARM64 команды выполняются в WSL с установленными compiler/QEMU. Windows

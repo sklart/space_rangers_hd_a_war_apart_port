@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 from matrixgame_standard_nro_audit import ROOT,read,sha,check_hashes
 from matrixgame_rangers_sound_checks import linux,GAME,HOST
-from e2e_dat_cleanup import apply as dat_cleanup
+from staged_game_data_cleanup import apply as dat_cleanup
 BASE=ROOT/'build/matrixgame/e2e573-rangers-data'
 
 def main():
@@ -24,7 +24,7 @@ def main():
         overlay_outputs[str(generated.relative_to(ROOT))]=sha(generated);shared.append(generated)
     probes=[ROOT/'tests'/name for name in ('probe_matrixgame_rangers_data.cpp','probe_matrixgame_rangers_owned_host.cpp')]
     headers=[ROOT/'port/matrixgame/native'/name for name in ('rangers_data_session.hpp','rangers_audio_session.hpp','rangers_music_session.hpp')]
-    before={str(path.relative_to(ROOT)):sha(path) for path in shared+probes+headers+[Path(__file__).resolve(),ROOT/'tools/e2e_dat_cleanup.py',ROOT/'tools/e2e_source_overrides.py']}
+    before={str(path.relative_to(ROOT)):sha(path) for path in shared+probes+headers+[Path(__file__).resolve(),ROOT/'tools/staged_game_data_cleanup.py',ROOT/'tools/source_compat_overrides.py']}
     core=ROOT/'build/matrixgame/e2e571-rangers-music/sdk-final/core/source'
     reused={name:value for name,value in prior['reused_objects_sha256'].items() if not name.endswith(('rangers_audio_session.o','rangers_music_session.o','EC_BlockPar.o','EC_Data.o'))}
     reused.update({name:value for name,value in prior['new_objects_sha256'].items() if name.endswith('engine_callbacks.o')})

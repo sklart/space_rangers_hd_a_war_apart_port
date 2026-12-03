@@ -157,7 +157,7 @@ SHA256: `391950ce35507939a75c0ec2c7efbb8457a20e8cf3a9f619c92cc6400f3b8221`.
 | matrixgame-e610-interactive.nro | `ac516a1221fe00c50c7544f0cba4d9ab08505c6ac9240169cee1ce1793dc3ddc` | `2e522711b2ec4476afcd96e093ad5ecff7cd83f0` |
 
 SDK output: build/matrixgame/e610-ctor-r33/1. Package command:
-`python tools/matrixgame_e610_freeze.py package --build build/matrixgame/e610-ctor-r33/1
+`python tools/matrixgame_renderer_release_evidence.py package --build build/matrixgame/e610-ctor-r33/1
 --source-commit c8f793daf5921619785064fe30e391c94565757c
 --output dist/matrixgame-e610-switch-test-r33-ctor.zip
 --readme docs/matrixgame-e610-ctor-r33-readme.ru.md

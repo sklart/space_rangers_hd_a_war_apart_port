@@ -3,8 +3,8 @@ import json,os,shutil,subprocess
 from pathlib import Path
 from matrixgame_standard_nro_audit import ROOT,read,sha,check_hashes
 from matrixgame_legacy_wav_sdk_dependency import members
-from e2e4_script_width_overrides import prepare_script_source_overlay
-from e2e_source_overrides import generated_source
+from script_width_overrides import prepare_script_source_overlay
+from source_compat_overrides import generated_source
 
 def main():
  parent=ROOT/'build/matrixgame/e2e603-campaign-exception/sdk';parent.mkdir(parents=True,exist_ok=True);i=1
@@ -30,7 +30,7 @@ def main():
   run(command,'link-retained-campaign-API',ROOT/'build/matrixgame/e2e592-native-rangers-interface/sdk')
   symbols=run(['C:/devkitPro/devkitA64/bin/aarch64-none-elf-nm.exe','-g',elf],'symbols');assert not any(' U ' in line for line in symbols.splitlines());assert all(name in symbols for name in closure['retained_API_symbols'])
   header=run(['C:/devkitPro/devkitA64/bin/aarch64-none-elf-readelf.exe','-h',elf],'header');assert 'AArch64' in header
-  for p in (ROOT/'tools/e2e_source_overrides.py',ROOT/'tools/e2e5_host_game_build.py',ROOT/'tools/matrixgame_campaign_exception_overrides.py',Path(__file__).resolve()):result['sources_sha256'][str(p.relative_to(ROOT))]=sha(p)
+  for p in (ROOT/'tools/source_compat_overrides.py',ROOT/'tools/host_game_build.py',ROOT/'tools/matrixgame_campaign_exception_overrides.py',Path(__file__).resolve()):result['sources_sha256'][str(p.relative_to(ROOT))]=sha(p)
   check_hashes(result['sources_sha256']);assert sha(old)==prior['dependency_archive_sha256'];check_hashes(closure['new_link_inputs_sha256']);check_hashes(closure['reused_E592_link_inputs_sha256'])
   hashes={k:v for k,v in prior['dependency_objects_sha256'].items() if Path(k).name not in changed};hashes.update({str(p.relative_to(ROOT)):sha(p) for p in objects});check_hashes(hashes)
   result.update(status='PASS TWO PRODUCTION GENERATED SDK UNITS/ARCHIVE/RETAINED CAMPAIGN API LINK; ZERO STRONG UNDEFINED; NOT RUN',changed_members=changed,archive_path=str(archive.relative_to(ROOT)),dependency_archive_sha256=sha(archive),archive_members_sha256=after,dependency_objects_sha256=hashes,artifacts={str(p.relative_to(ROOT)):{'sha256':sha(p),'bytes':p.stat().st_size} for p in (archive,elf,out/'campaign-exception.map')},reused_closure_result_sha256=sha(max(base.glob('result*.json'),key=lambda p:p.stat().st_mtime_ns)))

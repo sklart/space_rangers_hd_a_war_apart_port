@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix='e2e56-native-cache-') as temp:
     objects = []
     for original in (build / 'link-objects.rsp').read_text().splitlines():
         obj = Path(original)
-        if obj.stem in {*(p.stem for p in sources), 'e2e5_host_game_main'}:
+        if obj.stem in {*(p.stem for p in sources), 'host_game_main'}:
             continue
         target = staging / f'{len(objects)}.o'
         shutil.copyfile(obj, target)

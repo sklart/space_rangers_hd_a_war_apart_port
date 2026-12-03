@@ -25,21 +25,21 @@ jobs:
       - name: Python generator syntax and import smoke
         run: |
           python3 -m compileall -q tools
-          python3 -c 'import sys; sys.path.insert(0, "tools"); import audit_win32_surface, e2e_arm64_build, e2e_source_overrides, e2e4_script_width_overrides, e2e5_host_game_probe'
+          python3 -c 'import sys; sys.path.insert(0, "tools"); import audit_win32_surface, legacy_rangers_arm64_build, source_compat_overrides, script_width_overrides, host_game_probe'
       - name: Preflight ordinary effective sources and manifest
-        run: python3 tools/e2e_arm64_build.py --preflight-only
+        run: python3 tools/legacy_rangers_arm64_build.py --preflight-only
       - name: Compile full original game and audit Switch dependencies
-        run: python3 tools/e2e_arm64_build.py
+        run: python3 tools/legacy_rangers_arm64_build.py
       - name: Preflight combined effective sources and manifest
-        run: python3 tools/e2e_arm64_build.py --experimental-e2e4-combined --preflight-only
+        run: python3 tools/legacy_rangers_arm64_build.py --experimental-e2e4-combined --preflight-only
       - name: Guard repaired native pointer producers and consumers
-        run: python3 tools/e2e59_pointer_audit.py --check --output build/e2e59/pointer-width-audit.json
+        run: python3 tools/effective_pointer_audit.py --check --output build/e2e59/pointer-width-audit.json
       - name: Compile one combined E2E-4 experiment
-        run: python3 tools/e2e_arm64_build.py --experimental-e2e4-combined
+        run: python3 tools/legacy_rangers_arm64_build.py --experimental-e2e4-combined
       - name: Preflight experimental Save ON sources and manifest
-        run: python3 tools/e2e_arm64_build.py --experimental-e2e4-combined --enable-experimental-saves --preflight-only
+        run: python3 tools/legacy_rangers_arm64_build.py --experimental-e2e4-combined --enable-experimental-saves --preflight-only
       - name: Compile experimental Save ON candidate
-        run: python3 tools/e2e_arm64_build.py --experimental-e2e4-combined --enable-experimental-saves
+        run: python3 tools/legacy_rangers_arm64_build.py --experimental-e2e4-combined --enable-experimental-saves
       - name: E2E Win32 Compatibility Surface effective gate
         run: |
           python3 tools/audit_win32_surface.py --effective --build-root port/switch/build/e2e-game --check

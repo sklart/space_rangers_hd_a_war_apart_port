@@ -24,13 +24,13 @@ def main():
     try:
         original_sources=report['compiled_sources_sha256']
         changed=[name for name,digest in original_sources.items() if sha(ROOT/name)!=digest]
-        refreshed=[entry for entry in report['compiled_units'] if entry['effective'] in changed and entry['original']!='tools/e2e5_host_game_main.cpp']
+        refreshed=[entry for entry in report['compiled_units'] if entry['effective'] in changed and entry['original']!='tools/host_game_main.cpp']
         assert {entry['effective'] for entry in refreshed}==set(changed),changed
         for entry in refreshed:
             source=ROOT/entry['effective'];sources.append(source);inputs[entry['effective']]=sha(source)
         result['refreshed_original_sources']=changed
         check_hashes({name:digest for name,digest in original_sources.items() if name not in changed})
-        reused={entry['object']:entry['object_sha256'] for entry in report['compiled_units'] if entry['original']!='tools/e2e5_host_game_main.cpp' and entry['effective'] not in changed}
+        reused={entry['object']:entry['object_sha256'] for entry in report['compiled_units'] if entry['original']!='tools/host_game_main.cpp' and entry['effective'] not in changed}
         check_hashes(reused);result['reused_original_objects_sha256']=reused
         result['original_compiled_sources_sha256']={name:sha(ROOT/name) for name in original_sources}
         sanitizer=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie'] if args.asan else []

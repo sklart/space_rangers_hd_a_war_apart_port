@@ -11,8 +11,8 @@
 |---|---|---|
 | controller_ui.hpp | Process | В настоящем TfCount2 NavigateLeft/Right вызывает оригинальный MainPanelKeyDown. Один шаг/повтор сохраняет прежние Minimum/Maximum/RefreshValue. Mouse repeat timer не создаётся. |
 | e2e515_save_checkpoint.hpp | Observe | Только host opt-in: числовые деньги, свободный трюм, восемь cargo/stock/cost/buy/sell записей перед/после операции. Игровая модель не меняется. |
-| e2e515_controller_route.py | --trade-roundtrip | Реальный pad-маршрут: Cancel, обе границы количества, покупка/продажа одной единицы и проверки числового баланса. Совместим с исходным Unicode save route. |
-| e2e515_scene_frames.py | trade analysis | Проверяет actual stderr records, себестоимость этой fixture и владельцев/хэши семи кадров. |
+| campaign_controller_route.py | --trade-roundtrip | Реальный pad-маршрут: Cancel, обе границы количества, покупка/продажа одной единицы и проверки числового баланса. Совместим с исходным Unicode save route. |
+| scene_frame_capture.py | trade analysis | Проверяет actual stderr records, себестоимость этой fixture и владельцев/хэши семи кадров. |
 
 Предыдущий пакет оставлял только курсорный путь изменения количества.
 Теперь D-pad влево/вправо меняет значение, вверх/вниз перемещает focus между кнопками.
@@ -78,14 +78,14 @@ SDK link/NRO. Первый запуск SDK probe в WSL использовал 
 каталоги ресурсов и конфигурации только для чтения:
 
 ```sh
-python3 tools/e2e515_engine_tests.py --sanitize-scene
-python3 tools/e2e515_controller_route.py --load-save build/e2e514/recovered/Recovered-turn-346.sav --trade-roundtrip --resave-name 'Торговля Ёж 515' --label goods-roundtrip-save --game-root "$GAME" --config-root "$CONFIG"
-python3 tools/e2e515_controller_route.py --load-save '<manual_save_path из result.json>' --expect-checkpoint build/e2e515/goods-roundtrip-save/result.json --label goods-roundtrip-reload --game-root "$GAME" --config-root "$CONFIG"
-python3 tools/e2e515_scene_frames.py build/e2e515/goods-roundtrip-save/runs/d8173c76af0442a5b556f84776166d25/result.json
+python3 tools/campaign_engine_tests.py --sanitize-scene
+python3 tools/campaign_controller_route.py --load-save build/e2e514/recovered/Recovered-turn-346.sav --trade-roundtrip --resave-name 'Торговля Ёж 515' --label goods-roundtrip-save --game-root "$GAME" --config-root "$CONFIG"
+python3 tools/campaign_controller_route.py --load-save '<manual_save_path из result.json>' --expect-checkpoint build/e2e515/goods-roundtrip-save/result.json --label goods-roundtrip-reload --game-root "$GAME" --config-root "$CONFIG"
+python3 tools/scene_frame_capture.py build/e2e515/goods-roundtrip-save/runs/d8173c76af0442a5b556f84776166d25/result.json
 ```
 
 Последняя команда требует Pillow/NumPy; фактически выполнена bundled Windows Python.
-SDK: `py -3 tools/e2e515_sdk_input_probe.py` в Windows. Ранний успешный маршрут без
+SDK: `py -3 tools/switch_input_compile_probe.py` в Windows. Ранний успешный маршрут без
 проверки верхней границы/сохранения: `f7252085ffb246459ab4c94f63195640`; итоговые
 утверждения выше относятся к полному повтору d8173c76.
 

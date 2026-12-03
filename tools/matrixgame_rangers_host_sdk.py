@@ -11,7 +11,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from e2e_arm64_build import dependency_paths
+from legacy_rangers_arm64_build import dependency_paths
 from matrixgame_standard_nro_audit import ROOT,read,sha,check_hashes
 BASE=ROOT/'build/matrixgame/e2e572-rangers-host-sdk'
 OLD=ROOT/'port/switch/build/e2e-game-perf515'

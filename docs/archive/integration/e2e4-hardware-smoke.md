@@ -8,7 +8,7 @@ E2E-3 NRO files and their recorded hashes.
 For each candidate, record the Switch firmware, SD filesystem, game-data
 revision, build ID, available memory, start time and controller used. Capture
 both `logs/e2e.log` and the game's `########.log` after each run. Analyze the
-first with `python tools/e2e4_log_analyzer.py path/to/e2e.log`.
+first with `python tools/legacy_runtime_log_analyzer.py path/to/e2e.log`.
 
 1. Launch and confirm build ID, menu and visible pointer.
 2. Move the pointer onto `NEW GAME`; press A and separately try X/Enter.

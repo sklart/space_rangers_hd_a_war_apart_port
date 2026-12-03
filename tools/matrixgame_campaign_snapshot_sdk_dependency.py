@@ -23,7 +23,7 @@ def main():
   shutil.copyfile(old,archive);run(['C:/devkitPro/devkitA64/bin/aarch64-none-elf-ar.exe','rs',archive,*objects],'replace-two-archive-members')
   before=members(old);after=members(archive);assert set(before)==set(after);changed=sorted(n for n in before if before[n]!=after[n]);assert changed==sorted(p.name for p in objects)
   hashes={k:v for k,v in prior['dependency_objects_sha256'].items() if Path(k).name not in changed};hashes.update({str(p.relative_to(ROOT)):sha(p) for p in objects});check_hashes(hashes);assert sha(old)==prior['dependency_archive_sha256']
-  for p in (ROOT/'tools/matrixgame_campaign_snapshot_overrides.py',ROOT/'tools/matrixgame_campaign_cleanup_overrides.py',ROOT/'tools/e2e_source_overrides.py',Path(__file__).resolve()):result['source_sha256'][str(p.relative_to(ROOT))]=sha(p)
+  for p in (ROOT/'tools/matrixgame_campaign_snapshot_overrides.py',ROOT/'tools/matrixgame_campaign_cleanup_overrides.py',ROOT/'tools/source_compat_overrides.py',Path(__file__).resolve()):result['source_sha256'][str(p.relative_to(ROOT))]=sha(p)
   result.update(status='PASS; SDK TWO ORIGINAL SNAPSHOT LOADER CLEANUP TUS; SEPARATE ARCHIVE; NOT RUN',dependency_objects_sha256=hashes,dependency_archive_sha256=sha(archive),archive_path=str(archive.relative_to(ROOT)),archive_members_sha256=after,old_archive_sha256=sha(old),changed_members=changed)
  finally:
   path=out/'result.json';assert not path.exists();path.write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')

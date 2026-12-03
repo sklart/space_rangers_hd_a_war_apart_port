@@ -95,7 +95,7 @@ Host ASan/UBSan, ARM64/QEMU UBSan и Windows O2 прошли fixture разме�
 drawable и живого swapchain/queue. Реальные focus loss, reset и VI/deko3d
 teardown ещё предстоит проверить на Switch.
 
-Воспроизведение из корня репозитория: `python tools/matrixgame_r40_checks.py
+Воспроизведение из корня репозитория: `python tools/matrixgame_cpu_draw_buffer_benchmark.py
 benchmark`. Другие режимы — `host`, `arm64`, `windows`. Полные результаты
 находятся в `build/matrixgame/e610-r40-checks`.
 

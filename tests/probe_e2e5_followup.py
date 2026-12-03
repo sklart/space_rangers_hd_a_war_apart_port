@@ -7,7 +7,7 @@ from pathlib import Path
 import sys, subprocess
 root = Path.cwd()
 sys.path.insert(0, str(root / 'tools'))
-from e2e_source_overrides import generated_source
+from source_compat_overrides import generated_source
 out = root / 'build/e2e53/hardware-followup-generated'
 for name in ['EC_Buf.cpp', 'EC_Mem.cpp', 'fIntroduction.cpp', 'Globals.cpp']:
     generated_source(root / 'upstream/cpp/src' / name, out / name,

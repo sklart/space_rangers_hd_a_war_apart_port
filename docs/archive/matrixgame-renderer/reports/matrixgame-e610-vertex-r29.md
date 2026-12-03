@@ -126,7 +126,7 @@ SHA256: `ee2f175b98878cabe0b5d750244bd0433055943745382c2eb2d6b898eef670bf`.
 | matrixgame-e610-interactive.nro | `bb156609d21f9b492ddedec5e771070a04b34aec0393c53e3f0366084636ddec` | `58524d2d779913b48fec373a593b14766a0e9db4` |
 
 SDK output: build/matrixgame/e610-vertex-r29/1. Package command:
-`python tools/matrixgame_e610_freeze.py package --build build/matrixgame/e610-vertex-r29/1
+`python tools/matrixgame_renderer_release_evidence.py package --build build/matrixgame/e610-vertex-r29/1
 --source-commit 8ca57b1fc2909d7cc0c415f91d3aea9c31256ece
 --output dist/matrixgame-e610-switch-test-r29-vertex.zip
 --readme docs/matrixgame-e610-vertex-r29-readme.ru.md

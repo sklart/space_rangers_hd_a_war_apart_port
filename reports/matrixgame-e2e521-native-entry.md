@@ -68,11 +68,11 @@ FPS начинается с нуля, измеряющий native loop пока 
 
 ```text
 python tools/matrixgame_engine_prepare.py --output build/matrixgame/e2e521/source
-python tools/matrixgame_e2e521_checks.py host
-python tools/matrixgame_e2e521_checks.py arm64
-python tools/matrixgame_e2e521_checks.py sdk
-python tools/matrixgame_e2e520_windows.py --stage e2e521
-python tools/matrixgame_e2e521_audit.py
+python tools/matrixgame_native_entry_checks.py host
+python tools/matrixgame_native_entry_checks.py arm64
+python tools/matrixgame_native_entry_checks.py sdk
+python tools/matrixgame_staging_draw_windows_probe.py --stage e2e521
+python tools/matrixgame_native_entry_evidence_audit.py
 ```
 
 Host/ARM64 выполняются в WSL. Это адресная сборка с сохранёнными E2E-5.19/5.20

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
-spec = importlib.util.spec_from_file_location("generation_compare", TOOLS / "e2e5_compare_generation.py")
+spec = importlib.util.spec_from_file_location("generation_compare", TOOLS / "generation_comparison.py")
 compare = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(compare)
 

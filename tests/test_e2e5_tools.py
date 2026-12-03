@@ -30,7 +30,7 @@ def module(name: str):
 
 class E2E5ToolTests(unittest.TestCase):
     def test_generic_keyboard_reaches_the_effective_edit_unit(self):
-        generator = module("e2e_source_overrides")
+        generator = module("source_compat_overrides")
         source = ROOT / "upstream/cpp/src/GI_Edit.cpp"
         with tempfile.TemporaryDirectory() as directory:
             effective = generator.generated_source(source, Path(directory) / source.name,
@@ -42,7 +42,7 @@ class E2E5ToolTests(unittest.TestCase):
                             text.index("controller_text_entry::Open(this);"))
 
     def test_existing_okgf_archive_is_reconfigured_with_explicit_optimization(self):
-        builder = module("e2e_arm64_build")
+        builder = module("legacy_rangers_arm64_build")
         with tempfile.TemporaryDirectory() as directory:
             build = Path(directory)
             library = build / "okgf-no-tls/libokgf.a"
@@ -90,7 +90,7 @@ class E2E5ToolTests(unittest.TestCase):
             self.assertEqual(output.read_bytes(), first)
 
     def test_save_inventory_collects_all_values_before_rejection(self):
-        probe = module("e2e5_host_game_probe")
+        probe = module("host_game_probe")
         report = probe.parse_save_inventory(
             "E2E5_SAVE_INV|Script.One|init|Star|vkDword|STABLE_OBJECT_ID|star|7\n"
             "E2E5_SAVE_INV|Script.Two|turn|Unknown|vkInt|UNKNOWN|unresolved|0\n"
@@ -100,7 +100,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertEqual(report["entries"][0]["object_id"], 7)
 
     def test_host_runner_uses_matching_original_process_evidence(self):
-        runner = module("e2e5_host_runner")
+        runner = module("host_evidence_runner")
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "game"
             binary.write_bytes(b"original host ELF fixture")
@@ -128,7 +128,7 @@ class E2E5ToolTests(unittest.TestCase):
                 runner.verified_probe_report(report, binary)
 
     def test_independent_format0_rgb565_decoder(self):
-        validator = module("e2e5_resource_validator")
+        validator = module("resource_validator")
         source = bytearray(98)
         source[:2] = b"gi"
         struct.pack_into("<i4i4i4i", source, 4, 1, 0, 0, 1, 1,
@@ -140,7 +140,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertEqual(pixels, bytes((0, 0, 248, 255)))
 
     def test_gamesettings_rescale_trace_is_scoped_to_disposable_source(self):
-        trace = module("e2e5_cachegi_trace")
+        trace = module("gamesettings_cache_trace")
         source = (ROOT / "upstream/cpp/src/EC_CacheGI.cpp").read_text(encoding="utf-8")
         changed = trace.apply(source)
         self.assertEqual(changed.count("[E2E5] GameSettings background "), 6)
@@ -148,13 +148,13 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertEqual(source.count("[E2E5] GameSettings background "), 0)
 
     def test_resource_missing_assets_is_not_pass(self):
-        validator = module("e2e5_resource_validator")
+        validator = module("resource_validator")
         with tempfile.TemporaryDirectory() as directory:
             result = validator.validate(Path(directory))
         self.assertEqual(result["status"], "NOT RUN — ASSETS UNAVAILABLE")
 
     def test_original_registered_screen_inventory_and_partial_resource_status(self):
-        validator = module("e2e5_resource_validator")
+        validator = module("resource_validator")
         original = (ROOT / "upstream/cpp/src/Globals.cpp").read_text(encoding="utf-8")
         screens = validator.registered_screen_inventory(original)
         self.assertEqual(len(screens), 36)
@@ -170,7 +170,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertTrue(status.startswith("PARTIAL"))
 
     def test_named_control_audit_distinguishes_other_screen_and_runtime_name(self):
-        validator = module("e2e5_resource_validator")
+        validator = module("resource_validator")
         source = ('GetByName(u"Local"sv); '
                   'Globals::GovernmentScreen->GetByName(u"TalkText"sv); '
                   'SetName(u"Created"sv); GetByName(u"Created"sv); '
@@ -183,7 +183,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertEqual(result["unresolved"], [{"target": "current_screen", "name": "Absent"}])
 
     def test_gai_sequence_audit_identifies_terminal_missing_frame(self):
-        validator = module("e2e5_resource_validator")
+        validator = module("resource_validator")
         source = bytearray(192)
         source[:4] = b"gai\0"
         struct.pack_into("<i", source, 24, 13)
@@ -199,7 +199,7 @@ class E2E5ToolTests(unittest.TestCase):
                            "last_in_sequence": True}])
 
     def test_first_failure_precedes_secondary_crash(self):
-        analyzer = module("e2e5_crash_analyzer")
+        analyzer = module("switch_crash_log_analyzer")
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory) / "report.zip"
             with zipfile.ZipFile(archive, "w") as z:
@@ -214,7 +214,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertEqual(result["crash_reports"][0]["first_offset"], "0x1234")
 
     def test_pointer_inventory_detects_new_narrowing(self):
-        audit = module("e2e5_static_audit")
+        audit = module("static_audit")
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "sample.cpp"
             source.write_text("auto value = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(pointer));\n", encoding="utf-8")
@@ -231,7 +231,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertGreater(result["unresolved_count"], 0)
 
     def test_game_settings_frame_requires_new_game_transition(self):
-        scenario = module("e2e5_scenario_runner")
+        scenario = module("switch_scenario_runner")
         lines = ["[E2E] screen Run first frame attempted",
                  "[E2E3] screen_transition from=main_menu to=new_game",
                  "[E2E] screen Run OnOpen ready"]
@@ -240,7 +240,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertEqual(stages["game_settings_first_frame"], "NOT REACHED")
 
     def test_gamesettings_trace_does_not_invent_later_stages(self):
-        scenario = module("e2e5_scenario_runner")
+        scenario = module("switch_scenario_runner")
         lines = ["[E2E3] screen_transition from=main_menu to=new_game",
                  "[E2E5] GameSettings background decode_begin",
                  "[E2E5] GameSettings background decode_done",
@@ -251,12 +251,12 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertEqual(stages["background_repack_done"], "NOT REACHED")
 
     def test_exception_info_startup_marker_is_not_failure(self):
-        scenario = module("e2e5_scenario_runner")
+        scenario = module("switch_scenario_runner")
         result = scenario.evaluate(["[E2E] ExceptionInfo", "[E2E] ProgramMain BEGIN"])
         self.assertIsNone(result["first_failure"])
 
     def test_pcm_metrics_find_clip_dc_and_silence(self):
-        audio = module("e2e5_audio_capture")
+        audio = module("pcm_capture_metrics")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sample.wav"
             with wave.open(str(path), "wb") as wav:
@@ -271,7 +271,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertFalse(result["original_game_event_verified"])
 
     def test_disposable_ui_payload_repair_preserves_numeric_uses(self):
-        repair = module("e2e5_ui_width_overrides")
+        repair = module("ui_pointer_width_overrides")
         source = (ROOT / "upstream/cpp/src/fCfgSettings.cpp").read_text(encoding="utf-8")
         changed = repair.apply("fCfgSettings.cpp", source)
         self.assertIn("Slider->UserIndex = reinterpret_cast<std::intptr_t>(ValueLabel);", changed)
@@ -284,7 +284,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertIn("std::int32_t UserData;", widened)
 
     def test_all_known_ui_pointer_payload_sites_are_rewritten(self):
-        repair = module("e2e5_ui_width_overrides")
+        repair = module("ui_pointer_width_overrides")
         source_root = ROOT / "upstream/cpp/src"
         changed_files = 0
         original_writes = 0
@@ -306,7 +306,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertGreaterEqual(changed_files, 15)
 
     def test_original_screen_stage_profile_is_disposable(self):
-        overrides = module("e2e_source_overrides")
+        overrides = module("source_compat_overrides")
         source = ROOT / "upstream/cpp/src/GI_MessageLoop.cpp"
         with tempfile.TemporaryDirectory() as directory:
             generated = overrides.generated_source(source, Path(directory) / "GI_MessageLoop.cpp",
@@ -317,7 +317,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertNotIn("e2e_profile", source.read_text(encoding="utf-8"))
 
     def test_original_menu_diagnostics_reach_effective_source(self):
-        overrides = module("e2e_source_overrides")
+        overrides = module("source_compat_overrides")
         source = ROOT / "upstream/cpp/src/fMainForm.cpp"
         with tempfile.TemporaryDirectory() as directory:
             generated = overrides.generated_source(
@@ -328,7 +328,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertNotIn("menu_new_bounds", source.read_text(encoding="utf-8"))
 
     def test_dialog_pointer_payloads_keep_full_addresses_in_experiment(self):
-        overrides = module("e2e_source_overrides")
+        overrides = module("source_compat_overrides")
         for name, expected in (("fRuinsTalk.cpp", 18), ("fTalk.cpp", 12)):
             with self.subTest(name=name):
                 source = ROOT / "upstream/cpp/src" / name
@@ -342,7 +342,7 @@ class E2E5ToolTests(unittest.TestCase):
                 self.assertIn("pointer_payload::ReleaseOwner(this)", text)
 
     def test_hangar_mirror_keeps_full_framebuffer_address_in_experiment(self):
-        overrides = module("e2e_source_overrides")
+        overrides = module("source_compat_overrides")
         source = ROOT / "upstream/cpp/src/fHangar.cpp"
         with tempfile.TemporaryDirectory() as directory:
             generated = overrides.generated_source(
@@ -355,7 +355,7 @@ class E2E5ToolTests(unittest.TestCase):
                       source.read_text(encoding="utf-8"))
 
     def test_ordinary_player_build_keeps_matching_original_declaration(self):
-        overrides = module("e2e_source_overrides")
+        overrides = module("source_compat_overrides")
         source = ROOT / "upstream/cpp/src/aPlayer.cpp"
         with tempfile.TemporaryDirectory() as directory:
             generated = overrides.generated_source(source, Path(directory) / "aPlayer.cpp")
@@ -363,7 +363,7 @@ class E2E5ToolTests(unittest.TestCase):
         self.assertIn("std::uint32_t EncodedPlayer =", text)
 
     def test_depfile_change_invalidates_only_dependent_object(self):
-        build = module("e2e_arm64_build")
+        build = module("legacy_rangers_arm64_build")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source, header, other = (root / name for name in ("source.cpp", "used.hpp", "unused.hpp"))
@@ -385,7 +385,7 @@ class E2E5ToolTests(unittest.TestCase):
 
     def test_host_dependency_cache_is_scoped_to_one_build(self):
         import os
-        build = module("e2e5_host_game_build")
+        build = module("host_game_build")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source, header, stamp = (root / name for name in

@@ -57,13 +57,13 @@ Undefined=0, Win32 UNKNOWN=0, preflight/link/audits PASS. Матрица imports
   изменения частот. Диагностические файловые операции выполняет writer.
 - `e2e_stage.hpp`: в этой NRO сообщения публикуются только в очередь.
   `GR_Main` SessionLog redirected через отдельный checked overlay.
-- `e2e515_perf_overrides.py`: только наблюдение реальных методов аркады,
+- `rangers_performance_overrides.py`: только наблюдение реальных методов аркады,
   событий взрыва, ввода и границ боя; исходная логика и RNG не заменяются.
 - `renderer_platform.cpp`: frame marker после успешного SDL Present.
   `e2e5_stage_profiler.hpp`: общий монотонный e2e_clock, экспорт этапов.
-- `e2e_arm64_build.py`: отдельные output/manifest/flags без изменения готовой
+- `legacy_rangers_arm64_build.py`: отдельные output/manifest/flags без изменения готовой
   основной NRO; performance профиль требует Save ON и --no-e2e3-trace.
-- `e2e515_perf_analyze.py`: чтение game/sys-clk CSV/log, bounded epoch/Title ID
+- `switch_performance_analyzer.py`: чтение game/sys-clk CSV/log, bounded epoch/Title ID
   correlation, раздельные заданные/фактические частоты, raw поля неизвестного
   варианта, статистика/графики и предупреждения о качестве данных.
 

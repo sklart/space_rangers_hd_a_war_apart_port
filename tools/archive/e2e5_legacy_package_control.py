@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 import archive_tool_path
-from e2e5_host_game_build import ROOT, command, native_git
+from host_game_build import ROOT, command, native_git
 
 BASE = "0f91c1ab48328f187e10f58682d318b2487176bd"
 BUILD = ROOT / "port/switch/build/e2e5-host-game/optimized"

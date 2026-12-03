@@ -10,7 +10,7 @@ import subprocess
 import zipfile
 import archive_tool_path
 from ci_stage_switch_artifacts import matching_build_id
-from e2e_arm64_build import dependency_paths
+from legacy_rangers_arm64_build import dependency_paths
 
 ROOT=Path(__file__).resolve().parents[2]
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -29,7 +29,7 @@ def main():
     git=Path('C:/Program Files/Git/cmd/git.exe')
     if not git.is_file():git=Path('git')
     changed=subprocess.check_output([str(git),'diff','--name-only',r['build_git'],'--',
-        'port/switch/platform','tools/e2e_arm64_build.py','tools/e2e_source_overrides.py','tools/e2e515_perf_overrides.py'],cwd=ROOT,text=True)
+        'port/switch/platform','tools/legacy_rangers_arm64_build.py','tools/source_compat_overrides.py','tools/rangers_performance_overrides.py'],cwd=ROOT,text=True)
     assert not changed,'Compiled-source tree changed after build: '+changed
     sdk=Path(os.getenv('DEVKITPRO','C:/devkitPro'))
     if not sdk.is_dir():sdk=Path('C:/devkitPro')
@@ -64,14 +64,14 @@ def main():
     for marker in [b'scene-mode.txt',b'compose-before',b'present-input',b'load-from-screen-failed']:
         assert marker in new,marker
     (out/'analysis').mkdir()
-    shutil.copyfile(ROOT/'tools/e2e515_perf_analyze.py',out/'analysis/e2e515_perf_analyze.py')
+    shutil.copyfile(ROOT/'tools/switch_performance_analyzer.py',out/'analysis/switch_performance_analyzer.py')
     historical_guides=ROOT/'docs/archive/integration'
     shutil.copyfile(historical_guides/'e2e515-performance-diagnostics.md',out/'README-RU.md')
     guide='e2e516-next-hardware-test.md' if args.milestone=='516' else 'e2e515-hardware-followup-test.md'
     shutil.copyfile(historical_guides/guide,out/'README-test.md')
     if args.milestone=='516':
         shutil.copyfile(ROOT/'reports/e2e5/e2e516-offline-stabilization.md',out/'README-offline.md')
-    shutil.copyfile(ROOT/'tools/e2e515_scene_analyze.py',out/'analysis/e2e515_scene_analyze.py')
+    shutil.copyfile(ROOT/'tools/scene_performance_analyzer.py',out/'analysis/scene_performance_analyzer.py')
     for mode in ['basic','detail','off']:
         d=out/'mode-examples'/mode;d.mkdir(parents=True)
         (d/'perf-mode.txt').write_text(mode+'\n',encoding='ascii')
@@ -104,7 +104,7 @@ def main():
         game_units=298,link_objects=r['link_objects'],source_inputs_hashed=len(local),
         packaging='hbmenu diagnostic title changed; loaded text/ro/data segments verified byte-identical to built NRO',
         artifacts={p.relative_to(out).as_posix():dict(bytes=p.stat().st_size,sha256=sha(p)) for p in [nro,elf]},
-        original_build_nro=r['nro'],analyzer_sha256=sha(out/'analysis/e2e515_perf_analyze.py'))
+        original_build_nro=r['nro'],analyzer_sha256=sha(out/'analysis/switch_performance_analyzer.py'))
     (out/'manifest.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     (out/'SHA256SUMS').write_text(''.join(sha(p)+'  '+p.relative_to(out).as_posix()+'\n' for p in sorted(out.rglob('*')) if p.is_file()))
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:

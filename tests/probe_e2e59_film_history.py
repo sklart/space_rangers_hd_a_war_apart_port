@@ -16,9 +16,9 @@ flags += ['-O1', '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer'
 width_case = '--width' in sys.argv
 ship_case = '--ship-destination' in sys.argv
 oracle = '--oracle' in sys.argv
-replace = {'e2e5_host_game_main'} if width_case else {'aEFilm', 'fFilmFile', 'e2e5_host_game_main'}
+replace = {'host_game_main'} if width_case else {'aEFilm', 'fFilmFile', 'host_game_main'}
 if ship_case:
-    replace = {'aScriptFun','EC_Expression','e2e5_host_game_main'}
+    replace = {'aScriptFun','EC_Expression','host_game_main'}
     if width_case or oracle:
         raise SystemExit('--ship-destination is a separate native runtime scenario')
     flags += ['-g1'] # Keep sanitizer line tables without huge script-TU variable tracking.
@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix='e2e59-history-') as temp:
         target = staging / f'{len(objects)}.o'
         shutil.copyfile(obj, target)
         objects.append(target)
-    for name in sorted(replace - {'e2e5_host_game_main'}):
+    for name in sorted(replace - {'host_game_main'}):
         source = root / report['source_map']['upstream/cpp/src/' + name + '.cpp']
         if oracle and name == 'aEFilm':
             source = build / 'source-overlay/aEFilm.cpp'

@@ -8,7 +8,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
-from e2e_runtime_overrides import prepare_runtime_overlay
+from runtime_compat_overrides import prepare_runtime_overlay
 from matrixgame_standard_nro_audit import ROOT,read,sha
 from matrixgame_windows_host_env import environment,compiler,CMAKE,NINJA
 BASE=ROOT/'build/matrixgame/e2e577-rangers-windows'
@@ -68,7 +68,7 @@ def main():
   units=[];original_hashes={}
   report=read(ROOT/'port/switch/build/e2e5-host-game/switch-effective/report.json')
   for unit in report['compiled_units']:
-   if unit['original']=='tools/e2e5_host_game_main.cpp':continue
+   if unit['original']=='tools/host_game_main.cpp':continue
    source=ROOT/unit['effective'].replace('\\','/')
    if source.name in ('EC_BlockPar.cpp','EC_Data.cpp'):source=ROOT/'build/matrixgame/e2e573-rangers-data/host-final/source'/source.name
    original_hashes[str(source.relative_to(ROOT))]=sha(source)

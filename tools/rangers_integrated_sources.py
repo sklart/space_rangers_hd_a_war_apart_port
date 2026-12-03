@@ -1,9 +1,9 @@
 """Final source transformations specific to the integrated Rangers launcher."""
 
-from e2e516_menu_shortcuts import apply as menu_captions
-from e2e516_native_window_overrides import apply as borrowed_window
-from e2e516_switch_settings import apply as switch_settings
-from e2e515_perf_overrides import apply as instrument
+from switch_menu_shortcut_overrides import apply as menu_captions
+from native_window_overrides import apply as borrowed_window
+from switch_settings_overrides import apply as switch_settings
+from rangers_performance_overrides import apply as instrument
 
 
 def instrument_integrated_unit(name: str, text: str) -> str:

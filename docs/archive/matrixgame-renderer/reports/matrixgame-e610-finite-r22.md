@@ -106,7 +106,7 @@ Runner сохраняет frozen r21 CPP, actual indexed body, command logs, std
 source/input hashes и результаты в новый numbered checks каталог.
 SDK: `python tools/matrixgame_current_diagnostic_sdk.py --output-root
 build/matrixgame/e610-finite-r22` — создаётся новый numbered каталог.
-Package: `python tools/matrixgame_e610_freeze.py package --build
+Package: `python tools/matrixgame_renderer_release_evidence.py package --build
 build/matrixgame/e610-finite-r22/1 --source-commit 14d8a8186d943bb52ae49011a42a5510c58950a8
 --output dist/matrixgame-e610-switch-test-r22-finite.zip --readme
 docs/matrixgame-e610-finite-r22-readme.ru.md --rangers-root

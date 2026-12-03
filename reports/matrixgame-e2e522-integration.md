@@ -103,23 +103,23 @@ ReadCreationParameters — **источниковая**, не аппаратно
 
 ~~~powershell
 $py = 'C:\Users\Sklyarov\AppData\Local\Programs\Python\Python313\python.exe'
-& $py tools/matrixgame_e2e522_checks.py host
-& $py tools/matrixgame_e2e522_checks.py arm64
-& $py tools/matrixgame_e2e522_checks.py perf
-& $py tools/matrixgame_e2e522_checks.py windows
-& $py tools/matrixgame_e2e522_owner.py host
-& $py tools/matrixgame_e2e522_owner.py arm64
-& $py tools/matrixgame_e2e522_queries.py host
-& $py tools/matrixgame_e2e522_queries.py arm64
-& $py tools/matrixgame_e2e522_unions.py host
-& $py tools/matrixgame_e2e522_unions.py arm64
-& $py tools/matrixgame_e2e522_compat.py
-& $py tools/matrixgame_e2e522_build.py tests
-& $py tools/matrixgame_e2e522_checks.py sdk
-& $py tools/matrixgame_e2e522_windows.py
-& $py tools/matrixgame_e2e522_windows_baseline.py
-& $py tools/matrixgame_e2e522_repro.py
-& $py tools/matrixgame_e2e522_audit.py
+& $py tools/matrixgame_bc1_checks.py host
+& $py tools/matrixgame_bc1_checks.py arm64
+& $py tools/matrixgame_bc1_checks.py perf
+& $py tools/matrixgame_bc1_checks.py windows
+& $py tools/matrixgame_typed_owner_probe.py host
+& $py tools/matrixgame_typed_owner_probe.py arm64
+& $py tools/matrixgame_native_map_query_checks.py host
+& $py tools/matrixgame_native_map_query_checks.py arm64
+& $py tools/matrixgame_texture_union_probe.py host
+& $py tools/matrixgame_texture_union_probe.py arm64
+& $py tools/matrixgame_texture_mip_compat_checks.py
+& $py tools/matrixgame_bc1_host_build.py tests
+& $py tools/matrixgame_bc1_checks.py sdk
+& $py tools/matrixgame_texture_union_windows_checks.py
+& $py tools/matrixgame_windows_compositor_baseline.py
+& $py tools/matrixgame_source_reproducibility_checks.py
+& $py tools/matrixgame_bc1_evidence_audit.py
 ~~~
 
 Для свежего окружения сначала нужны full pinned source/dependency preparation и Windows union observations; фактические команды, пути библиотек и exit codes записаны в build/matrixgame/e2e522/*/result.json. Perf использует отдельный Release core без sanitizers; HOST checks — ASan/UBSan/assertions ON. Compat сравнивает старый PrepareMips из Git HEAD с новым на адресной матрице; большие прежние GPU/material/font наборы не запускались повторно.

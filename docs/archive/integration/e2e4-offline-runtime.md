@@ -53,7 +53,7 @@ controllers. Audio ON has no qualified NRO.
   the final move. Automatic approval review rejected a proposed integration
   because that path can irreversibly lose user saves. No original saver behavior
   was changed.
-- `tools/e2e4_log_analyzer.py` has a self-test and distinguishes PASS, FAIL,
+- `tools/legacy_runtime_log_analyzer.py` has a self-test and distinguishes PASS, FAIL,
   NOT REACHED, NOT VERIFIED and HARDWARE PENDING. It does not manufacture
   runtime evidence.
 

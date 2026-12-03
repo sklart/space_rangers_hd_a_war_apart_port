@@ -7,7 +7,7 @@
 
 ## Настоящая смерть и анимация
 
-`tools/e2e515_arcade_probe.py` собирает отдельный диагностический ELF из
+`tools/arcade_runtime_probe.py` собирает отдельный диагностический ELF из
 существующих 331 объектов полной host-игры. В первом death-тесте заменены три единицы инструментированными
 копиями: ab_MainForm, ab_Hit, renderer_platform; текущий profiler/replay заменяет
 десять units, перечисленных в provenance.json. Остальные игровые функции,
@@ -83,11 +83,11 @@ Checkpoint — хеш выбранных scalar-полей объектов/heal
 
 ## Воспроизведение
 
-В Linux/WSL после `python3 tools/e2e515_engine_tests.py`:
+В Linux/WSL после `python3 tools/campaign_engine_tests.py`:
 
 ```sh
-python3 tools/e2e515_arcade_probe.py --build --death-tick 50 --game-root '/path/to/game' --config-root '/path/to/copied/config'
-python3 tools/e2e515_arcade_probe.py --death-tick 50 --slow-ms 40 --game-root '/path/to/game' --config-root '/path/to/copied/config'
+python3 tools/arcade_runtime_probe.py --build --death-tick 50 --game-root '/path/to/game' --config-root '/path/to/copied/config'
+python3 tools/arcade_runtime_probe.py --death-tick 50 --slow-ms 40 --game-root '/path/to/game' --config-root '/path/to/copied/config'
 ```
 
 Новый уникальный каталог выводится как `Arena stage`. Доступны overload
@@ -118,7 +118,7 @@ Advance (stage 2) — 24.405 мс, worldline (stage 4) — 7.429 мс.
 Inclusive samples вложены друг в друга, их нельзя суммировать в общий CPU.
 Первоначальный all-calls profiler сам заметно замедлял проекции и не используется
 для сравнения performance. Исходная идея повторных sin/cos отклонена до компиляции:
-такая правка уже присутствует в effective ab_Global через e2e56_geometry_overrides.
+такая правка уже присутствует в effective ab_Global через geometry_trig_overrides.
 
 Исследован отдельный opt-in `--variant polygon-memo`: ограниченная таблица
 результатов оригинальной проекции полигонов с точными matrix/point/FP-control keys.
@@ -166,9 +166,9 @@ System::RandSeed. Вклад этого wall-time пути в конкретно
 точности и перенос RNG не внедрялись. Постоянные аппаратные тормоза ещё не
 объявлены исправленными.
 
-Воспроизведение контракта: `python3 tools/e2e515_polygon_tests.py`, затем
-`python3 tools/e2e515_polygon_tests.py --arm64`; devkit compile на Windows:
-`py -3 tools/e2e515_polygon_tests.py --sdk`.
+Воспроизведение контракта: `python3 tools/polygon_render_tests.py`, затем
+`python3 tools/polygon_render_tests.py --arm64`; devkit compile на Windows:
+`py -3 tools/polygon_render_tests.py --sdk`.
 Обычный бой: команда arcade_probe выше без `--death-tick`, с `--build --ticks 1000`
 и `--variant baseline` либо `--variant polygon-memo`. Варианты собираются в
 раздельные `build/e2e515/arcade/variants/<variant>/`.
@@ -208,7 +208,7 @@ live расхождения остаётся неподтверждённой.
 по всем перечисленным данным; CPU 4.855 с (+1.93% к первому baseline).
 ELF SHA-256 `e5fe2956cbc744019077dee79b5a79961a02cd763ba59346a0f19651768d6d82`.
 Ускорение по одному прогону не подтверждено. Компаратор
-`tools/e2e515_arcade_compare.py` сверяет результат с raw CSV/stderr и хешем
+`tools/arcade_frame_comparison.py` сверяет результат с raw CSV/stderr и хешем
 сохранённого ELF. Оба варианта диагностические, shipping-код не изменён.
 
 Завершены три последовательные пары по 1000 активных тиков, порядок B/C, C/B,
@@ -324,7 +324,7 @@ tick/draw CPU p50/p95/p99/max, wall и run IDs: e2e515-projection-prepared.csv/j
 
 Воспроизведение: `polygon_tests.py --prepared`, затем `--prepared --arm64`,
 Windows `--prepared --sdk`. Для арены сначала build('baseline') и
-build('projection-prepared') из tools/e2e515_arcade_probe.py. Затем шесть вызовов
+build('projection-prepared') из tools/arcade_runtime_probe.py. Затем шесть вызовов
 `arcade_probe.py --variant NAME --fixed-replay --ticks 1000 --game-root GAME --config-root CONFIG`
 в указанном порядке без --build; каждую пару проверить arcade_compare.py.
 Исходные game/config только для чтения, каждый процесс получает отдельный user root.

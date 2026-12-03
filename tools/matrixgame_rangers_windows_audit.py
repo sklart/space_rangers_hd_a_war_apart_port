@@ -3,7 +3,7 @@ import argparse
 import json
 import subprocess
 from pathlib import Path
-from e2e_runtime_overrides import prepare_runtime_overlay
+from runtime_compat_overrides import prepare_runtime_overlay
 from matrixgame_standard_nro_audit import ROOT,read,sha,check_hashes
 BASE=ROOT/'build/matrixgame/e2e577-rangers-windows'
 def latest_pass(folder):

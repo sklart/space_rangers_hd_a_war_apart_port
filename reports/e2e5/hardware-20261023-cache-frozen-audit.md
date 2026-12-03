@@ -30,6 +30,6 @@ background.pkg (Format2). Деструктор освобождает растр
 повторяющегося текста **OPEN**. Менять глобальную политику eviction без
 доказательства исходного forced-eviction контракта этот аудит не обосновывает.
 
-Воспроизведение аудита: `python tools/e2e523_cache_frozen_audit.py`.
+Воспроизведение аудита: `python tools/frozen_cache_evidence_audit.py`.
 Подробности: [evidence](hardware-20261023-cache-frozen-audit.json).
 Основная NRO, frozen комплекты, ресурсы, logs и сейвы не изменены.

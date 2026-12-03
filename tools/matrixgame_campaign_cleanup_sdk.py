@@ -29,7 +29,7 @@ def main():
   dep_objects={k:v for k,v in prior['dependency_objects_sha256'].items() if Path(k).name not in changed}
   dep_objects.update({str(p.relative_to(ROOT)):sha(p) for p in objects});check_hashes(dep_objects)
   assert sha(old)==prior['dependency_archive_sha256']
-  for p in (ROOT/'tools/matrixgame_campaign_cleanup_overrides.py',ROOT/'tools/e2e_source_overrides.py',ROOT/'port/switch/platform/script_array_lifetime.hpp',Path(__file__).resolve()):result['source_sha256'][str(p.relative_to(ROOT))]=sha(p)
+  for p in (ROOT/'tools/matrixgame_campaign_cleanup_overrides.py',ROOT/'tools/source_compat_overrides.py',ROOT/'port/switch/platform/script_array_lifetime.hpp',Path(__file__).resolve()):result['source_sha256'][str(p.relative_to(ROOT))]=sha(p)
   result.update(status='PASS; SDK SEVEN CAMPAIGN CLEANUP TUS; SEPARATE ARCHIVE; NOT RUN',dependency_objects_sha256=dep_objects,dependency_archive_sha256=sha(archive),archive_path=str(archive.relative_to(ROOT)),old_archive_sha256=sha(old),archive_members_sha256=after,changed_members=changed)
  finally:
   path=out/'result.json';assert not path.exists();path.write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')

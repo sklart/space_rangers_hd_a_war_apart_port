@@ -46,7 +46,7 @@ python3 tools/test.py --suite full \
 ```sh
 python3 tools/build.py --target host --source-build build/switch/release/source-build.json \
   --profile release --build-dir build/checks/host-game
-python3 tools/e2e5_host_game_probe.py --binary build/checks/host-game/original-game-host \
+python3 tools/host_game_probe.py --binary build/checks/host-game/original-game-host \
   --library-dir build/checks/host-game/okgf --game-root "/path/to/original/game" \
   --auto-takeoff --timeout 180
 ```
@@ -61,7 +61,7 @@ python3 tools/e2e5_host_game_probe.py --binary build/checks/host-game/original-g
 host=build/checks/host-game
 game="/path/to/original/game"
 fixture="build/fixtures/system-map.sav"
-python3 tools/e2e515_controller_route.py --host-build "$host" \
+python3 tools/campaign_controller_route.py --host-build "$host" \
   --game-root "$game" --config-root "$game" --load-save "$fixture" \
   --stability --advance-turns 30 --resave-name "Стабильность 30 ходов" \
   --normal-exit --label console-stability
@@ -89,7 +89,7 @@ python3 tools/test.py --suite stability \
 Отдельная диагностика темпа аркады пересобирает хостовый стенд по карте исходников и добавляет задержку только в вывод кадра. Три прогона используют одну арену и исходный таймер. Стенд сравнивает фактический FPS и число тактов симуляции в секунду после прогрева. Успех требует различимых FPS и скорости симуляции в пределах 10% от периода штатного таймера во всех трёх прогонах.
 
 ```sh
-python3 tools/e2e515_arcade_probe.py --build --tempo --variant product \
+python3 tools/arcade_runtime_probe.py --build --tempo --variant product \
   --host-build build/checks/host-game --output build/checks/arcade-tempo \
   --game-root "/path/to/original/game" --config-root "/path/to/original/game"
 ```

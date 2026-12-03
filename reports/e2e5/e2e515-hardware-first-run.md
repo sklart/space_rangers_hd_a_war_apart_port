@@ -19,7 +19,7 @@ Push не разрешён. Аппаратные результаты пока �
 дают одинаковые SHA на native host, оригинальном Windows D3D9 и ARM64/QEMU.
 Это не подтверждает работу GPU или полноценного боя.
 
-Основной build использует `tools/e2e_arm64_build.py --profile release
+Основной build использует `tools/legacy_rangers_arm64_build.py --profile release
 --experimental-e2e4-combined --enable-experimental-saves`: полный оригинальный
 игровой код, Audio ON, RSG64/v168, запись на диск включена. Экспериментальный
 `port/matrixgame/deko` и native-core в этот link не подключаются. Сохраняется

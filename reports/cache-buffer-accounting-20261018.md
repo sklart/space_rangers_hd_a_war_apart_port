@@ -11,7 +11,7 @@ Data.ResidentBytes к своему ResidentBytes и использует эту 
 Так raw quest/script buffers не прибавлялись к бюджету. В исходных игровых логах
 71 PlanetQuest cache load завершились с bytes=0.
 
-В disposable overlay tools/e2e_source_overrides.py после успешного AddBytes теперь
+В disposable overlay tools/source_compat_overrides.py после успешного AddBytes теперь
 ResidentBytes = Buffer->Capacity. Pinned upstream не менялся. Отражён новый override
 в build report generator. Не изменены форматы, текст квестов, RNG или расчёты ходов.
 Считается ёмкость payload allocation; это не полная RSS и не учёт allocator metadata.
@@ -77,7 +77,7 @@ Python gates: 25 tool regressions + 8 staging + 8 generation comparer PASS.
 |---|---|
 | Исходное замечание | P0.2 учёт raw cache: реальные логи на 8890e70b, 71 quest load bytes=0; аппаратный pack.zip остаётся исходным P0.1, но причинная связь не заявлена. |
 | Причина | CONFIRMED (код/native regression): TCBufEC не заполнял ResidentBytes после owned buffer copy. Hardware freeze UNCONFIRMED. |
-| Изменения / Git | tools/e2e_source_overrides.py, tools/e2e_arm64_build.py; native regression расширен в двух tests. Base 0f91c1ab48328f187e10f58682d318b2487176bd, ветка codex/stabilization-20261018, новый commit/push ещё не выполнен. |
+| Изменения / Git | tools/source_compat_overrides.py, tools/legacy_rangers_arm64_build.py; native regression расширен в двух tests. Base 0f91c1ab48328f187e10f58682d318b2487176bd, ветка codex/stabilization-20261018, новый commit/push ещё не выполнен. |
 | Проверки | Host normal + native ASan/UBSan/recovery PASS; ordinary/combined ARM64 link/audit PASS; local Python 41 PASS. Remote CI и физическая Switch не проверены этим блоком. |
 | Эффект | 71 реальные загрузки учитывают сумму capacities 18250536 байт вместо нуля; retained protection и reclaim после release PASS. Это не RSS/contiguous-free measurement. |
 | Регрессии | 3 complete worlds на 5ce8a9af…07eb9f: full payload, 14 RNG/world checkpoints, native save transitions совпали до/после. Усиление budget eviction не изменило проверенный мир. |

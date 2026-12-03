@@ -109,15 +109,15 @@ Item test проверяет пустой граф, неизвестный ад�
 ## Воспроизведение и открытые границы
 
 ```sh
-python3 tools/e2e515_controller_route.py --load-save build/e2e514/recovered/Recovered-turn-346.sav --interstellar --label interstellar-item-final --game-root "$GAME" --config-root "$CONFIG"
-python3 tools/e2e515_controller_route.py --load-save '<manual_save_path из result.json>' --expect-checkpoint build/e2e515/interstellar-item-final/result.json --label interstellar-item-reload --game-root "$GAME" --config-root "$CONFIG"
-python3 tools/e2e515_engine_tests.py --sanitize-item-references
-python3 tools/e2e515_engine_tests.py --sanitize-scene
-python3 tools/e2e515_scene_frames.py build/e2e515/interstellar-item-final/runs/d98e9ae6ae8f42a0a2228105e3c95a13/result.json
+python3 tools/campaign_controller_route.py --load-save build/e2e514/recovered/Recovered-turn-346.sav --interstellar --label interstellar-item-final --game-root "$GAME" --config-root "$CONFIG"
+python3 tools/campaign_controller_route.py --load-save '<manual_save_path из result.json>' --expect-checkpoint build/e2e515/interstellar-item-final/result.json --label interstellar-item-reload --game-root "$GAME" --config-root "$CONFIG"
+python3 tools/campaign_engine_tests.py --sanitize-item-references
+python3 tools/campaign_engine_tests.py --sanitize-scene
+python3 tools/scene_frame_capture.py build/e2e515/interstellar-item-final/runs/d98e9ae6ae8f42a0a2228105e3c95a13/result.json
 ```
 
 Host commands — WSL; GAME/CONFIG read-only. Analyzer требует Pillow/NumPy и фактически
-выполнен bundled Windows Python. SDK: `py -3 tools/e2e515_sdk_input_probe.py` в Windows.
+выполнен bundled Windows Python. SDK: `py -3 tools/switch_input_compile_probe.py` в Windows.
 Санитизированные метаданные: e2e515-interstellar-save.json; игровые ресурсы и сейвы в Git не входят.
 
 SD/hardware save, другие виды ссылок и недостижимые IdToItem контейнеры, весь UI audit,

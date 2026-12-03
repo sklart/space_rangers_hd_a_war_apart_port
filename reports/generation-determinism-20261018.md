@@ -80,7 +80,7 @@ Memory benefit (без лишней полной копии) подтвержд�
 
 ## Проверяемость
 
-- tools/e2e5_compare_generation.py требует три разных completed run directories на группу,
+- tools/generation_comparison.py требует три разных completed run directories на группу,
   normal snapshot exit, 14 упорядоченных checkpoints, полный размер payload, unique marker,
   одинаковые input/binary внутри группы и строгую эквивалентность old/new.
 - 8 negative/positive tests: elapsed time отдельно; изменение world bytes, checkpoint RTL,
@@ -100,16 +100,16 @@ fGameSettings до/после совпали все 1348 секций: ordinary 
 
 ## Воспроизведение
 
-1. Собрать optimized host существующим tools/e2e5_host_game_build.py.
+1. Собрать optimized host существующим tools/host_game_build.py.
 2. Подготовить один native newgame.txt с явным именем; каждый запуск получает его копию
    через --new-game-file в свежем isolated user/config.
-3. Трижды последовательно запустить обычный tools/e2e5_host_game_probe.py с
+3. Трижды последовательно запустить обычный tools/host_game_probe.py с
    E2E511_HOST_GENERATION_SEED=314159 и E2E511_HOST_WORLD_SNAPSHOT=1,
    --auto-start-game --continue-after-frame, с теми же --cfg-file/--lang-file/ресурсами.
 4. Выполнить tools/archive/e2e5_legacy_package_control.py в WSL после готового host build;
    повторить три пробы с его binary и той же текущей library-dir/настройками.
 5. Передать report.json каждой пробы в --candidate (3 paths) и --baseline (3 paths)
-   tools/e2e5_compare_generation.py. Exit 0 означает только заявленную host equivalence;
+   tools/generation_comparison.py. Exit 0 означает только заявленную host equivalence;
    наличие ускорения оценивается отдельно по временам и аппаратным замерам.
 
 

@@ -155,7 +155,7 @@ Host test native-focus доставляет настоящий RawInput чере
 effective ProcessWindowMessage, проверяет прямые callbacks, исключение disabled/
 hidden, framebuffer-рамку, отсутствие held/replay click, cursor fallback,
 восстановление родительского выбора и отказ записи настроек. Отдельный
-ресурсный runner: tools/e2e515_controller_route.py; область доказательства
+ресурсный runner: tools/campaign_controller_route.py; область доказательства
 указывается в его result.json. --campaign прошёл путь main menu → NewGame →
 русское имя «Пилот Ёж» → повторная OSK/Cancel → генерация → четыре настоящих
 диалоговых выбора → ангар → взлёт → orders mode карты. Host backend подменяет
@@ -217,7 +217,7 @@ JoyDual и FullKey. Неполный одиночный Joy-Con классифи
 привязанных действий это **не** доказательство выполнения UI-команды.
 
 Контракты ввода кампании: `python3 tools/test_campaign_input.py --sanitize`.
-Message pump: `python3 tools/e2e_win32_host_test.py --only window-message-input --sanitize`.
+Message pump: `python3 tools/win32_compat_host_test.py --only window-message-input --sanitize`.
 Настоящие CPU-объекты TfAB/TObjectGI/TGraphButtonGI, очередь и effective scopes:
-`python3 tools/e2e515_engine_tests.py`. Это не исполнение боя и не полный route
+`python3 tools/campaign_engine_tests.py`. Это не исполнение боя и не полный route
 с контроллером по ресурсным экранам.

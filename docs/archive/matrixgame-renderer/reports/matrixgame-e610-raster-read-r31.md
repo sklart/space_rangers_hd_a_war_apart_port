@@ -128,7 +128,7 @@ SHA256: `c624b13ed17b6bcdeefcf138fe02275817d22f59f6bcffcf1a8854b6d6646944`.
 | matrixgame-e610-interactive.nro | `2af2e9771e97648c2a9da61cef75f2c35e03f163deb5f28193228043cef36076` | `a42086b2e6aeef4e15e2170425802415ac6c5ad2` |
 
 SDK output: build/matrixgame/e610-raster-read-r31/1. Package command:
-`python tools/matrixgame_e610_freeze.py package --build build/matrixgame/e610-raster-read-r31/1
+`python tools/matrixgame_renderer_release_evidence.py package --build build/matrixgame/e610-raster-read-r31/1
 --source-commit 4bdceb16e56f611de2d7514430cbf42c427cb328
 --output dist/matrixgame-e610-switch-test-r31-raster-read.zip
 --readme docs/matrixgame-e610-raster-read-r31-readme.ru.md

@@ -156,7 +156,7 @@ scaled FNV64 `8e98fdb0ba945a29`, packed `3c05d2ffbfc58bac`.
 Воспроизводимый tracked runner (Linux/WSL, из корня checkout):
 
 ```sh
-python3 tools/e2e523_rescale_failure.py \
+python3 tools/graphbuf_rescale_retry_probe.py \
   --library-build build/e2e523/okgf-compatible-host \
   --rescale-source port/switch/build/e2e-game-perf515/okgf-fast24-source/src/rescale.c \
   --output build/e2e523/rescale-portable-check
@@ -327,7 +327,7 @@ manual journal к этому моменту уже прошли. Это искл
 read/write/flush/close используют общий error path. Для read старый код мог
 сохранить устаревший errno через ferror, поэтому даже ec=2 не является
 безусловным доказательством отсутствующего файла. Команда read-only разбора:
-`python tools/e2e523_manual_failure_boundary.py`;
+`python tools/manual_error_source_audit.py`;
 [две записи, хэши producer/журнала и границы вывода](hardware-20261023-manual-boundary.json).
 Это static/hardware-log анализ, без нового runtime PASS и без заявления
 об исправлении исторической причины.
@@ -466,7 +466,7 @@ handle и всех пяти event handles. Очереди пустые, исхо
 ```sh
 ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
-python3 tools/e2e523_shutdown_lifecycle.py
+python3 tools/host_shutdown_lifecycle_probe.py
 ```
 
 Отдельный host-кандидат `build/e2e523/exit-candidate/original-game-host`, SHA256
@@ -573,7 +573,7 @@ SavedBackgroundControl не объясняют **первую** дефектну
 GI blit не сохранён, конкретная старая allocation ещё не идентифицирована.
 Очистка framebuffer и новый графический fix не вносились.
 
-Воспроизводимый разбор: `python tools/e2e523_background_route.py`;
+Воспроизводимый разбор: `python tools/corrupted_scene_attribution.py`;
 [15 отобранных событий, хэши входов и границы вывода](hardware-20261023-background-route.json).
 
 ### Закрыт пробел финального software blit
@@ -600,7 +600,7 @@ win32_compat_okgf.cpp; исполняемые декодеры, rescale, convert
 после успешного exit0; парсер адаптирован, повторный запуск выполнен без
 пересборки. Это не runtime-дефект игры.
 
-Команда из WSL: `python3 tools/e2e523_ruins_draw.py` (требует существующие
+Команда из WSL: `python3 tools/ruins_bitmap_draw_probe.py` (требует существующие
 resource-fixture объекты). Артефакты `build/e2e523/ruins-draw/{fixture.cpp,
 build.log,result.json,cachegi}`. Локальные ресурсы читаются из background.pkg;
 новая NRO не создавалась. Аппаратный GI payload hash отсутствует, поэтому

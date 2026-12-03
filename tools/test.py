@@ -151,7 +151,7 @@ def campaign(output: Path, args) -> None:
                 "--target", "host", "--source-build", args.source_build, "--profile", "release",
                 "--build-dir", campaign_dir, "--jobs", str(args.jobs))
     probe = (
-        sys.executable, ROOT / "tools/e2e5_host_game_probe.py",
+        sys.executable, ROOT / "tools/host_game_probe.py",
         "--binary", campaign_dir / "original-game-host", "--library-dir", campaign_dir / "okgf",
         "--game-root", args.game_root, "--timeout", str(args.campaign_timeout),
     )
@@ -170,7 +170,7 @@ def campaign(output: Path, args) -> None:
     path = Path(save["path"])
     if path.stat().st_size != save["size"] or digest(path) != save["sha256"]:
         raise RuntimeError("Campaign quicksave differs from the slot reported by the probe")
-    run_checked(output, "campaign-save-format", sys.executable, ROOT / "tools/e2e512_save_preview_probe.py",
+    run_checked(output, "campaign-save-format", sys.executable, ROOT / "tools/switch_save_preview_probe.py",
                 path, report=output / "campaign-save-format.json")
 
     reload = output / "campaign-reload.json"
@@ -219,7 +219,7 @@ def stability_suite(output: Path, args) -> None:
 
     publish()
     host = args.campaign_build / "original-game-host"
-    route = (sys.executable, tools / "e2e515_controller_route.py", "--host-build", args.campaign_build,
+    route = (sys.executable, tools / "campaign_controller_route.py", "--host-build", args.campaign_build,
              "--game-root", args.game_root, "--config-root", args.game_root, "--normal-exit")
     run_checked(output, "campaign-stability", *route, "--load-save", args.campaign_save,
                 "--stability", "--stability-station", "--stability-arcade", "--advance-turns", "30",

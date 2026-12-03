@@ -30,7 +30,7 @@ okgf `c01aa7a168a6f1772541501074b7bba1b96550ef`.
 | `user_root.cpp`, `e2e4_quicksave_transaction.cpp` | разрешение пути и проверка размещения | Исправлялся только регистр basename; `config/Save` мог не совпадать с `config/save`. | Разрешение компонентов прежнего каталога без переноса сейвов; транзакция проверяет тот же путь. |
 | `aSaveLoad.cpp` через override | `TSaver::QueueSave`, `TSaver_Execute`, `SaveGameToFile` | Старый файл в занятом слоте выдавался за результат неудачной новой записи. | Отдельный результат текущего задания записи, сбрасываемый после ожидания прежнего задания; UI требует commit и физический файл. |
 | `fSaveManager.cpp`, `fGameLoad.cpp` через override, `pending_game_load.hpp` | сканирование слотов, передача выбранного пути worker | A-сканер повторно декодировал UTF-8 как ANSI; затем Wide-имя терялось в `PendingLoadFileName` при английской codepage. | W-сканер и одноразовая передача исходного UTF-16 имени; ABI старой глобальной переменной сохранён, несовпадающий quick/autoload-запрос сбрасывает мост. |
-| `tools/e2e_source_overrides.py`, `fGameMenu.cpp` | `generated_source`, `HelpClicked` | Ранний выход генератора исключал `fGameMenu.cpp`; dormant-правка из 4833c22 вообще не попадала в effective source и использовала `this` в static-методе. | Модуль подключён; справка открывает существующий MessageBox с родителем GameMenuScreen. |
+| `tools/source_compat_overrides.py`, `fGameMenu.cpp` | `generated_source`, `HelpClicked` | Ранний выход генератора исключал `fGameMenu.cpp`; dormant-правка из 4833c22 вообще не попадала в effective source и использовала `this` в static-методе. | Модуль подключён; справка открывает существующий MessageBox с родителем GameMenuScreen. |
 | `fPanelMain.cpp` через override | `Initialize` | Заметные подсказки конца хода и меню показывали клавиатурные shortcuts. | Адресные подсказки «Касание / A» у этих двух кнопок, callbacks прежние; глобальной замены локализации нет. |
 
 ## Фон
@@ -189,7 +189,7 @@ ship=1, star=3, planet=0, scripts=16. Старые AutoSave/слоты SHA не 
 
 ## Тестовая инфраструктура
 
-`tools/e2e5_host_game_main.cpp`: повторное использование настоящего UI для
+`tools/host_game_main.cpp`: повторное использование настоящего UI для
 ручной записи после загрузки, ввод UTF-16 через host WM_CHAR, исправление
 неработавшего сценария меню и короткое открытие/закрытие справки.
 Новые четыре адресных C++ теста проверяют доставку времени, legacy Save/Unicode,
@@ -204,7 +204,7 @@ CPU-инструментация, фиксированный seed, копии р
 | --- | --- |
 | `git diff --check`, Python compile изменённых tools | **PASS** |
 | `test_e2e5_tools.py` | **PASS**, 25 tests |
-| `e2e5_static_audit.py --check` | **PASS guard**: новых неклассифицированных мест 0; старые 2401 unresolved не объявляются устранёнными |
+| `static_audit.py --check` | **PASS guard**: новых неклассифицированных мест 0; старые 2401 unresolved не объявляются устранёнными |
 | Effective source, базовый/combined Save OFF/Save ON preflight | **PASS**, 254 imports, 45 dynamic calls, UNKNOWN=0 |
 | Полная host-сборка O2 | **PASS**, 296 effective original units + platform, 331 объектов |
 | `test_e2e513_continuous_time.cpp` | **PASS** контракт доставки времени; полный gameplay при медленных кадрах на устройстве **HARDWARE PENDING** |
@@ -234,7 +234,7 @@ GCC 15 host предупреждает о deprecated `filesystem::u8path`, Makef
 Отчёт добавляется следующим отдельным коммитом; игровой код после сборки не меняется.
 
 Итоговая команда:
-`py -3.14 tools/e2e_arm64_build.py --profile release --experimental-e2e4-combined --enable-experimental-saves`.
+`py -3.14 tools/legacy_rangers_arm64_build.py --profile release --experimental-e2e4-combined --enable-experimental-saves`.
 27 объектов пересобраны, 353 повторно использованы после проверки зависимостей;
 298 original units учтены, 379 link objects, required stubs=0, undefined=0.
 `nm` подтверждает наличие SceneCanvas в итоговом ARM64 ELF.

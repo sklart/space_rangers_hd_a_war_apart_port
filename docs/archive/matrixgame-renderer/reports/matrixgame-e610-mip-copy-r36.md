@@ -146,7 +146,7 @@ SHA256: `c74dc80a372a109996f45d1d820f32e16f546ba770cc9d8ec5d660c37c85a192`.
 | matrixgame-e610-quick-smoke.nro | `30b8d7b3a16ed60d5a4b8a965973fd9687e4bd5973c30e05eeac043853f658d9` | `6a4e7bd531eb8d90562c10556b8d098fda4d0bb7` |
 | matrixgame-e610-interactive.nro | `d341f66a4a78fbcc57dccff91fcc1bbe5a8fcc4f94ff08e1e1695cbce93d57a5` | `92d7a760f5c12a6edb03aa25236e5418325a2bde` |
 
-Package command: `python tools/matrixgame_e610_freeze.py package
+Package command: `python tools/matrixgame_renderer_release_evidence.py package
 --build build/matrixgame/e610-mip-copy-r36/1
 --source-commit c32f35b8bc4fc8977095a22c34dbf2813f9c14a0
 --output dist/matrixgame-e610-switch-test-r36-mip-copy.zip

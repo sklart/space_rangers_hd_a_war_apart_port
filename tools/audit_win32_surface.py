@@ -113,7 +113,7 @@ def selected_sources(effective: bool, build_root: Path = BUILD, product: bool = 
     map_file = build_root / "effective-source-map.json"
     source_map = json.loads(map_file.read_text(encoding="utf-8")) if map_file.is_file() else {}
     if not product:
-        from e2e_source_overrides import FUNCTIONS
+        from source_compat_overrides import FUNCTIONS
     for path in paths:
         if product and path == CPP / "src/program.cpp":
             continue

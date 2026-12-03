@@ -3,7 +3,7 @@ import argparse
 import json
 import subprocess
 from pathlib import Path
-from e2e_dat_cleanup import apply as dat_cleanup
+from staged_game_data_cleanup import apply as dat_cleanup
 from matrixgame_standard_nro_audit import ROOT,read,sha,check_hashes
 BASE=ROOT/'build/matrixgame/e2e573-rangers-data'
 def main():

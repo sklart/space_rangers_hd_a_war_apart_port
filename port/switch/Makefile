@@ -13,11 +13,11 @@ switch:
 
 .PHONY: switch-e2e-game
 switch-e2e-game:
-	$(PYTHON) ../../tools/e2e_arm64_build.py
+	$(PYTHON) ../../tools/legacy_rangers_arm64_build.py
 
 .PHONY: host-e2e-time-test
 host-e2e-time-test:
-	$(PYTHON) ../../tools/e2e_time_test.py
+	$(PYTHON) ../../tools/time_compat_test.py
 
 .PHONY: host-e2e-events-test
 host-e2e-events-test:
@@ -33,11 +33,11 @@ host-e2e-threads-test:
 
 .PHONY: host-e2e-command-line-test
 host-e2e-command-line-test:
-	$(PYTHON) ../../tools/e2e_command_line_test.py
+	$(PYTHON) ../../tools/command_line_test.py
 
 .PHONY: host-e2e-file-search-test
 host-e2e-file-search-test:
-	$(PYTHON) ../../tools/e2e_file_search_test.py
+	$(PYTHON) ../../tools/install_file_search_test.py
 
 .PHONY: host-e2e-calendar-test
 host-e2e-calendar-test:
@@ -47,7 +47,7 @@ host-e2e-calendar-test:
 
 .PHONY: host-e2e-win32-compat-test
 host-e2e-win32-compat-test:
-	$(PYTHON) ../../tools/e2e_win32_host_test.py
+	$(PYTHON) ../../tools/win32_compat_host_test.py
 
 .PHONY: host-e2e3-new-game-preflight-test
 host-e2e3-new-game-preflight-test:
