@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <d3d9.h>
 #include <d3dx9tex.h>
+#include "platform_win32.hpp"
 #endif
 #include "legacy_texture_backend.hpp"
 #ifndef _WIN32
@@ -26,6 +27,15 @@ IDirect3DDevice9& Device() {
 IDirect3DTexture9& Texture(IDirect3DTexture9* texture) {
     if(!texture)throw std::invalid_argument("null original SDK texture");
     return *texture;
+}
+void SelectTextureStorage(DWORD& usage, D3DPOOL& pool) {
+    if(pool!=D3DPOOL_MANAGED)return;
+    const auto* provider=dynamic_cast<const p::D3D9Device*>(&p::ReadyDevice());
+    if(provider && !provider->SupportsManagedResources()) {
+        // Decoders and the original texture loader write mip levels with LockRect.
+        usage |= D3DUSAGE_DYNAMIC;
+        pool = D3DPOOL_DEFAULT;
+    }
 }
 }
 void Release(IDirect3DTexture9* texture)noexcept {if(texture)texture->Release();}
@@ -51,7 +61,10 @@ p::DeviceResult LockRegion(IDirect3DTexture9* texture,std::uint32_t level,Locked
 p::DeviceResult Unlock(IDirect3DTexture9* texture,std::uint32_t level){return static_cast<p::DeviceResult>(Texture(texture).UnlockRect(level));}
 p::DeviceResult Create(std::uint32_t width,std::uint32_t height,std::uint32_t levels,std::uint32_t usage,std::uint32_t format,std::uint32_t pool,IDirect3DTexture9** out,std::uintptr_t shared) {
     if(shared)throw p::Unsupported("shared original texture ownership unsupported");
-    return static_cast<p::DeviceResult>(Device().CreateTexture(width,height,levels,usage,static_cast<D3DFORMAT>(format),static_cast<D3DPOOL>(pool),out,nullptr));
+    DWORD sdk_usage=usage;
+    auto sdk_pool=static_cast<D3DPOOL>(pool);
+    SelectTextureStorage(sdk_usage,sdk_pool);
+    return static_cast<p::DeviceResult>(Device().CreateTexture(width,height,levels,sdk_usage,static_cast<D3DFORMAT>(format),sdk_pool,out,nullptr));
 }
 p::DeviceResult Decode(const void* bytes,std::size_t size,std::uint32_t levels,std::uint32_t pool,IDirect3DTexture9** out) {
     (void)Device(); // No decode/GPU success before actual SDK negotiation.
@@ -91,9 +104,11 @@ p::DeviceResult DecodeFormatted(const void* bytes,std::size_t size,std::uint32_t
     if(!out || *out || !bytes || !size || size>std::numeric_limits<UINT>::max())
         throw std::invalid_argument("invalid formatted texture input/output");
     IDirect3DTexture9* candidate=nullptr;
-    // Exact original formatted bitmap loader request, including both filters.
+    DWORD usage=0;
+    auto sdk_pool=static_cast<D3DPOOL>(pool);
+    SelectTextureStorage(usage,sdk_pool);
     const auto result=D3DXCreateTextureFromFileInMemoryEx(&Device(),bytes,static_cast<UINT>(size),
-        0,0,levels,0,static_cast<D3DFORMAT>(format),static_cast<D3DPOOL>(pool),
+        0,0,levels,usage,static_cast<D3DFORMAT>(format),sdk_pool,
         D3DX_FILTER_NONE,D3DX_FILTER_BOX,0,nullptr,nullptr,&candidate);
     if(result!=D3D_OK){Release(candidate);return static_cast<p::DeviceResult>(result);}
     if(!candidate)throw std::runtime_error("formatted texture loader returned no texture");

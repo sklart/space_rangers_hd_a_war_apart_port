@@ -35,7 +35,7 @@ public:
 };
 // Real original CBitmap PNG/CFile path; requires the explicit native output scope.
 void ValidateScreenshotPixels(const ScreenshotPixels&);
-void CopyScreenshotPixels(CBitmap&,const ScreenshotPixels&);
+void CopyScreenshotPixels(CBitmap&,const ScreenshotPixels&,unsigned width=0,unsigned height=0);
 std::wstring SaveScreenshot(const ScreenshotPixels&);
 std::wstring Screenshot();
 }

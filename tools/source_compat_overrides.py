@@ -3161,6 +3161,7 @@ std::uint16_t CampaignScreenIdOrNone(const pas::Object* screen) {
             srhd_awa::platform::stage_log::Log("FAIL stage=runtime/settings SDL-window-missing");
             pas::raise(pas::make_exception<pas::Exception>("Switch SDL window unavailable"_a));
         }
+        if (srhd_awa::platform::runtime_platform::BackgroundWindow()) return;
         SDL_ShowWindow(window);
         SDL_RaiseWindow(window);
     }

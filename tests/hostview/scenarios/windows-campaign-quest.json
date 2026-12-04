@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "steps": [
+    {"op": "restore_checkpoint"},
+    {"op": "wait_screen", "screen": "Planet"},
+    {"op": "assert_checkpoint", "field": "planet", "equals": 15},
+    {"op": "assert_checkpoint", "field": "money", "equals": 5220},
+    {"op": "mark_events"},
+    {"op": "touch_control", "name": "QuestInfo_Run", "ms": 160},
+    {"op": "wait_screen", "screen": "TextQuest", "timeout_ms": 60000},
+    {"op": "shot", "name": "campaign-quest-open", "screen": "TextQuest"},
+    {"op": "touch_quest_answer", "prefix": "Half-baked fried", "timeout_ms": 25000},
+    {"op": "touch_quest_answer", "prefix": "Agree and follow", "timeout_ms": 25000},
+    {"op": "touch_quest_answer", "prefix": "Revive yourself", "timeout_ms": 25000},
+    {"op": "touch_quest_answer", "prefix": "I understand!", "timeout_ms": 25000},
+    {
+      "op": "touch_quest_answer",
+      "choices": {
+        "single-use atomic candles": "Two!",
+        "five gaals can beat": "Not at all!",
+        "five humans can beat": "Five minutes!",
+        "five-storey faeyan home": "To the second!",
+        "five-storey human home": "To the first!",
+        "five-storey gaal home": "To the top!",
+        "five-storey peleng home": "To the zeroth floor!",
+        "five-storey maloq home": "None!"
+      },
+      "timeout_ms": 25000
+    },
+    {"op": "touch_quest_answer", "prefix": "Wake up", "timeout_ms": 25000},
+    {"op": "shot", "name": "campaign-quest-success", "screen": "TextQuest"},
+    {"op": "touch_quest_answer", "prefix": "Mission accomplished", "timeout_ms": 30000},
+    {"op": "wait_screen", "screen": "Planet", "timeout_ms": 55000},
+    {"op": "wait_event", "event": "QuestCompleted", "timeout_ms": 30000},
+    {"op": "touch_control", "name": "PP_Gov", "ms": 160},
+    {"op": "wait_screen", "screen": "Government", "timeout_ms": 55000},
+    {"op": "wait_frames", "count": 24},
+    {"op": "shot", "name": "campaign-quest-payment", "screen": "Government"},
+    {"op": "touch_control", "name": "ButFormClose", "ms": 160},
+    {"op": "wait_screen", "screen": "Planet"},
+    {"op": "wait_frames", "count": 8},
+    {"op": "mark_events"},
+    {"op": "press", "buttons": ["ZL", "ZR", "MINUS"], "ms": 160},
+    {"op": "wait_event", "event": "SaveCompleted", "slot": "QuickSave.sav", "timeout_ms": 40000},
+    {"op": "assert_checkpoint", "field": "money", "equals": 20320},
+    {"op": "assert_no_errors"}
+  ]
+}

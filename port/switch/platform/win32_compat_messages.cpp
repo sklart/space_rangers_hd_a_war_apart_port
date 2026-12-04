@@ -77,6 +77,9 @@ input_platform::State g_input;
 std::mutex g_host_input_mutex;
 input_platform::RawInput g_host_input;
 std::uint64_t g_host_input_revision{};
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW)
+std::uint64_t g_host_scenario_sequence{};
+#endif
 std::atomic<std::uint64_t> g_host_consumed_revision{};
 #endif
 std::array<bool, 256> g_keys{};
@@ -582,10 +585,13 @@ void CancelActivePointerForMode(void* owner) {
 void InjectHostInput(input_platform::RawInput input) {
   static_cast<void>(InjectHostInputTracked(input));
 }
-std::uint64_t InjectHostInputTracked(input_platform::RawInput input) {
+std::uint64_t InjectHostInputTracked(input_platform::RawInput input, [[maybe_unused]] std::uint64_t scenario_sequence) {
 #if !defined(__SWITCH__)
   std::lock_guard lock(g_host_input_mutex);
   g_host_input = input;
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW)
+  g_host_scenario_sequence = scenario_sequence;
+#endif
   return ++g_host_input_revision;
 #else
   static_cast<void>(input); // Physical input is sampled by the UI thread.
@@ -600,6 +606,23 @@ bool HostInputConsumed(std::uint64_t revision) {
   return false;
 #endif
 }
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW)
+input_platform::RawInput ReadHostScenarioInput(std::uint64_t& revision, std::uint64_t& sequence) {
+  std::lock_guard lock(g_host_input_mutex);
+  revision = g_host_input_revision;
+  sequence = g_host_scenario_sequence;
+  return g_host_input;
+}
+
+void AcknowledgeHostScenarioInput(std::uint64_t revision) {
+  g_host_consumed_revision.store(revision, std::memory_order_release);
+}
+
+void CancelCampaignInputForBattle() {
+  if (g_input_scope) g_input_scope->CancelHeldInput();
+  hostview_sdl::input.RequireNeutral();
+}
+#endif
 void WarpInputCursor(std::int32_t x, std::int32_t y) {
   std::int32_t width = 1280, height = 720;
   MainWindowSize(&width, &height);

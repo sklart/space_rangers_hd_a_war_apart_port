@@ -17,7 +17,17 @@ class Step:
 SCREENS = {"MainMenu": 1, "Hangar": 4, "Planet": 5, "TextQuest": 7, "Inventory": 10,
            "Government": 15, "StarSystem": 16, "Galaxy": 18, "ArcadeBattle": 21,
            "SaveManager": 23, "LoadManager": 23, "Loading": 24, "GameMenu": 25, "Settings": 26,
-           "NewGame": 33, "Trade": 34, "Journal": 37, "QuestSelector": 39, "ArcadeSelector": 40}
+           "NewGame": 33, "Trade": 34, "Journal": 37, "BattleSelector": 38,
+           "QuestSelector": 39, "ArcadeSelector": 40}
+BATTLE_FIELDS = {"paused": bool, "statistics": bool, "victory": bool, "defeat": bool,
+                 "mode": int, "selection": int, "selected_robots": int,
+                 "robots": int, "robot_mobile": bool, "order": int, "ordered_robots": int,
+                 "turrets_built": int, "weapon_fired": bool, "robots_destroyed": int,
+                 "turrets_destroyed": int, "buildings_destroyed": int}
+ARCADE_FIELDS = {"view": int, "autopilot": bool, "paused": bool}
+BATTLE_TARGETS = ("aim", "turret_owner", "turret_menu", "turret_type", "turret_place", "hostile_base_focus",
+                  "unselected_robot", "attack", "hostile", "turret_focus",
+                  "base", "base_focus", "robot_menu", "quantity_up", "robot_build", "surrender", "exit")
 FIELDS = {
     "press": ({"buttons"}, {"ms", "timeout_ms"}), "down": ({"buttons"}, {"timeout_ms"}),
     "up": ({"buttons"}, {"timeout_ms"}),
@@ -25,6 +35,9 @@ FIELDS = {
     "touch": ({"x", "y"}, {"ms"}), "swipe": ({"x", "y", "to_x", "to_y", "ms"}, set()),
     "wait": ({"ms"}, set()), "wait_screen": ({"screen"}, {"timeout_ms"}),
     "wait_focus": ({"name"}, {"timeout_ms"}), "assert_focus": ({"name"}, set()),
+    "touch_control": ({"name"}, {"ms", "timeout_ms"}),
+    "touch_quest_answer": (set(), {"prefix", "choices", "ms", "timeout_ms"}),
+    "restore_checkpoint": (set(), set()),
     "assert_screen": ({"screen"}, set()), "shot": ({"name"}, {"timeout_ms", "screen"}),
     "assert_no_errors": (set(), set()),
     "sample": ({"buttons", "left", "right", "touch"}, {"at_ms", "timeout_ms"}),
@@ -39,6 +52,10 @@ FIELDS = {
     "wait_save": ({"description"}, {"timeout_ms"}),
     "wait_frames": ({"count"}, {"timeout_ms"}),
     "wait_event": ({"event"}, {"timeout_ms", "description", "slot"}),
+    "wait_battle": ({"field", "equals"}, {"timeout_ms"}),
+    "wait_arcade": ({"field", "equals"}, {"timeout_ms"}),
+    "wait_government_battle": ({"completion"}, {"timeout_ms"}),
+    "touch_battle_target": ({"target"}, {"ms", "timeout_ms", "stable_frames"}),
     "mark_events": (set(), set()),
 }
 
@@ -123,8 +140,8 @@ def read(path, *, document=None, checkpoint_fields=None):
             if op == "wait_event":
                 slot_events = ("SaveStarted", "SaveRejected", "SaveRestored", "SaveCompleted",
                                "SaveRecoveredPrior")
-                if fields["event"] not in (*slot_events, "LoadCompleted",
-                                          "ArcadeStarted", "QuestCompleted"):
+                if fields["event"] not in (*slot_events, "LoadCompleted", "ArcadeStarted", "QuestCompleted",
+                                          "BattleEntered", "BattleReturned"):
                     raise ValueError("unknown observed event")
                 if fields["event"] == "SaveCompleted":
                     if "description" not in fields and "slot" not in fields:
@@ -148,6 +165,20 @@ def read(path, *, document=None, checkpoint_fields=None):
                     raise ValueError("unknown checkpoint field")
                 if type(fields["equals"]) is not allowed[name]:
                     raise ValueError("checkpoint value must have the field's type")
+            if op == "wait_battle":
+                name = fields["field"]
+                if not isinstance(name, str) or type(fields["equals"]) is not BATTLE_FIELDS.get(name):
+                    raise ValueError("unknown battle field or incorrect value type")
+            if op == "wait_arcade":
+                name = fields["field"]
+                if not isinstance(name, str) or type(fields["equals"]) is not ARCADE_FIELDS.get(name):
+                    raise ValueError("unknown arcade field or incorrect value type")
+            if op == "wait_government_battle":
+                bounded(fields["completion"], 2, 4)
+            if op == "touch_battle_target" and fields["target"] not in BATTLE_TARGETS:
+                raise ValueError("unknown MatrixGame target")
+            if "stable_frames" in fields:
+                bounded(fields["stable_frames"], 1, 120)
             if op in ("mark_checkpoint", "assert_checkpoint_changed", "wait_checkpoint_delta",
                       "touch_observed_target") and checkpoint_fields is None:
                 raise ValueError("this scenario does not support checkpoint comparisons")
@@ -185,6 +216,18 @@ def read(path, *, document=None, checkpoint_fields=None):
             if "name" in fields and (not isinstance(fields["name"], str) or
                                       not re.fullmatch(r"[a-zA-Z0-9_-]{1,60}", fields["name"])):
                 raise ValueError("invalid name")
+            if op == "touch_quest_answer":
+                if ("prefix" in fields) == ("choices" in fields):
+                    raise ValueError("quest answer requires prefix or choices")
+                if "prefix" in fields:
+                    labels = (fields["prefix"],)
+                else:
+                    choices = fields["choices"]
+                    if not isinstance(choices, dict) or not 1 <= len(choices) <= 32:
+                        raise ValueError("quest answer choices must map page fragments to label prefixes")
+                    labels = (*choices, *choices.values())
+                if any(not isinstance(label, str) or not 1 <= len(label.strip()) <= 128 for label in labels):
+                    raise ValueError("quest answer contains an invalid page fragment or label prefix")
             if op == "shot":
                 if fields["name"] == "failure" or fields["name"] in shots or len(shots) == 256:
                     raise ValueError("duplicate or excessive capture names")

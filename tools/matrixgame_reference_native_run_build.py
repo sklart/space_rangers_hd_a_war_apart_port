@@ -9,13 +9,15 @@ def main():
  parser=argparse.ArgumentParser(description=__doc__)
  parser.add_argument('--output',type=Path,default=BASE/'native-windows-run')
  parser.add_argument('--product',action='store_true',help='use the checked production MatrixGame and MatrixLib sources')
+ parser.add_argument('--incremental',action='store_true')
  parser.add_argument('--deps-root',type=Path,default=BASE)
  parser.add_argument('--jobs',type=int,default=4)
  args=parser.parse_args();output=args.output.resolve()
  if args.jobs<1:parser.error('--jobs must be positive')
  if (ROOT/'build').resolve() not in output.parents:parser.error('--output must be under build')
- if output.exists():raise RuntimeError('native reference build already exists')
- output.mkdir(parents=True);env=environment(output);result={'status':'INCOMPLETE','commands':[],'product_sources':args.product}
+ if args.incremental and (not args.product or args.jobs>2):parser.error('incremental Windows host requires product sources and at most two compile jobs')
+ if output.exists() and not args.incremental:raise RuntimeError('native reference build already exists')
+ output.mkdir(parents=True,exist_ok=True);env=environment(output);result={'status':'INCOMPLETE','commands':[],'product_sources':args.product}
  deps=args.deps_root.resolve();images=deps/'image-libs';sources=deps/'source-deps-retry';jpeg=deps/'source-deps/libjpeg-turbo-3.1.0/src'
  def run(label,cmd):
   cmd=list(map(str,cmd));p=subprocess.run(cmd,cwd=ROOT,env=env,capture_output=True,text=True,encoding='utf8',errors='replace')

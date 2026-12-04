@@ -13,6 +13,7 @@ struct State {
 };
 
 bool InitializePlatformServices(State* state, std::string* error);
+bool BackgroundWindow() noexcept;
 bool CreateMainWindow(State* state, std::string* error);
 void PumpEvents(const State& state);
 void ShutdownPlatformServices(State* state);

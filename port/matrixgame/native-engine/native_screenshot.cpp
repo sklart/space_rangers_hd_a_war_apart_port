@@ -16,17 +16,22 @@ void ValidateScreenshotPixels(const ScreenshotPixels& image){
        image.bytes.size()!=std::uint64_t(image.pitch)*image.height)
         throw std::invalid_argument("screenshot pixel extent/format/pitch/bytes");
 }
-void CopyScreenshotPixels(CBitmap& bitmap,const ScreenshotPixels& image){
+void CopyScreenshotPixels(CBitmap& bitmap,const ScreenshotPixels& image,unsigned width,unsigned height){
     ValidateScreenshotPixels(image);
+    if(!width && !height){width=image.width;height=image.height;}
+    if(!width || !height || width>16384 || height>16384 ||
+       std::uint64_t(width)*height*4>256*1024*1024)
+        throw std::invalid_argument("screenshot destination extent");
     const unsigned bpp=image.format==ScreenshotFormat::Rgba8?4:2;
-    bitmap.CreateRGB(int(image.width),int(image.height));
-    for(unsigned y=0;y<image.height;++y){
+    bitmap.CreateRGB(int(width),int(height));
+    for(unsigned y=0;y<height;++y){
         auto* destination=bitmap.Data()+std::size_t(y)*bitmap.Pitch();
-        const auto* source=image.bytes.data()+std::size_t(y)*image.pitch;
-        for(unsigned x=0;x<image.width;++x){
-            if(bpp==4){for(unsigned c=0;c<3;++c)destination[x*3+c]=std::to_integer<unsigned char>(source[x*4+c]);}
+        const auto* source=image.bytes.data()+std::size_t(y*image.height/height)*image.pitch;
+        for(unsigned x=0;x<width;++x){
+            const auto* pixel=source+(x*image.width/width)*bpp;
+            if(bpp==4){for(unsigned c=0;c<3;++c)destination[x*3+c]=std::to_integer<unsigned char>(pixel[c]);}
             else {
-                const unsigned packed=std::to_integer<unsigned char>(source[x*2])|(unsigned(std::to_integer<unsigned char>(source[x*2+1]))<<8);
+                const unsigned packed=std::to_integer<unsigned char>(pixel[0])|(unsigned(std::to_integer<unsigned char>(pixel[1]))<<8);
                 const unsigned r=(packed>>11)&31,g=(packed>>5)&63,b=packed&31;
                 destination[x*3]=(r<<3)|(r>>2);destination[x*3+1]=(g<<2)|(g>>4);destination[x*3+2]=(b<<3)|(b>>2);
             }

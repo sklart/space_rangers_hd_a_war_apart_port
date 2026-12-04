@@ -53,6 +53,9 @@
 #include "types/BreakMessageGIException.hpp"
 #endif
 #include "pointer_payload.hpp"
+#if !defined(__SWITCH__)
+#include "host_atomic_file.hpp"
+#endif
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -425,9 +428,10 @@ inline void TraceGraph(Scope& state) {
       file << text << done << '\n'; file.flush();
       if (!file) { stage_log::Log("FAIL HOST focus snapshot write"); return; }
     }
-    std::error_code error;
-    std::filesystem::rename(temporary, path, error);
-    if (error) { stage_log::Log("FAIL HOST focus snapshot publish"); return; }
+    if (!host_atomic_file::Publish(temporary, path, std::chrono::milliseconds(100))) {
+      stage_log::Log("FAIL HOST focus snapshot publish");
+      return;
+    }
     // The control protocol reads a single atomic snapshot, never a partially
     // appended log record. Keep only its summary in the human-readable journal.
     stage_log::Log(text.substr(0, text.find('\n')).c_str());

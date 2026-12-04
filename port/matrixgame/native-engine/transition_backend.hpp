@@ -29,6 +29,7 @@ private:std::uintptr_t bitmap_{},dc_{};
 class LoadingCaptureScope {
 public:
     explicit LoadingCaptureScope(native_form::ScreenshotProvider&);
+    explicit LoadingCaptureScope(native_form::ScreenshotPixels);
     ~LoadingCaptureScope();
     LoadingCaptureScope(const LoadingCaptureScope&)=delete;
     LoadingCaptureScope& operator=(const LoadingCaptureScope&)=delete;

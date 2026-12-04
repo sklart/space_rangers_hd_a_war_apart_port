@@ -2,6 +2,7 @@
 #include "win32_compat_window.hpp"
 #include "rgb565_presentation.hpp"
 #include <cstdio>
+#include <cstdlib>
 
 #if defined(__SWITCH__) || defined(E2E5_HOST_SDL_WINDOW)
 #include <SDL2/SDL.h>
@@ -14,6 +15,14 @@
 #endif
 
 namespace srhd_awa::platform::runtime_platform {
+
+bool BackgroundWindow() noexcept {
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+  return std::getenv("SRHD_HOSTVIEW_BACKGROUND") != nullptr;
+#else
+  return false;
+#endif
+}
 
 bool InitializePlatformServices(State* state, std::string* error) {
   if (!state || state->services_initialized) {
@@ -49,6 +58,10 @@ bool CreateMainWindow(State* state, std::string* error) {
   if (!renderer_platform::CurrentRgb565Presenter()) {
 #endif
   std::uint32_t window_flags = SDL_WINDOW_SHOWN;
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+  const bool background_window = BackgroundWindow();
+  if (background_window) window_flags = SDL_WINDOW_HIDDEN;
+#endif
 #if defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
   if (hostview_sdl::Enabled()) window_flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
 #endif
@@ -60,6 +73,14 @@ bool CreateMainWindow(State* state, std::string* error) {
     return false;
   }
   state->native_window = window;
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW) && !defined(__SWITCH__)
+  if (background_window) {
+    const auto flags = SDL_GetWindowFlags(window);
+    std::fprintf(stderr, "HOSTVIEW_BACKGROUND_WINDOW hidden=%d focused=%d\n",
+                 (flags & SDL_WINDOW_HIDDEN) != 0, (flags & SDL_WINDOW_INPUT_FOCUS) != 0);
+    std::fflush(stderr);
+  }
+#endif
 #if defined(__SWITCH__)
   }
 #endif

@@ -280,6 +280,8 @@ def main() -> int:
     source_selection.add_argument("--product", action="store_true",
                                   help="prepare the checked product sources locally")
     parser.add_argument("--rangers-patches-at", help="use committed Rangers and runtime patches")
+    parser.add_argument("--prepare-only", action="store_true",
+                        help="write the checked product source plan without compiling or linking")
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--profile", choices=("functional", "debug", "optimized"),
                         default="functional")
@@ -288,6 +290,8 @@ def main() -> int:
         parser.error("--jobs must be positive")
     if args.rangers_patches_at and not args.product:
         parser.error("--rangers-patches-at requires --product")
+    if args.prepare_only and (not args.product or not args.build_dir):
+        parser.error("--prepare-only requires --product and --build-dir")
     if args.profile != "functional":
         BUILD = SWITCH / "build/e2e5-host-game" / args.profile
     if args.product:
@@ -303,7 +307,11 @@ def main() -> int:
     BUILD.mkdir(parents=True, exist_ok=True)
     git = native_git()
     build_git = command([git, "rev-parse", "HEAD"])
-    dirty = bool(command([git, "status", "--porcelain", "--untracked-files=all"]))
+    status_command = [git, "status", "--porcelain", "--untracked-files=all"]
+    if args.prepare_only:
+        # The Windows build validates each pinned submodule separately.
+        status_command.append("--ignore-submodules=all")
+    dirty = bool(command(status_command))
     use_switch_sources = args.switch_effective or args.source_build is not None
     checked_product = args.product or args.source_build is not None
     product_inputs = {}
@@ -364,7 +372,6 @@ def main() -> int:
         mapping.append((main_source, main_source))
         manifest = {a.relative_to(ROOT).as_posix(): b.relative_to(ROOT).as_posix()
                     for a, b in mapping}
-    library = build_okgf(args.profile, okgf_source, args.cmake, args.jobs)
     profile_flags = {"functional": ("-O0", "-g0"),
                      "debug": ("-O0", "-g1"),
                      "optimized": ("-O2", "-g1", "-fno-strict-aliasing")}
@@ -379,6 +386,29 @@ def main() -> int:
                 okgf_source / "include")]]
     if instrumented_sources:
         flags += ["-DSRHD_PERFORMANCE_DIAGNOSTICS=1"]
+    if args.prepare_only:
+        source_plan = {
+            "schema": 1,
+            "target": "host",
+            "hostview_protocol": 3,
+            "git_head": build_git,
+            "git_dirty": dirty,
+            "source_preparation": product_inputs,
+            "source_directories": {
+                "rangers": overlay_headers.relative_to(ROOT).as_posix(),
+                "runtime": runtime_headers.relative_to(ROOT).as_posix(),
+            },
+            "defines": [flag[2:] for flag in flags if flag.startswith("-D")],
+            "units": [{"original": original.relative_to(ROOT).as_posix(),
+                       "effective": effective.relative_to(ROOT).as_posix(),
+                       "sha256": hashlib.sha256(effective.read_bytes()).hexdigest()}
+                      for original, effective in mapping],
+        }
+        write_changed(BUILD / "source-plan.json",
+                      (json.dumps(source_plan, indent=2) + "\n").encode())
+        print(BUILD / "source-plan.json")
+        return 0
+    library = build_okgf(args.profile, okgf_source, args.cmake, args.jobs)
     flags_stamp = BUILD / "compile-flags.json"
     compiler = command(["g++", "--version"]).splitlines()[0]
     rendered_flags = json.dumps({"compiler": compiler,

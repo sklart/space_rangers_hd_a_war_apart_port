@@ -17,6 +17,11 @@ LoadingCaptureScope::LoadingCaptureScope(native_form::ScreenshotProvider& provid
     native_form::ValidateScreenshotPixels(image_);
     loading_capture=this;
 }
+LoadingCaptureScope::LoadingCaptureScope(native_form::ScreenshotPixels image):image_(std::move(image)){
+    if(loading_capture)throw std::logic_error("loading capture scope already bound");
+    native_form::ValidateScreenshotPixels(image_);
+    loading_capture=this;
+}
 void RefreshLoadingCapture(native_form::ScreenshotProvider& provider){
     if(!loading_capture || loading_capture->provider_!=&provider || loading_capture->consumed_)return;
     auto image=provider.CaptureScreenshot();
@@ -32,9 +37,9 @@ void CaptureLoadingImage(Bitmap& bitmap,int width,int height){
     if(loading_capture){
         auto& source=*loading_capture;
         if(source.consumed_)throw std::logic_error("loading capture already consumed");
-        if(source.image_.width!=unsigned(width) || source.image_.height!=unsigned(height))
+        if(source.provider_ && (source.image_.width!=unsigned(width) || source.image_.height!=unsigned(height)))
             throw p::Unsupported("loading capture extent changed after snapshot");
-        native_form::CopyScreenshotPixels(bitmap,source.image_);
+        native_form::CopyScreenshotPixels(bitmap,source.image_,static_cast<unsigned>(width),static_cast<unsigned>(height));
         source.consumed_=true;
         std::vector<std::byte>().swap(source.image_.bytes);
         return;
@@ -91,7 +96,7 @@ bool CopyPixels(std::uintptr_t d,int x,int y,int w,int h,std::uintptr_t s,int sx
 p::DeviceResult Present(){
     auto* provider=dynamic_cast<p::D3D9Device*>(&p::ReadyDevice());
     if(!provider)throw p::Unsupported("transition requires actual D3D9 provider");
-    return reinterpret_cast<IDirect3DDevice9*>(provider->ReadLegacyHandles().device)->Present(nullptr,nullptr,nullptr,nullptr);
+    return provider->Present();
 }
 #else
 CaptureDC::CaptureDC(){(void)p::ReadyWindow();throw p::Unsupported("transition GDI screen capture unavailable");}

@@ -7,8 +7,13 @@
 namespace srhd_awa::platform::win32_compat {
 ImportAddress ResolveMessageImport(std::string_view dll, std::string_view symbol);
 void InjectHostInput(input_platform::RawInput input);
-std::uint64_t InjectHostInputTracked(input_platform::RawInput input);
+std::uint64_t InjectHostInputTracked(input_platform::RawInput input, std::uint64_t scenario_sequence = 0);
 bool HostInputConsumed(std::uint64_t revision);
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW)
+input_platform::RawInput ReadHostScenarioInput(std::uint64_t& revision, std::uint64_t& sequence);
+void AcknowledgeHostScenarioInput(std::uint64_t revision);
+void CancelCampaignInputForBattle();
+#endif
 void WarpInputCursor(std::int32_t x, std::int32_t y);
 void PostPaint(std::uint32_t window);
 std::uint64_t CurrentPressId();

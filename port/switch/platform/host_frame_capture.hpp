@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <chrono>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -100,7 +101,10 @@ struct LastFrame {
       const auto temporary = std::string(counter) + ".tmp";
       if (auto* file = std::fopen(temporary.c_str(), "w")) {
         const bool ok = std::fprintf(file, "%llu\n", static_cast<unsigned long long>(number)) > 0;
-        if (std::fclose(file) == 0 && ok) std::rename(temporary.c_str(), counter);
+        if (std::fclose(file) == 0 && ok) {
+          std::error_code error;
+          std::filesystem::rename(temporary, counter, error);
+        }
       }
     }
   }

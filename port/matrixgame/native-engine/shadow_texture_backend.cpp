@@ -88,8 +88,10 @@ DeviceResult DrawIndexedStaging(std::uint32_t primitive,int base,std::uint32_t m
     CheckDeviceResult(device.GetCreationParameters(&creation),"shadow creation flags");
     DWORD usage=D3DUSAGE_WRITEONLY;
     if(creation.BehaviorFlags&(D3DCREATE_SOFTWARE_VERTEXPROCESSING|D3DCREATE_MIXED_VERTEXPROCESSING))usage|=D3DUSAGE_SOFTWAREPROCESSING;
-    CheckDeviceResult(device.CreateVertexBuffer(static_cast<UINT>(vb->Size()),usage,vb->Layout(),D3DPOOL_MANAGED,&gpu_vb.value,nullptr),"shadow GPU vertex allocation");
-    CheckDeviceResult(device.CreateIndexBuffer(static_cast<UINT>(ib->Size()),usage,width==2?D3DFMT_INDEX16:D3DFMT_INDEX32,D3DPOOL_MANAGED,&gpu_ib.value,nullptr),"shadow GPU index allocation");
+    auto& provider=dynamic_cast<D3D9Device&>(ReadyDevice());
+    const auto pool=provider.SupportsManagedResources()?D3DPOOL_MANAGED:D3DPOOL_DEFAULT;
+    CheckDeviceResult(device.CreateVertexBuffer(static_cast<UINT>(vb->Size()),usage,vb->Layout(),pool,&gpu_vb.value,nullptr),"shadow GPU vertex allocation");
+    CheckDeviceResult(device.CreateIndexBuffer(static_cast<UINT>(ib->Size()),usage,width==2?D3DFMT_INDEX16:D3DFMT_INDEX32,pool,&gpu_ib.value,nullptr),"shadow GPU index allocation");
     void* data{};
     CheckDeviceResult(gpu_vb.value->Lock(0,0,&data,0),"shadow vertex upload lock");
     std::memcpy(data,vb->Storage().data(),vb->Size());
@@ -103,7 +105,7 @@ DeviceResult DrawIndexedStaging(std::uint32_t primitive,int base,std::uint32_t m
     if(SUCCEEDED(result)){
         const D3D9Device::DrawSource source{vb->Id(),vb->Version(),ib->Id(),ib->Version(),
             binding.offset,binding.stride,base,minimum,vertices,start};
-        dynamic_cast<D3D9Device&>(ReadyDevice()).RecordDraw(true,primitives,primitive,nullptr,0,&source);
+        provider.RecordDraw(true,primitives,primitive,nullptr,0,&source);
     }
     const auto restore=previous.Restore();return FAILED(result)?result:restore;
 #else

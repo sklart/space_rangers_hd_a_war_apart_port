@@ -69,3 +69,17 @@ python3 tools/build.py --target host --profile release
 Сборщик кампании проверяет закреплённые версии и применяет те же патчи Rangers, runtime и OKGF. Он создаёт хостовый ELF `original-game-host`, библиотеку `okgf/libokgf.so` и отчёт `report.json` в `build/host/<профиль>/`. SDK Switch, готовые бинарники и игровые архивы для компиляции не требуются. Для запуска кампании нужны локальные игровые ресурсы. Проверки MatrixGame на хосте собираются собственными тестовыми целями. [Проверки](TESTING.md)
 
 Параметр `--source-build build/switch/release/source-build.json` задаёт отдельный режим проверки. В нём сборщик компилирует точные исходники и заголовки из выбранной карты Switch с Linux-адаптерами. Для одновременного хранения обоих вариантов укажите разные каталоги через `--build-dir`.
+
+## Windows x64 HostView
+
+Нужны Python 3.11+, Git, MSVC x64 с Windows SDK, CMake и Ninja. Visual Studio обнаруживается через `vswhere` либо `VSINSTALLDIR`. Инициализируйте подмодули `upstream/cpp`, `upstream/matrixgame` и `upstream/okgf` на ревизиях из основного репозитория.
+
+```powershell
+& .\tools\hostview.ps1 build --backend windows --jobs 2 --deps-root 'D:\Dependencies\Rangers'
+```
+
+`--deps-root` указывает на дерево зависимостей Windows D3D9, которое использует и команда `battle-build`. Сборка проверяет заголовки и библиотеки SDL 2.30.11, D3DX9 из Microsoft DirectX SDK, Vorbis и Ogg, libpng 1.6.48, libjpeg-turbo 3.1.0 и zlib 1.3.2. Диагностика неполного дерева перечисляет требуемые относительные пути. Игровые ресурсы нужны на этапе запуска.
+
+Сборщик формирует `source-plan.json` из общего источника патчей Rangers и runtime, собирает OKGF, MatrixLib и MatrixGame, компилирует Windows x64 и сохраняет SHA-256 входов, EXE, DLL и Build ID в `build/hostview/windows/report.json`. Независимая подготовка исходников не запускает GCC и не читает Linux ELF. При повторном запуске Ninja проверяет свою часть графа, MSVC использует список фактически прочитанных заголовков. Подпроцессы сборки запускаются последовательно при пониженном приоритете, с одним или двумя заданиями компиляции.
+
+При подготовке Windows-копии `Robot.cpp` сборщик проверяет точки установки платформенного интерфейса MatrixGame и выбора оконного режима. Тот же EXE содержит вход в кампанию, цикл боя и D3D9-вывод.

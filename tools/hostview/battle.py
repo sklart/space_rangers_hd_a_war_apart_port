@@ -14,12 +14,12 @@ from .provenance import digest, fingerprint, resource_identity
 from .replay import DIAGNOSTIC_LABEL, MAX_RECORDING_MS, recording
 from .scenario import read, read_document
 from .session import Campaign, ROOT, RUNS, Unavailable, execute
+from .windows import BUILD_INPUTS, RUNTIME_LIBRARIES
 
 
 BUILD_ROOT = ROOT / "build/hostview/battle"
 WINDOWS_DEPS = BUILD_ROOT / "dependencies"
-BATTLE_RUNTIME_LIBRARIES = ("deps/sdl2/SDL2-2.30.11/lib/x64/SDL2.dll",
-                            "deps/d3dx/build/native/release/bin/x64/D3DX9_43.dll")
+BATTLE_RUNTIME_LIBRARIES = tuple(RUNTIME_LIBRARIES.values())
 FIXTURE_FILES = ("CFG/robots/data.txt", "CFG/robots/iface.txt", "DATA/robots.pkg")
 SCRIPT_OPERATIONS = {"press", "down", "hold", "up", "stick", "sample", "touch", "swipe", "wait",
                      "wait_frames", "shot", "assert_checkpoint", "wait_checkpoint", "assert_no_errors",
@@ -248,15 +248,7 @@ def windows_only():
 def build(args):
     windows_only()
     dependencies = args.deps_root.resolve()
-    required = ("deps/d3dx/build/native/include/d3dx9.h",
-                "deps/d3dx/build/native/release/lib/x64/d3dx9.lib",
-                "deps/sdl2/SDL2-2.30.11/include/SDL.h", "deps/sdl2/SDL2-2.30.11/lib/x64/SDL2.lib",
-                "audio-libs/prefix/include/vorbis/vorbisfile.h", "audio-libs/prefix/lib/vorbisfile.lib",
-                "audio-libs/prefix/lib/vorbis.lib", "audio-libs/prefix/lib/ogg.lib",
-                "source-deps-retry/libpng-1.6.48/png.h", "image-libs/png/libpng16_static.lib",
-                "source-deps/libjpeg-turbo-3.1.0/src/jpeglib.h", "image-libs/jpeg/jpeg-static.lib",
-                "source-deps-retry/zlib-1.3.2/zlib.h", "image-libs/zlib/zs.lib", *BATTLE_RUNTIME_LIBRARIES)
-    missing = [name for name in required if not (dependencies / name).is_file()]
+    missing = [name for name in BUILD_INPUTS if not (dependencies / name).is_file()]
     if missing:
         raise Unavailable(f"Windows dependencies are incomplete under {dependencies}; "
                           f"supply --deps-root ({', '.join(missing)})")

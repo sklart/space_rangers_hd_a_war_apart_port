@@ -103,6 +103,11 @@ DeviceResult D3D9Device::ResetPresentation(Presentation& value) {
     if(SUCCEEDED(hr))value=ReadPresentation(device);
     return static_cast<DeviceResult>(hr);
 }
+DeviceResult D3D9Device::Present() {
+    const auto result = DeviceRef(device_).Present(nullptr, nullptr, nullptr, nullptr);
+    if (version_ == Version::Extended && result == S_PRESENT_OCCLUDED) return DeviceSuccess;
+    return static_cast<DeviceResult>(result);
+}
 WindowRect Win32Window::ReadClientRect() {
     RECT r{};if(!GetClientRect(static_cast<HWND>(hwnd_),&r))throw std::runtime_error("GetClientRect failed");
     return {r.left,r.top,r.right,r.bottom};
@@ -146,11 +151,13 @@ void Win32Window::ResizeOuter(std::int32_t width,std::int32_t height) {
         throw std::runtime_error("SetWindowPos resize failed");
 }
 void Win32Window::SetFullscreenStyle() {
+    if(RequiresWindowedPresentation())throw std::logic_error("embedded MatrixGame window cannot enter fullscreen");
     SetLastError(0);
     if(!SetWindowLongPtrW(static_cast<HWND>(hwnd_),GWL_STYLE,WS_POPUP|WS_VISIBLE) && GetLastError())
         throw std::runtime_error("SetWindowLongPtr fullscreen failed");
 }
 void Win32Window::MoveFullscreen(std::int32_t width,std::int32_t height) {
+    if(RequiresWindowedPresentation())throw std::logic_error("embedded MatrixGame window cannot move to fullscreen");
     if(width<=0 || height<=0)throw std::invalid_argument("invalid fullscreen window size");
     if(!MoveWindow(static_cast<HWND>(hwnd_),0,0,width,height,FALSE))throw std::runtime_error("MoveWindow fullscreen failed");
 }
@@ -174,9 +181,11 @@ struct Attachment final:WindowAttachment {
     bool visible{};
     Attachment(HWND h,Win32Window& w,MessageHandler f):hwnd(h),window(w),handler(f) {
         if(!IsWindow(hwnd) || GetPropW(hwnd,property))throw std::logic_error("window invalid or already attached");
-        if(!GetWindowPlacement(hwnd,&placement))throw std::runtime_error("capture window placement failed");
-        style=GetWindowLongPtrW(hwnd,GWL_STYLE);exstyle=GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
-        visible=IsWindowVisible(hwnd)!=FALSE;
+        if(!window.RequiresWindowedPresentation()){
+            if(!GetWindowPlacement(hwnd,&placement))throw std::runtime_error("capture window placement failed");
+            style=GetWindowLongPtrW(hwnd,GWL_STYLE);exstyle=GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
+            visible=IsWindowVisible(hwnd)!=FALSE;
+        }
         previous=reinterpret_cast<WNDPROC>(GetWindowLongPtrW(hwnd,GWLP_WNDPROC));
         if(!previous)throw std::runtime_error("GetWindowLongPtrW failed");
         if(!SetPropW(hwnd,property,this))throw std::runtime_error("SetPropW failed");
@@ -196,7 +205,7 @@ struct Attachment final:WindowAttachment {
         if(IsWindow(hwnd) && reinterpret_cast<WNDPROC>(GetWindowLongPtrW(hwnd,GWLP_WNDPROC))==&Dispatch)
             SetWindowLongPtrW(hwnd,GWLP_WNDPROC,reinterpret_cast<LONG_PTR>(previous));
         if(GetPropW(hwnd,property)==this)RemovePropW(hwnd,property);
-        if(IsWindow(hwnd)){
+        if(IsWindow(hwnd) && !window.RequiresWindowedPresentation()){
             SetWindowLongPtrW(hwnd,GWL_STYLE,style);SetWindowLongPtrW(hwnd,GWL_EXSTYLE,exstyle);
             SetWindowPlacement(hwnd,&placement);
             SetWindowPos(hwnd,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
@@ -326,6 +335,7 @@ std::unique_ptr<WindowAttachment> Win32Window::Attach(MessageHandler handler) {
     return std::make_unique<Attachment>(static_cast<HWND>(hwnd_),*this,handler);
 }
 void Win32Window::Show(Visibility v) {
+    if(RequiresWindowedPresentation())return;
     ShowWindow(static_cast<HWND>(hwnd_),v==Visibility::Maximized?SW_MAXIMIZE:v==Visibility::Restored?SW_RESTORE:v==Visibility::Normal?SW_SHOWNORMAL:SW_MINIMIZE);
 }
 void Win32Window::ReleaseCursor(){ClipCursor(nullptr);}
@@ -457,7 +467,8 @@ DeviceResult D3D9Device::BindStagingVertex(std::uint32_t stream,buffers::VertexB
     if(source->Locked() || !stride || offset>=source->Size())throw std::invalid_argument("invalid staging vertex binding");
     if(!uploads_)uploads_=std::make_shared<D3D9Uploads>();
     auto& entry=uploads_->vertices[source->Id()];
-    if(!entry.value)CheckDeviceResult(device.CreateVertexBuffer(static_cast<UINT>(source->Size()),StagingUsage(device),source->Layout(),D3DPOOL_MANAGED,&entry.value,nullptr),"CreateVertexBuffer staging");
+    const auto pool = SupportsManagedResources() ? D3DPOOL_MANAGED : D3DPOOL_DEFAULT;
+    if(!entry.value)CheckDeviceResult(device.CreateVertexBuffer(static_cast<UINT>(source->Size()),StagingUsage(device),source->Layout(),pool,&entry.value,nullptr),"CreateVertexBuffer staging");
     if(entry.version!=source->Version()){Upload(entry.value,*source);entry.version=source->Version();}
     const auto result=device.SetStreamSource(stream,entry.value,offset,stride);
     if(SUCCEEDED(result))buffers::Current().BindVertex(source,offset,stride);
@@ -473,7 +484,8 @@ DeviceResult D3D9Device::BindStagingIndex(buffers::IndexBuffer* source){
     if(source->Locked())throw std::invalid_argument("locked staging index binding");
     if(!uploads_)uploads_=std::make_shared<D3D9Uploads>();
     auto& entry=uploads_->indices[source->Id()];
-    if(!entry.value)CheckDeviceResult(device.CreateIndexBuffer(static_cast<UINT>(source->Size()),StagingUsage(device),source->Width()==buffers::IndexWidth::U16?D3DFMT_INDEX16:D3DFMT_INDEX32,D3DPOOL_MANAGED,&entry.value,nullptr),"CreateIndexBuffer staging");
+    const auto pool = SupportsManagedResources() ? D3DPOOL_MANAGED : D3DPOOL_DEFAULT;
+    if(!entry.value)CheckDeviceResult(device.CreateIndexBuffer(static_cast<UINT>(source->Size()),StagingUsage(device),source->Width()==buffers::IndexWidth::U16?D3DFMT_INDEX16:D3DFMT_INDEX32,pool,&entry.value,nullptr),"CreateIndexBuffer staging");
     if(entry.version!=source->Version()){Upload(entry.value,*source);entry.version=source->Version();}
     const auto result=device.SetIndices(entry.value);
     if(SUCCEEDED(result))buffers::Current().BindIndex(source);

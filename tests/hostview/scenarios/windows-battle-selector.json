@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "steps": [
+    {"op": "wait_screen", "screen": "MainMenu", "timeout_ms": 90000},
+    {"op": "touch_control", "name": "LoadRobot", "ms": 120},
+    {"op": "wait_screen", "screen": "BattleSelector"},
+    {"op": "touch_control", "name": "ButStart", "ms": 120},
+    {"op": "wait_event", "event": "BattleEntered", "timeout_ms": 65000},
+    {"op": "wait_battle", "field": "paused", "equals": true, "timeout_ms": 65000},
+    {"op": "press", "buttons": ["A"], "ms": 120},
+    {"op": "wait_battle", "field": "paused", "equals": false},
+    {"op": "shot", "name": "matrixgame", "timeout_ms": 25000},
+    {"op": "press", "buttons": ["PLUS"], "ms": 120},
+    {"op": "touch_battle_target", "target": "exit", "ms": 120},
+    {"op": "wait_battle", "field": "mode", "equals": 3},
+    {"op": "shot", "name": "exit-confirmation", "timeout_ms": 25000},
+    {"op": "press", "buttons": ["A"], "ms": 120},
+    {"op": "wait_battle", "field": "statistics", "equals": true},
+    {"op": "shot", "name": "statistics", "timeout_ms": 25000},
+    {"op": "press", "buttons": ["A"], "ms": 120},
+    {"op": "wait_event", "event": "BattleReturned"},
+    {"op": "shot", "name": "restored-selector", "screen": "BattleSelector", "timeout_ms": 25000},
+    {"op": "touch_control", "name": "ButStart", "ms": 120},
+    {"op": "wait_event", "event": "BattleEntered", "timeout_ms": 65000},
+    {"op": "wait_battle", "field": "paused", "equals": true, "timeout_ms": 65000},
+    {"op": "shot", "name": "second-entry", "timeout_ms": 25000},
+    {"op": "assert_no_errors"}
+  ]
+}

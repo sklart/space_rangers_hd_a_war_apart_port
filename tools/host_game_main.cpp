@@ -8,6 +8,9 @@
 #include "win32_compat_window.hpp"
 #include "campaign_text_entry.hpp"
 #include "host_pad_mailbox.hpp"
+#if defined(_WIN32)
+#include "hostview/windows_campaign.hpp"
+#endif
 #if defined(SRHD_PERFORMANCE_DIAGNOSTICS)
 #include "e2e515_perf.hpp"
 #endif
@@ -108,14 +111,14 @@ void DriveRawPadMailbox(const std::filesystem::path& stage, const std::atomic<bo
   std::uint64_t previous{};
   while (running.load()) {
     if (const auto sample = srhd_awa::hostview::mailbox::Read(stage, previous)) {
-      const auto revision = srhd_awa::platform::win32_compat::InjectHostInputTracked(sample->raw);
+      const auto revision = srhd_awa::platform::win32_compat::InjectHostInputTracked(sample->raw, sample->sequence);
       while (running.load() && !srhd_awa::platform::win32_compat::HostInputConsumed(revision))
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
       if (!running.load()) break;
       previous = sample->sequence;
       // Host input protocol acknowledgement must not wait for the asynchronous
       // diagnostic writer: that would turn a short press into a held repeat.
-      if (!srhd_awa::hostview::mailbox::Acknowledge(stage, *sample))
+      if (!srhd_awa::hostview::mailbox::Acknowledge(stage, *sample, std::chrono::milliseconds(100)))
         srhd_awa::platform::stage_log::Log("FAIL HOST raw pad acknowledgement");
       char marker[96]{};
       std::snprintf(marker, sizeof(marker), "HOST raw pad sequence=%llu mask=%llu",
@@ -853,8 +856,11 @@ int main() {
       : stage / "game";
   const auto user = stage / "user";
   if (installed && *installed) {
-    const auto relative = std::filesystem::weakly_canonical(stage).lexically_relative(game);
-    if (relative.empty() || *relative.begin() != "..") return 2;
+    for (auto directory = stage; ; directory = directory.parent_path()) {
+      std::error_code error;
+      if (std::filesystem::equivalent(directory, game, error) || error) return 2;
+      if (directory == directory.parent_path()) break;
+    }
   }
   if (!installed || !*installed) std::filesystem::create_directories(game);
   if (std::filesystem::is_symlink(user)) return 3;
@@ -913,7 +919,11 @@ int main() {
                                   quicksave && *quicksave == '1',
                                   takeoff && *takeoff == '1',
                                   manual_save && *manual_save == '1');
+#if defined(_WIN32)
+  srhd_awa::hostview::RunWindowsCampaign(game, user);
+#else
   Rangers::ProgramMain();
+#endif
   running = false;
   if (new_game_driver.joinable()) new_game_driver.join();
   if (!srhd_awa::platform::stage_log::FirstFailure().empty()) {

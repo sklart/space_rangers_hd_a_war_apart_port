@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <deque>
+#include <filesystem>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -350,7 +351,10 @@ inline void PublishStatus(const input_platform::RawInput& raw) {
         raw.touch ? raw.touch_x : -1, raw.touch ? raw.touch_y : -1,
         static_cast<unsigned long long>(presenter.presentations),
         static_cast<long long>(presenter.interval_us)) > 0;
-    if (std::fclose(file) == 0 && written) std::rename(temporary.c_str(), path);
+    if (std::fclose(file) == 0 && written) {
+      std::error_code error;
+      std::filesystem::rename(temporary, path, error);
+    }
   }
 }
 }  // namespace srhd_awa::platform::hostview_sdl

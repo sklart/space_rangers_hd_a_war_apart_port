@@ -16,6 +16,7 @@ import time
 
 from hostview import scenario
 from hostview import battle as battle_session
+from hostview import windows as windows_session
 from hostview.capture import ppm_to_png
 from hostview.input import publish
 from hostview.provenance import digest
@@ -95,8 +96,9 @@ def interactive(args, output):
     result = {"status": "RUNNING", "steps": [], "frames": []}
     report(output, result)
     after_load = getattr(args, "after_load", False)
-    if after_load:
+    if args.command == "record":
         args.observe_checkpoints = True
+    if after_load:
         print("Recording waits for the selected save to be loaded from the game menu.", flush=True)
     initial_checkpoint = None
     with campaign(args, output, interactive=True) as host:
@@ -152,10 +154,10 @@ def interactive(args, output):
             finally:
                 root.destroy()
         status = host.process.returncode
+        host.inspect()
         stopped_at = time.monotonic_ns() // 1_000_000
         if panel and not panel.closed:
             panel.hide()
-        host.inspect()
         if status != 0:
             raise RuntimeError(f"SDL campaign exited with code {status}")
     result.update(status="PASS", exit=status, presentation=host.presentation)
@@ -166,9 +168,12 @@ def interactive(args, output):
         if after_load and initial_checkpoint is None:
             raise Unavailable("the selected checkpoint was not loaded before the session exited")
         content = recording(output / "logs/input-recording.txt", output / "logs/osk-recording.jsonl",
-                            end_at_ms=stopped_at)
+                            end_at_ms=stopped_at, observations=host.recorded_observations)
         initial = initial_checkpoint["screen"] if initial_checkpoint else host.initial_screen
         content.update(build=host.manifest, initial_screen=initial, initial_checkpoint=initial_checkpoint,
+                       observations_truncated=host.observations_truncated,
+                       final_observed_state={"screen": host.screen, "checkpoint": host.checkpoint,
+                                             "government_battle": host.government_battle},
                        recording_type="checkpoint" if initial_checkpoint else "startup" if initial else "diagnostic")
         if content["recording_type"] == "diagnostic":
             content["recording_warning"] = DIAGNOSTIC_LABEL
@@ -361,7 +366,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     compile_host = commands.add_parser("build")
     compile_host.add_argument("--jobs", type=int, choices=(1, 2), default=2)
-    compile_host.add_argument("--host-build", type=Path, default=HOST_BUILD)
+    compile_host.add_argument("--backend", choices=("linux", "windows"), default="linux")
+    compile_host.add_argument("--host-build", type=Path)
+    compile_host.add_argument("--deps-root", type=Path, default=battle_session.WINDOWS_DEPS)
     compile_battle = commands.add_parser("battle-build")
     compile_battle.add_argument("--jobs", type=int, choices=(1, 2), default=2)
     compile_battle.add_argument("--host-build", type=Path, default=HOST_BUILD)
@@ -392,7 +399,9 @@ def main():
             replay_modes.add_argument("--legacy-replay", action="store_true")
             cmd.add_argument("--max-lateness-ms", type=int, default=100, metavar="MS")
             cmd.add_argument("--ack-timeout-ms", type=int, default=30_000, metavar="MS")
-        cmd.add_argument("--host-build", type=Path, default=HOST_BUILD)
+        cmd.add_argument("--host-build", type=Path)
+        if mode in ("play", "run", "record", "replay"):
+            cmd.add_argument("--backend", choices=("linux", "windows"), default="linux")
         cmd.add_argument("--game-root", type=Path, default=ROOT / "windows/Space Rangers HD A War Apart")
         cmd.add_argument("--config-root", type=Path)
         cmd.add_argument("--save", type=Path, required=mode == "quicksave")
@@ -409,6 +418,10 @@ def main():
             cmd.add_argument("--capture", action="store_true")
         if mode in ("play", "record", "run"):
             cmd.add_argument("--fps", type=int, choices=(10, 15, 20, 30, 60))
+        if mode in ("run", "replay"):
+            display = cmd.add_mutually_exclusive_group()
+            display.add_argument("--windowed", action="store_true", help="use a visible SDL window with Windows scenario input")
+            display.add_argument("--background", action="store_true", help="use a hidden Windows SDL window with scenario input")
         if mode in ("play", "record"):
             cmd.add_argument("--panel", action="store_true")
         if mode == "record":
@@ -428,10 +441,18 @@ def main():
     visual.add_argument("--exact-file", action="store_true")
     visual.add_argument("--reference-spec", type=Path)
     args = parser.parse_args()
+    if hasattr(args, "host_build") and args.host_build is None:
+        args.host_build = (windows_session.WINDOWS_BUILD if getattr(args, "backend", None) == "windows"
+                           else HOST_BUILD)
     if args.command in ("build", "battle-build"):
         try:
+            if getattr(args, "backend", None) == "windows":
+                return subprocess.call([sys.executable, "-B", str(ROOT / "tools/build.py"),
+                                        "--target", "windows", "--jobs", str(args.jobs),
+                                        "--build-dir", str(args.host_build.resolve()),
+                                        "--deps-root", str(args.deps_root.resolve())], cwd=ROOT)
             return build(args) if args.command == "build" else battle_session.build(args)
-        except Unavailable as error:
+        except (Unavailable, ValueError, subprocess.CalledProcessError) as error:
             parser.exit(2, f"{error}\n")
     if args.command in ("play", "record"):
         local_tk()
@@ -553,4 +574,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
     sys.exit(main())

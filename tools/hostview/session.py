@@ -16,12 +16,13 @@ from .input import Pad, publish
 from .capture import ppm_to_png
 from .reporting import report
 from .assertions import committed_save, completed_quests
-from .scenario import SCREENS
+from .scenario import ARCADE_FIELDS, SCREENS
 from .provenance import BUILD_FIELDS, digest, replay_differences, replay_identity, runtime_env
 from switch_save_preview_probe import read_header
 
 
 ROOT = Path(__file__).resolve().parents[2]
+BACKGROUND_WINDOW_POLICY = "hidden-campaign-and-matrixgame"
 RUNS = ROOT / "build/hostview/runs"
 HOST_BUILD = ROOT / "build/hostview/host"
 STAGING_ROOT = Path("/tmp")
@@ -29,6 +30,38 @@ STAGE_LOG = Path("sdmc:/switch/space-rangers-hd-a-war-apart/logs")
 FAILURES = ("BOOT FAILED", "FAIL HOST", "input owner cancellation failed",
             "input loop stack unwind mismatch", "HostView SDL presentation failed")
 FOCUS_GRAPH = re.compile(r"controller graph scope=(\d+) selected=(\d+) count=(\d+)(?: screen=(\d+))?")
+ARCADE_STATE = re.compile(r"^arcade state view=(\d+) autopilot=([01]) paused=([01]) ticks=(\d+)$", re.M)
+QUEST_ANSWER = re.compile(r"^quest answer id=(\d+) utf16=([0-9a-f]+)$", re.M)
+QUEST_PAGE = re.compile(r"^quest page utf16=([0-9a-f]*)$", re.M)
+
+
+def quest_text(encoded):
+    text = bytes.fromhex(encoded).decode("utf-16be", errors="replace")
+    return re.sub(r"<[^>]*>", "", text).lstrip(" -\r\n\t")
+
+
+def sharing_collision(error):
+    return sys.platform == "win32" and (error.errno == errno.EACCES or getattr(error, "winerror", None) == 32)
+
+
+@contextmanager
+def temporary_profile(parent):
+    profile = tempfile.TemporaryDirectory(prefix="rangers-hostview-", dir=parent)
+    try:
+        yield Path(profile.name)
+    finally:
+        deadline = time.monotonic() + 4
+        while True:
+            try:
+                profile.cleanup()
+                break
+            except OSError as error:
+                if not sharing_collision(error):
+                    raise
+                if time.monotonic() >= deadline:
+                    print(f"HostView retained a locked temporary profile: {profile.name}", file=sys.stderr)
+                    break
+                time.sleep(0.1)
 
 
 def copy_inputs(stage, files, hashes):
@@ -78,7 +111,7 @@ class Campaign:
         self.sample_ack_ms = 30_000
         self.shutdown = None
         self.checkpoint = None
-        self.observed_events = {"ArcadeStarted": 0, "LoadCompleted": 0}
+        self.observed_events = {"ArcadeStarted": 0, "LoadCompleted": 0, "BattleEntered": 0, "BattleReturned": 0}
         self.event_floor = self.observed_events.copy()
         self.delivered_events = self.observed_events.copy()
         self.save_transactions = {}
@@ -89,13 +122,32 @@ class Campaign:
         self.quest_floor = self.quest_state()
         self.delivered_quests = set()
         self.events_pinned = False
-        self.logs = (stage / STAGE_LOG / "perf515-stage.log", stage / STAGE_LOG / "e2e.log",
+        windows = manifest.get("backend") == "windows-sdl2"
+        log_root = stage / ("logs" if windows else STAGE_LOG)
+        self.logs = (log_root / "perf515-stage.log", log_root / "e2e.log",
                      run / "logs/stderr.log")
+        self.battle_active = False
+        self.battle_state = None
+        self.arcade_context = None
+        self.government_battle = None
+        self.recorded_observations = [] if manifest.get("command") == "record" else None
+        self.observations_truncated = False
+        if windows:
+            self.logs += (run / "logs/stdout.log",)
         self.offset = dict.fromkeys(self.logs, 0)
         self.partial = dict.fromkeys(self.logs, b"")
         self.screen = None
         self.initial_screen = None
         self.errors = []
+
+    def observe_recording(self, event, **data):
+        if self.recorded_observations is None:
+            return
+        if len(self.recorded_observations) == 8192:
+            self.observations_truncated = True
+            return
+        self.recorded_observations.append(
+            {"observed_at": time.monotonic_ns() // 1_000_000, "event": event, **data})
 
     def inspect(self):
         for path in self.logs:
@@ -109,28 +161,64 @@ class Campaign:
             except OSError as error:
                 # DrvFS can briefly report ENODATA while the process appends.
                 # Keep the byte cursor so the same events are inspected next poll.
-                if error.errno in (errno.ENOENT, errno.ENODATA):
+                if error.errno in (errno.ENOENT, errno.ENODATA) or sharing_collision(error):
                     continue
                 raise
             lines = data.split(b"\n")
             self.partial[path] = lines.pop()
             for entry in lines:
-                text = entry.decode("utf-8", errors="replace")
+                text = entry.removesuffix(b"\r").decode("utf-8", errors="replace")
                 if any(marker in text for marker in FAILURES):
                     self.errors.append(text)
                 match = re.search(r"screen first presented id=(\d+).*width=(\d+) height=(\d+)", text)
                 if match:
                     self.screen = int(match[1])
+                    self.observe_recording("ScreenPresented", screen=self.screen)
                     if self.initial_screen is None:
                         self.initial_screen = self.screen
                     if self.screen == SCREENS["ArcadeBattle"]:
                         self.observed_events["ArcadeStarted"] += 1
                 if text.startswith("E2E515_CHECKPOINT|"):
                     self.checkpoint = json.loads(text.split("|", 1)[1])
+                    self.observe_recording("CampaignCheckpoint", state=self.checkpoint.copy())
                     if self.checkpoint.get("phase") == "load":
                         self.observed_events["LoadCompleted"] += 1
                 if text.startswith("SRHD_HOSTVIEW_SAVE|") and path == self.logs[2]:
                     self.observe_save(text)
+                if path == self.logs[1]:
+                    if text.endswith("HOSTVIEW MatrixGame took presentation"):
+                        self.battle_active = True
+                        self.observed_events["BattleEntered"] += 1
+                        self.observe_recording("BattleEntered", battle=self.observed_events["BattleEntered"])
+                    elif text.endswith("HOSTVIEW campaign regained presentation"):
+                        self.battle_active = False
+                        self.battle_state = None
+                        self.observed_events["BattleReturned"] += 1
+                        self.observe_recording("BattleReturned", battle=self.observed_events["BattleReturned"])
+                elif len(self.logs) == 4 and path == self.logs[3]:
+                    if self.battle_active and text.startswith("HOSTVIEW_BATTLE_STATE "):
+                        previous = self.battle_state or {}
+                        self.battle_state = json.loads(text.partition(" ")[2])
+                        fields = ("mode", "paused", "victory", "defeat", "statistics")
+                        if any(previous.get(key) != self.battle_state.get(key) for key in fields):
+                            self.observe_recording("BattleContext", state=self.battle_state.copy())
+                    elif text == "HOSTVIEW_BATTLE ready":
+                        self.observe_recording("BattleReady")
+                    elif text.startswith("HOSTVIEW_BATTLE rendered_frames="):
+                        self.battle_state = None
+                        self.observe_recording("BattleEnded")
+                    elif text.startswith("HOSTVIEW_GOV_BATTLE_RESULT "):
+                        self.government_battle = json.loads(text.partition(" ")[2])
+                        self.observe_recording("GovernmentBattleResult", state=self.government_battle.copy())
+        if self.recorded_observations is not None:
+            arcade = self.visible_arcade_state()
+            if arcade:
+                context = {key: arcade[key] for key in ARCADE_FIELDS}
+                if context != self.arcade_context:
+                    self.arcade_context = context
+                    self.observe_recording("ArcadeContext", state=arcade)
+            elif self.screen != SCREENS["ArcadeBattle"]:
+                self.arcade_context = None
         if self.errors:
             raise RuntimeError(self.errors[-1])
 
@@ -146,21 +234,63 @@ class Campaign:
             time.sleep(0.03)
         raise TimeoutError(f"{description}: did not complete in {ms} ms")
 
-    def focus(self):
+    def battle_after_input(self):
+        state = self.battle_state
+        if self.battle_active and state and state.get("input_sequence", -1) >= (self.pad.consumed or 0):
+            return state
+        return {}
+
+    def focus_snapshot(self):
         try:
-            text = self.focus_path.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return ""
+            return self.focus_path.read_text(encoding="utf-8")
+        except OSError as error:
+            if error.errno == errno.ENOENT or sharing_collision(error):
+                return ""
+            raise
+
+    def visible_arcade_state(self):
+        if self.screen != SCREENS["ArcadeBattle"]:
+            return {}
+        snapshot = self.focus_snapshot()
+        if not focus_graph(snapshot, self.screen)[0]:
+            return {}
+        match = ARCADE_STATE.search(snapshot)
+        if not match:
+            return {}
+        view, autopilot, paused, ticks = map(int, match.groups())
+        return {"view": view, "autopilot": bool(autopilot), "paused": bool(paused), "ticks": ticks}
+
+    def visible_quest_answers(self):
+        if self.screen != SCREENS["TextQuest"]:
+            return None
+        snapshot = self.focus_snapshot()
+        _, _, nodes = focus_graph(snapshot, self.screen)
+        page = QUEST_PAGE.search(snapshot)
+        if not nodes or page is None:
+            return None
+        labels = {int(identity): quest_text(encoded) for identity, encoded in QUEST_ANSWER.findall(snapshot)}
+        answers = [(labels[identity], box) for identity, box, _ in nodes if identity in labels]
+        return (quest_text(page[1]), answers) if answers else None
+
+    def focus(self):
         if self.manifest.get("focus_screen_binding") and self.screen is None:
             return ""
-        _, selected, nodes = focus_graph(text, self.screen if self.manifest.get("focus_screen_binding") else None)
+        screen = self.screen if self.manifest.get("focus_screen_binding") else None
+        _, selected, nodes = focus_graph(self.focus_snapshot(), screen)
         return next((name for index, _, name in nodes if index == selected), "")
+
+    def control_box(self, name):
+        screen = self.screen if self.manifest["focus_screen_binding"] else None
+        _, _, nodes = focus_graph(self.focus_snapshot(), screen)
+        return next((box for _, box, label in nodes if label == name), None)
 
     def osk(self):
         try:
             lines = (self.stage / "osk-request.txt").read_text(encoding="utf-8").split("\n")
-        except FileNotFoundError:
-            return None
+        except OSError as error:
+            if error.errno == errno.ENOENT or sharing_collision(error):
+                return None
+            raise
         if len(lines) < 3:
             raise ValueError("incomplete game keyboard request")
         sequence, minimum, maximum = map(int, lines[0].split())
@@ -176,6 +306,7 @@ class Campaign:
         publish(self.stage / "osk-response.txt", f"{sequence} {action}\n{text or ''}\n")
         self.osk_submitted_at = time.monotonic()
         self.osk_sequence = sequence
+        self.observe_recording("KeyboardResponse", sequence=sequence, accepted=text is not None)
 
     def stop(self, *, interactive, native_stop):
         process = self.process
@@ -224,10 +355,16 @@ class Campaign:
         return None
 
     def frame_count(self):
+        if self.battle_active:
+            return self.battle_after_input().get("frames")
         try:
             return int((self.stage / "frame-counter.txt").read_text(encoding="ascii"))
         except FileNotFoundError:
             return 0
+        except OSError as error:
+            if sharing_collision(error):
+                return None
+            raise
 
     def observe_save(self, line):
         _, operation, status, encoded, size, crc, *rotation = line.split("|")
@@ -239,10 +376,12 @@ class Campaign:
         if status == "started" and (prior is None or operation > prior["operation"]):
             self.save_transactions[slot] = {"operation": operation, "status": status, "slot": slot}
             self.save_trace.append(self.save_transactions[slot].copy())
+            self.observe_recording("Save", operation=operation, status=status, slot=slot)
         elif prior and prior["operation"] == operation and prior["status"] == "started":
             if status == "recovered-prior":
                 prior["recovered_prior"] = True
                 self.save_trace.append(dict(prior, status=status))
+                self.observe_recording("Save", operation=operation, status=status, slot=slot)
                 return
             if status not in ("committed", "rejected", "restored"):
                 return
@@ -260,6 +399,8 @@ class Campaign:
                 prior["rotation"] = {"transaction": transaction, "originals": originals}
             prior.update(status=status, bytes=int(size), crc32=int(crc, 16))
             self.save_trace.append(prior.copy())
+            self.observe_recording("Save", operation=operation, status=status, slot=slot,
+                                   bytes=prior["bytes"], crc32=prior["crc32"])
 
     def quest_state(self):
         try:
@@ -387,14 +528,9 @@ class Campaign:
         self.mark_events()
         for node, screen in (("Load", SCREENS["MainMenu"]), ("Slot0", SCREENS["LoadManager"]),
                              ("ButLoad", SCREENS["LoadManager"])):
-            def target():
-                if self.screen != screen or not self.focus_path.is_file():
-                    return None
-                _, _, nodes = focus_graph(self.focus_path.read_text(encoding="utf-8"),
-                                          screen if self.manifest["focus_screen_binding"] else None)
-                return next((box for _, box, label in nodes if label == node), None)
-
-            x, y, w, h = self.wait(target, f"checkpoint control {node}", 90_000)
+            box = self.wait(lambda: self.screen == screen and self.control_box(node),
+                            f"checkpoint control {node}", 90_000)
+            x, y, w, h = box
             self.pad.touch = (x + w // 2, y + h // 2)
             self.pad.submit(timeout=30)
             time.sleep(0.1)
@@ -411,6 +547,9 @@ class Campaign:
 
     def capture(self, name, screen=None, timeout=8000):
         self.inspect()
+        if screen is None and self.battle_active:
+            self.capture_battle(name, timeout)
+            return
         if screen is None:
             screen = self.screen
         if screen is None:
@@ -419,14 +558,45 @@ class Campaign:
         internal = self.stage / "frames"
         publish(internal / "frame-request.txt", f"{self.frame} {screen}\n")
         metadata = internal / f"frame-{self.frame}.json"
-        self.wait(metadata.is_file, f"capture {name} on screen {screen}", timeout)
-        data = json.loads(metadata.read_text(encoding="utf-8"))
+
+        def read_metadata():
+            try:
+                return json.loads(metadata.read_text(encoding="utf-8"))
+            except OSError as error:
+                if error.errno == errno.ENOENT or sharing_collision(error):
+                    return None
+                raise
+
+        data = self.wait(read_metadata, f"capture {name} on screen {screen}", timeout)
         if not data["complete"] or data["screen"] != screen:
             raise RuntimeError(f"capture {name} returned incomplete or unexpected frame")
         ppm_to_png(internal / f"frame-{self.frame}.ppm", self.run / "frames" / f"{name}.png",
                    (data["width"], data["height"]))
         data.update(build_id=self.manifest["build_id"], session=self.run.name,
                     focus=self.focus(), consumed_input=self.pad.consumed, renderer="native-rgb565")
+        publish(self.run / "frames" / f"{name}.json", json.dumps(data) + "\n")
+
+    def capture_battle(self, name, timeout):
+        previous = set(self.stage.glob("map-frame-*.png"))
+        publish(self.stage / "frame-request", "\n")
+
+        def read_frame():
+            if not self.battle_active:
+                raise RuntimeError("MatrixGame ended during frame capture")
+            for path in self.stage.glob("map-frame-*.png"):
+                if path in previous:
+                    continue
+                try:
+                    return path.read_bytes()
+                except OSError as error:
+                    if error.errno != errno.ENOENT and not sharing_collision(error):
+                        raise
+            return None
+
+        png = self.wait(read_frame, f"capture {name} in MatrixGame", timeout)
+        (self.run / "frames" / f"{name}.png").write_bytes(png)
+        data = {"complete": True, "renderer": "native-d3d9", "build_id": self.manifest["build_id"],
+                "session": self.run.name, "consumed_input": self.pad.consumed, "battle": self.battle_state}
         publish(self.run / "frames" / f"{name}.json", json.dumps(data) + "\n")
 
 
@@ -447,13 +617,22 @@ def failure_frame(session):
 
 
 def checked_build(args, *, interactive=False):
-    if sys.platform != "linux":
-        raise Unavailable("campaign backend requires Linux/WSLg; use the Windows launcher")
+    windows = getattr(args, "backend", None) == "windows"
+    if sys.platform != ("win32" if windows else "linux"):
+        raise Unavailable("Windows campaign requires native Windows; Linux campaign requires Linux/WSLg")
     build = args.host_build.resolve()
-    binary = build / "original-game-host"
+    binary = build / ("linked/rangers-hostview.exe" if windows else "original-game-host")
     if not binary.is_file() or not (build / "report.json").is_file():
         raise Unavailable(f"verified host binary and report required under {build}")
     build_report = json.loads((build / "report.json").read_text(encoding="utf-8"))
+    if windows:
+        from .windows import RUNTIME_LIBRARIES
+
+        libraries = build_report.get("libraries", {})
+        if (build_report.get("target") != "windows" or libraries.keys() != RUNTIME_LIBRARIES.keys()
+                or any(not (binary.parent / name).is_file()
+                       or digest(binary.parent / name) != checksum for name, checksum in libraries.items())):
+            raise Unavailable("Windows build report or runtime DLLs are missing or have changed")
     binary_hash = digest(binary)
     if binary_hash != build_report.get("binary_sha256"):
         replay_check = getattr(args, "replay_check", None)
@@ -482,16 +661,24 @@ def checked_build(args, *, interactive=False):
 
 @contextmanager
 def campaign(args, run, *, interactive=False):
+    windows = getattr(args, "backend", None) == "windows"
+    windowed = getattr(args, "windowed", False)
+    background = getattr(args, "background", False)
+    if (windowed or background) and not windows:
+        raise Unavailable("--windowed and --background require the Windows backend")
+    uses_native_window = interactive or windowed or background
     game = args.game_root.resolve()
     if not (game / "CFG/Main.dat").is_file() or not (game / "DATA").is_dir():
         raise Unavailable(f"missing original CFG/Main.dat or DATA under {game}")
-    if interactive:
+    if interactive and not windows:
         driver = os.environ.get("SDL_VIDEODRIVER")
         if ((driver == "x11" and not os.environ.get("DISPLAY")) or
                 (driver == "wayland" and not os.environ.get("WAYLAND_DISPLAY")) or
                 (not driver and not any(os.environ.get(key) for key in ("DISPLAY", "WAYLAND_DISPLAY")))):
             raise Unavailable("interactive HostView needs an SDL desktop display (X11 or Wayland)")
     binary, build_report, binary_hash, revision, header_matches = checked_build(args, interactive=interactive)
+    if background and build_report.get("background_window") != BACKGROUND_WINDOW_POLICY:
+        raise Unavailable("this Windows build lacks the hidden campaign window policy; rebuild before using --background")
     config = (args.config_root or game).resolve()
     files = {path: Path("user/config") / path.name for path in
              (config / name for name in ("CFG.TXT", "Lang.txt", "newgame.txt", "controller.ini",
@@ -513,14 +700,16 @@ def campaign(args, run, *, interactive=False):
                 "build_revision": build_report.get("git_head"), "checkout_revision": revision,
                 "inputs": {str(path): sha for path, sha in hashes.items()},
                 "focus_screen_binding": build_report.get("hostview_protocol", 1) >= 2,
-                "game_root": str(game), "backend": "linux-sdl2" if interactive else "linux-headless"}
+                "game_root": str(game),
+                "backend": "windows-sdl2" if windows else "linux-sdl2" if interactive else "linux-headless"}
     replay_check = getattr(args, "replay_check", None)
     fps = getattr(args, "fps", None)
     shared_presenter = build_report.get("hostview_protocol", 1) >= 3
-    uses_presenter = interactive or (shared_presenter and (replay_check is not None or fps is not None))
+    uses_presenter = uses_native_window or (shared_presenter and (replay_check is not None or fps is not None))
     manifest["presentation"] = {
         "fps_limit": fps,
-        "sink": "sdl-window" if interactive else "sdl-dummy" if uses_presenter else "capture-only",
+        "sink": ("sdl-hidden-window" if background else "sdl-window" if uses_native_window
+                 else "sdl-dummy" if uses_presenter else "capture-only"),
         "cadence": "rgb565-sdl" if uses_presenter else None,
     }
     if replay_check is not None or getattr(args, "command", None) == "record" or getattr(args, "panel", False):
@@ -538,8 +727,7 @@ def campaign(args, run, *, interactive=False):
         allowed = BUILD_FIELDS if replay_check["mode"] == "cross-build" else ()
         if any(change["field"] not in allowed for change in differences):
             raise ValueError("recording preconditions differ; see replay differences in the report")
-    with tempfile.TemporaryDirectory(prefix="rangers-hostview-", dir=STAGING_ROOT) as directory, ExitStack() as stack:
-        stage = Path(directory)
+    with temporary_profile(run if windows else STAGING_ROOT) as stage, ExitStack() as stack:
         (stage / "frames").mkdir()
         copy_inputs(stage, files, hashes)
         if (getattr(args, "command", None) == "record" or getattr(args, "panel", False)) and (stage / "user").is_dir():
@@ -561,6 +749,10 @@ def campaign(args, run, *, interactive=False):
             env.update(E2E511_HOST_FRAMES=str(stage / "frames"), E2E515_HOST_FRAME_CAPTURE="1")
         if getattr(args, "observe_checkpoints", False):
             env["E2E515_SAVE_CHECKPOINTS"] = "1"
+        if getattr(args, "observe_arcade", False) or getattr(args, "command", None) == "record":
+            env["E2E515_ARCADE_TRACE"] = "1"
+        if getattr(args, "observe_quests", False):
+            env["E2E515_QUEST_TRACE"] = "1"
         if getattr(args, "observe_frames", False):
             env["SRHD_HOSTVIEW_FRAME_COUNTER"] = str(stage / "frame-counter.txt")
         if manifest["fixture_seed"] is not None:
@@ -570,8 +762,12 @@ def campaign(args, run, *, interactive=False):
             if getattr(args, "panel", False):
                 env.update(SRHD_HOSTVIEW_STATUS=str(stage / "host-status.txt"),
                            SRHD_HOSTVIEW_RESET=str(stage / "reset-input"))
+                if windows:
+                    env["SRHD_HOSTVIEW_BATTLE_STATUS"] = str(stage)
             if getattr(args, "command", None) == "record":
                 env["SRHD_HOSTVIEW_RECORD_RAW"] = str(stage / "input-recording.txt")
+                if windows:
+                    env["SRHD_HOSTVIEW_BATTLE_STATUS"] = str(stage)
                 if getattr(args, "after_load", False):
                     env["SRHD_HOSTVIEW_RECORD_GATE"] = str(stage / "record-input")
             elif getattr(args, "panel", False):
@@ -581,21 +777,32 @@ def campaign(args, run, *, interactive=False):
                 if env.get(name) == "dummy":
                     env.pop(name)
         else:
-            env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
+            env.update(SDL_VIDEODRIVER="windows" if uses_native_window else "dummy", SDL_AUDIODRIVER="dummy")
+            if background:
+                env["SRHD_HOSTVIEW_BACKGROUND"] = "1"
             if header_matches:
                 env["SRHD_HOSTVIEW_MAILBOX"] = str(stage)
             else:
                 env["E2E515_HOST_PAD_MAILBOX"] = "1"
         stdout, stderr = (stack.enter_context((run / "logs" / name).open("wb"))
                           for name in ("stdout.log", "stderr.log"))
+        creation_flags = 0
+        if windows:
+            creation_flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NEW_PROCESS_GROUP
+            if background:
+                creation_flags |= subprocess.CREATE_NO_WINDOW
         process = subprocess.Popen([str(binary)], cwd=stage, env=env, stdout=stdout, stderr=stderr,
-                                   start_new_session=True)
+                                   start_new_session=not windows, creationflags=creation_flags)
         session = Campaign(process, stage, run, manifest)
         try:
             yield session
         finally:
             session.stop(interactive=interactive, native_stop=header_matches)
             session.presentation = dict(manifest["presentation"], evidence="unavailable")
+            if background:
+                with (run / "logs/stderr.log").open("rb") as log:
+                    session.presentation["hidden"] = any(
+                        line.rstrip() == b"HOSTVIEW_BACKGROUND_WINDOW hidden=1 focused=0" for line in log)
             if presentation_stats.is_file():
                 try:
                     limit, submitted, presented, elapsed, driver = presentation_stats.read_text(
@@ -616,6 +823,9 @@ def campaign(args, run, *, interactive=False):
                          stage / "input-recording.txt.limit"):
                 if path.is_file():
                     shutil.copy2(path, run / "logs" / path.name)
+            if windows:
+                for path in stage.glob("map-frame-*.png"):
+                    shutil.copy2(path, run / "frames" / path.name)
             if getattr(args, "after_load", False):
                 for suffix in ("", ".limit"):
                     raw = stage / f"input-recording.txt.1{suffix}"
@@ -640,7 +850,8 @@ def execute(session, step, result):
     timeout = fields.get("timeout_ms", 30_000)
     session.inspect()
     evidence = None
-    if op in ("press", "down", "hold", "sample", "stick", "touch", "swipe") and not session.events_pinned:
+    if op in ("press", "down", "hold", "sample", "stick", "touch", "swipe", "touch_control", "touch_quest_answer",
+              "touch_battle_target") and not session.events_pinned:
         session.mark_events()
     if op in ("press", "down", "hold", "up"):
         keys = set(fields["buttons"])
@@ -668,10 +879,55 @@ def execute(session, step, result):
         pad.right = fields["right"] if any(fields["right"]) else None
         pad.touch = fields["touch"]
         pad.submit(timeout=fields.get("timeout_ms", session.sample_ack_ms) / 1000)
-    elif op in ("touch", "swipe"):
-        x, y = fields["x"], fields["y"]
+    elif op in ("touch", "swipe", "touch_control", "touch_battle_target", "touch_quest_answer"):
+        if op == "touch_battle_target":
+            last_point, stable_since = None, 0
+            stable_frames = fields.get("stable_frames", 0)
+
+            def observed_target():
+                nonlocal last_point, stable_since
+                state = session.battle_after_input()
+                point = state.get("targets", {}).get(fields["target"])
+                if not point or min(point) < 0:
+                    last_point = None
+                    return None
+                frames = state["frames"]
+                if last_point != point:
+                    last_point = point
+                    stable_since = frames
+                return point if frames - stable_since >= stable_frames else None
+
+            x, y = session.wait(observed_target, f"MatrixGame target {fields['target']}", timeout)
+            evidence = {"target": fields["target"], "position": [x, y]}
+        elif op == "touch_control":
+            name = fields["name"]
+            box = session.wait(lambda: session.control_box(name), f"native control {name}", timeout)
+            left, top, width, height = box
+            x, y = left + width // 2, top + height // 2
+            evidence = {"control": name, "position": [x, y]}
+        elif op == "touch_quest_answer":
+            def observed_answer():
+                current = session.visible_quest_answers()
+                if current is None:
+                    return None
+                if "prefix" in fields:
+                    prefixes = (fields["prefix"].strip().casefold(),)
+                else:
+                    page = " ".join(current[0].casefold().split())
+                    prefixes = tuple(prefix.strip().casefold() for fragment, prefix in fields["choices"].items()
+                                     if " ".join(fragment.casefold().split()) in page)
+                matches = [(label, box) for label, box in current[1] if label.casefold().startswith(prefixes)]
+                if len(matches) > 1:
+                    raise AssertionError(f"ambiguous visible quest answers for {prefixes!r}")
+                return (current, matches[0]) if matches else None
+
+            before, (label, (left, top, width, height)) = session.wait(observed_answer, "visible quest answer", timeout)
+            x, y = left + width // 2, top + height // 2
+            evidence = {"answer": label, "position": [x, y]}
+        else:
+            x, y = fields["x"], fields["y"]
         pad.touch = (x, y)
-        pad.submit()
+        pad.submit(timeout=timeout / 1000)
         if op == "swipe":
             count = min(40, max(1, ms // 30))
             started = time.monotonic()
@@ -680,17 +936,70 @@ def execute(session, step, result):
                 time.sleep(max(0, started + (ms / 1000) * fraction - time.monotonic()))
                 pad.touch = (round(x + (fields["to_x"] - x) * fraction),
                              round(y + (fields["to_y"] - y) * fraction))
-                pad.submit()
+                pad.submit(timeout=timeout / 1000)
         else:
             time.sleep(ms / 1000)
         pad.touch = None
-        pad.submit()
+        pad.submit(timeout=timeout / 1000)
+        if op == "touch_quest_answer":
+            def quest_advanced():
+                if session.screen != SCREENS["TextQuest"]:
+                    return True
+                after = session.visible_quest_answers()
+                return after is not None and (after[0], [label for label, _ in after[1]]) != (
+                    before[0], [label for label, _ in before[1]])
+
+            session.wait(quest_advanced, "quest page advances", timeout)
     elif op == "wait":
         time.sleep(ms / 1000)
+    elif op == "restore_checkpoint":
+        if not any(path.suffix.casefold() == ".sav" and path.is_file()
+                   for path in (session.stage / "user/config/save").glob("*")):
+            raise ValueError("restore_checkpoint requires a staged save")
+        evidence = session.restore_checkpoint()
+    elif op == "wait_battle":
+        name, expected = fields["field"], fields["equals"]
+        def observed_battle():
+            state = session.battle_after_input()
+            return state if state.get(name) == expected else None
+
+        observed = session.wait(observed_battle, f"MatrixGame {name} = {expected}", timeout)
+        evidence = {"battle": {name: expected}, "battle_input_sequence": observed["input_sequence"]}
+    elif op == "wait_arcade":
+        name, expected = fields["field"], fields["equals"]
+
+        def observed_arcade():
+            state = session.visible_arcade_state()
+            return state if state.get(name) == expected else None
+
+        observed = session.wait(observed_arcade, f"arcade {name} = {expected}", timeout)
+        evidence = {"arcade": observed}
+    elif op == "wait_government_battle":
+        completion = fields["completion"]
+        generation = session.observed_events["BattleEntered"]
+
+        def result_for_current_battle():
+            observed = session.government_battle
+            return observed if observed and generation > 0 and observed["battle"] == generation else None
+
+        observed = session.wait(result_for_current_battle, "government battle history", timeout)
+        if (observed["completion"] != completion or observed["history_completion"] != completion or
+                observed["history_after"] != observed["history_before"] + 1 or not observed["statistics_match"]):
+            raise AssertionError(f"government battle history differs from result {completion}: {observed}")
+        evidence = {"government_battle": observed}
     elif op == "wait_frames":
-        initial = session.frame_count()
-        session.wait(lambda: session.frame_count() >= initial + fields["count"],
-                     f"{fields['count']} new completed frames", timeout)
+        battle_generation = session.observed_events["BattleEntered"] if session.battle_active else None
+
+        def observable_count():
+            if battle_generation is not None and (not session.battle_active or
+                    session.observed_events["BattleEntered"] != battle_generation):
+                raise RuntimeError("MatrixGame ended during frame wait")
+            count = session.frame_count()
+            return None if count is None else (count,)
+
+        initial, = session.wait(observable_count, "frame counter baseline", timeout)
+        session.wait(lambda: (count := observable_count()) is not None
+                     and count[0] >= initial + fields["count"], f"{fields['count']} new completed frames", timeout)
     elif op in ("wait_screen", "assert_screen"):
         expected = fields["screen"]
         if op == "wait_screen":
@@ -758,14 +1067,17 @@ def run_scenario(args, run, steps):
         result["step_log"] = "logs/steps.jsonl"
     restore = (getattr(args, "replay_check", None) or {}).get("restore_checkpoint")
     args.observe_checkpoints = restore is not None or any(
-        step.op in ("assert_checkpoint", "wait_checkpoint") or step.fields.get("event") == "LoadCompleted"
+        step.op in ("assert_checkpoint", "wait_checkpoint", "restore_checkpoint") or step.fields.get("event") == "LoadCompleted"
         for step in steps)
     args.observe_frames = any(step.op == "wait_frames" for step in steps)
+    args.observe_arcade = any(step.op == "wait_arcade" for step in steps)
+    args.observe_quests = any(step.op == "touch_quest_answer" for step in steps)
     report(run, result)
     session = None
     try:
         with ExitStack() as stack:
             session = stack.enter_context(campaign(args, run))
+            result["pid"] = getattr(session.process, "pid", None)
             session.sample_ack_ms = getattr(args, "ack_timeout_ms", session.sample_ack_ms)
             if restore:
                 session.restore_checkpoint(restore)
@@ -858,6 +1170,8 @@ def run_scenario(args, run, steps):
                     measurement.get("applied_limit") != getattr(args, "fps", None) or
                     not measurement.get("presented_frames")):
                 result.update(status="FAIL", error="presentation FPS limit was not confirmed by the renderer")
+            if getattr(args, "background", False) and measurement.get("hidden") is not True:
+                result.update(status="FAIL", error="native Windows window did not confirm hidden presentation")
     result["elapsed_ms"] = round((time.monotonic() - session_start) * 1000)
     if "replay" in result:
         result["replay"]["differences"] = args.replay_check.get("differences", [])

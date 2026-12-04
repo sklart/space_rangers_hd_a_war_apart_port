@@ -1,6 +1,8 @@
 #pragma once
 
 #include "input_platform.hpp"
+#include "host_atomic_file.hpp"
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -35,14 +37,13 @@ inline std::optional<Sample> Read(const std::filesystem::path& directory, std::u
     return sample;
 }
 
-inline bool Acknowledge(const std::filesystem::path& directory, const Sample& sample) {
+inline bool Acknowledge(const std::filesystem::path& directory, const Sample& sample,
+                        std::chrono::milliseconds share_retry = {}) {
     const auto temporary = directory / "pad-ack.tmp";
     std::ofstream file(temporary);
     file << sample.sequence << ' ' << sample.mask << '\n';
     file.close();
     if (!file) return false;
-    std::error_code error;
-    std::filesystem::rename(temporary, directory / "pad-ack.txt", error);
-    return !error;
+    return platform::host_atomic_file::Publish(temporary, directory / "pad-ack.txt", share_retry);
 }
 }

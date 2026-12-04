@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "steps": [
+    {"op": "restore_checkpoint"},
+    {"op": "wait_screen", "screen": "Hangar"},
+    {"op": "assert_checkpoint", "field": "money", "equals": 5860},
+    {"op": "assert_checkpoint", "field": "inventory_hash", "equals": "cc0c0f518b227c32"},
+    {"op": "touch_control", "name": "PR_Goods", "ms": 120},
+    {"op": "wait_screen", "screen": "Trade"},
+    {"op": "shot", "name": "station-market"},
+    {"op": "touch_control", "name": "Tov0", "ms": 120},
+    {"op": "wait_focus", "name": "Ok", "timeout_ms": 15000},
+    {"op": "shot", "name": "market-quantity"},
+    {"op": "press", "buttons": ["A"], "ms": 160},
+    {"op": "wait_frames", "count": 4},
+    {"op": "shot", "name": "station-market-after"},
+    {"op": "touch_control", "name": "PR_Hangar", "ms": 120},
+    {"op": "wait_screen", "screen": "Hangar"},
+    {"op": "mark_events"},
+    {"op": "press", "buttons": ["ZL", "ZR", "MINUS"], "ms": 160},
+    {"op": "wait_event", "event": "SaveCompleted", "slot": "QuickSave.sav", "timeout_ms": 40000},
+    {"op": "assert_checkpoint", "field": "money", "equals": 5554},
+    {"op": "assert_checkpoint", "field": "inventory_hash", "equals": "69b586cc22969e3a"},
+    {"op": "touch_control", "name": "ButTakeOff", "ms": 120},
+    {"op": "wait_screen", "screen": "StarSystem", "timeout_ms": 60000},
+    {"op": "wait_focus", "name": "PM_Logo", "timeout_ms": 35000},
+    {"op": "shot", "name": "star-system"},
+    {"op": "touch_control", "name": "PM_Gal", "ms": 160},
+    {"op": "wait_screen", "screen": "Galaxy", "timeout_ms": 45000},
+    {"op": "shot", "name": "galaxy", "screen": "Galaxy"},
+    {"op": "assert_no_errors"}
+  ]
+}

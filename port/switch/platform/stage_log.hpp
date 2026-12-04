@@ -12,7 +12,11 @@
 #include "performance_diagnostics.hpp"
 
 namespace srhd_awa::platform::stage_log {
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW)
+inline constexpr const char* kRoot = ".";
+#else
 inline constexpr const char* kRoot = "sdmc:/switch/space-rangers-hd-a-war-apart";
+#endif
 inline std::mutex g_stage_mutex;
 inline std::string g_current_stage = "entry";
 inline std::string g_first_failure;

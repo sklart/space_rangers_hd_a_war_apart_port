@@ -2,6 +2,7 @@
 from pathlib import Path
 import copy
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -14,6 +15,9 @@ from .provenance import digest
 from .replay import DIAGNOSTIC_LABEL, recording
 from .scenario import SCREENS, read_document
 from .session import ROOT
+
+
+BATTLE_MODES = {0: "командование", 1: "ручное управление", 2: "интерфейс", 3: "диалог"}
 
 
 def battle_panel(battle, manifest, stop):
@@ -39,11 +43,10 @@ def battle_panel(battle, manifest, stop):
         header = f"{manifest['map']} · {manifest['backend']}\nСборка {manifest['build_id'][:12]}"
         row = battle.checkpoint
         if row:
-            mode = {0: "командование", 1: "ручное управление", 2: "интерфейс", 3: "диалог"}
             frame_ms = row["frame_ms"]
             robot = (f"Робот {row['robot_x']}, {row['robot_y']}"
                      if row["selected_robots"] or row["mode"] == 1 else "Робот —")
-            status.set("\n".join((header, f"{mode.get(row['mode'], row['mode'])}"
+            status.set("\n".join((header, f"{BATTLE_MODES.get(row['mode'], row['mode'])}"
                                  f" · {'пауза' if row['paused'] else 'бой'} · выделено {row['selected_robots']}",
                                  robot,
                                  f"Камера {row['camera_x']}, {row['camera_y']} · "
@@ -113,7 +116,10 @@ class Panel:
 
     def open_results(self):
         try:
-            subprocess.Popen(["xdg-open", str(self.host.run)])
+            if sys.platform == "win32":
+                os.startfile(self.host.run)
+            else:
+                subprocess.Popen(["xdg-open", str(self.host.run)])
         except OSError as error:
             self.message = str(error)
 
@@ -171,6 +177,8 @@ class Panel:
             command = [sys.executable, str(ROOT / "tools/hostview.py"), operation, path,
                        "--game-root", str(self.args.game_root.resolve()),
                        "--host-build", str(self.args.host_build.resolve())]
+            if self.args.backend == "windows":
+                command.extend(("--backend", "windows", "--windowed"))
             if operation == "run":
                 if self.args.config_root is not None:
                     command.extend(("--config-root", str(self.args.config_root.resolve())))
@@ -180,7 +188,8 @@ class Panel:
                     command.extend(("--seed", str(self.args.seed)))
             if self.args.allow_different_build:
                 command.append("--allow-different-build")
-            self.replay = subprocess.Popen(command)
+            flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+            self.replay = subprocess.Popen(command, creationflags=flags)
             self.message = "Сценарий выполняется в отдельном профиле"
         except (OSError, ValueError, AttributeError) as error:
             self.message = str(error)
@@ -188,13 +197,16 @@ class Panel:
     def stop_replay(self, *, wait=False):
         if self.replay and self.replay.poll() is None:
             try:
-                self.replay.send_signal(signal.SIGINT)
+                self.replay.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT)
                 if wait:
                     self.replay.wait(timeout=15)
             except ProcessLookupError:
                 pass
             except subprocess.TimeoutExpired:
                 self.message = "Отмена отправлена · процесс завершает очистку"
+                return
+            except OSError as error:
+                self.message = str(error)
                 return
             self.message = "Остановка сценария"
 
@@ -237,10 +249,21 @@ class Panel:
             profile = "Hybrid"
         screen = next((name for name, value in SCREENS.items() if value == host.screen), host.screen or "—")
         turn = (host.checkpoint or {}).get("turn", "—")
-        self.status.set(f"Сборка {host.manifest['build_id'][:16]} · {profile}\n"
-                        f"Экран {screen} · фокус {host.focus() or '—'} · ход {turn}\n"
-                        f"{frame_info}Память {fields.get('VmRSS', '—')} · "
-                        f"потоки {fields.get('Threads', '—')}\n{checkpoint_info}\n{self.message}")
+        if host.battle_active:
+            row = host.battle_state
+            details = "MatrixGame · загрузка"
+            if row:
+                details = (f"MatrixGame · {BATTLE_MODES.get(row['mode'], row['mode'])}"
+                           f" · {'пауза' if row['paused'] else 'бой'}\n"
+                           f"Камера {row['camera_x']}, {row['camera_y']} · выделено {row['selected_robots']}\n"
+                           f"Кадр {row['frames']} · {row['frame_ms']} мс · роботы {row['robots']}"
+                           f" · ресурсы {row['resources']}")
+        else:
+            ship = (host.checkpoint or {}).get("ship", "—")
+            details = (f"Экран {screen} · фокус {host.focus() or '—'} · ход {turn} · корабль {ship}\n"
+                       f"{frame_info}Память {fields.get('VmRSS', '—')} · "
+                       f"потоки {fields.get('Threads', '—')}\n{checkpoint_info}")
+        self.status.set(f"Сборка {host.manifest['build_id'][:16]} · {profile}\n{details}\n{self.message}")
         try:
             self.root.update()
         except tk.TclError:

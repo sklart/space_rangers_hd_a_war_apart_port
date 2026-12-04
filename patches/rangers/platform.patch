@@ -1217,7 +1217,7 @@
      }
  
      // Requires a WOW64 process and the filesystem-redirection and extended registry APIs.
-@@ -826,55 +843,24 @@
+@@ -826,55 +843,25 @@
      }
  
      void ApplyMainWindowGeometry() {
@@ -1283,12 +1283,13 @@
 +            srhd_awa::platform::stage_log::Log("FAIL stage=runtime/settings SDL-window-missing");
 +            pas::raise(pas::make_exception<pas::Exception>("Switch SDL window unavailable"_a));
 +        }
++        if (srhd_awa::platform::runtime_platform::BackgroundWindow()) return;
 +        SDL_ShowWindow(window);
 +        SDL_RaiseWindow(window);
      }
  
      void LoadDatConfigAndModOverrides() {
-@@ -1022,6 +1008,7 @@
+@@ -1022,6 +1009,7 @@
          }
      }
  
@@ -1296,7 +1297,7 @@
      void InitializeRuntimeAndSettings() {
          pas::WideString ModuleName{};
          pas::WideString Text{};
-@@ -1047,80 +1034,44 @@
+@@ -1047,80 +1035,44 @@
          };
          StartupState = 0u;
          GR_Main::FinalizeRuntimeAndSettings();
@@ -1413,7 +1414,7 @@
              UserSettingsConfig->LoadFromTextFileWithEncodingProbe(Text.pchar(), true);
              UserSettingsConfig->AddParam(u"CurrentVersion"_wref.get(), GameVersionText);
              UserSettingsConfig->AddParam(u"VideoMemSizeLimit"_wref.get(), u"256"_wref.get());
-@@ -1178,7 +1129,7 @@
+@@ -1178,7 +1130,7 @@
          if (UserSettingsConfig->CountParamsByPath(u"MultiThread"_wref.get()) > 0) {
              GlobalsV::MultiThreadEnabled = GI_Main::ParseEnabledNameGI(pas::view(UserSettingsConfig->GetParamByPathOrMarker(u"MultiThread"_wref.get())));
          }
@@ -1422,7 +1423,7 @@
          PathGrowEnabled = true;
          if (UserSettingsConfig->CountParams(u"PathGrow"_wref.get()) > 0) {
              PathGrowEnabled = GI_Main::ParseEnabledNameGI(pas::view(EC_Str::TrimWideString(UserSettingsConfig->GetParamByPathOrMarker(u"PathGrow"_wref.get()))));
-@@ -1272,6 +1223,28 @@
+@@ -1272,6 +1224,28 @@
          if (GlobalsV::RobotSoundVolume < 0.0L) {
              GlobalsV::RobotSoundVolume = 0.0f;
          }
@@ -1451,7 +1452,7 @@
          if (!GR_Main::IsInstallFeatureEnabled(u"Sound"_wref.get())) {
              GlobalsV::SoundEnabled = false;
          }
-@@ -1307,6 +1280,14 @@
+@@ -1307,6 +1281,14 @@
          }
          if (GlobalsV::RobotMusicVolume < 0.0L) {
              GlobalsV::RobotMusicVolume = 0.0f;
@@ -1466,7 +1467,7 @@
          }
          if (!GR_Main::IsInstallFeatureEnabled(u"Music"_wref.get())) {
              GlobalsV::MusicEnabled = false;
-@@ -1352,7 +1333,7 @@
+@@ -1352,7 +1334,7 @@
          ScreenCenterY = static_cast<std::uint32_t>(GameScreenHeight) >> 1;
          GR_Main::ShowAndFocusMainWindow();
          if (!ShowSystemMouse) {
@@ -1475,7 +1476,7 @@
          }
          GR_Main::AppendLogLineThreadSafe(static_cast<pas::AnsiString>(pas::concat_wide({u"Sound=", EC_Str::BoolToWideString(GlobalsV::SoundEnabled)})));
          GR_Main::AppendLogLineThreadSafe(static_cast<pas::AnsiString>(pas::concat_wide({u"Music=", EC_Str::BoolToWideString(GlobalsV::MusicEnabled)})));
-@@ -1413,6 +1394,7 @@
+@@ -1413,6 +1395,7 @@
              BuildVersionMismatch = true;
          }
          std::uint8_t SavedChecksumFailed = CCInterface->GetResourceChecksumFailed();
@@ -1483,7 +1484,7 @@
          Text = u"ll"_w;
          Text = pas::concat_wide({u".d", Text});
          ModuleName = pas::concat_wide({EC_Str::DecodeTextW(u"sotoenalm^_^aucah"_w), Text});
-@@ -1439,6 +1421,7 @@
+@@ -1439,6 +1422,7 @@
          VerifyStartupModuleChecksum();
          ModuleName = pas::concat_wide({ExtraText, EC_Str::DecodeTextW(u"veohrablissufainlae"_w), Text});
          VerifyStartupModuleChecksum();
@@ -1491,7 +1492,7 @@
          CCInterface->SetResourceChecksumFailed(SavedChecksumFailed);
      }
  
-@@ -1477,7 +1460,11 @@
+@@ -1477,7 +1461,11 @@
              pas::free(UserSettingsConfig);
              UserSettingsConfig = nullptr;
          }
@@ -1503,7 +1504,7 @@
          WideCaseTable = nullptr;
      }
  
-@@ -1795,6 +1782,12 @@
+@@ -1795,6 +1783,12 @@
      }
  
      void GR_DXInit() {
@@ -1516,7 +1517,7 @@
          Direct3D9::IDirect3D9 cpp_result{};
          std::int32_t Code{};
          Direct3D9::IDirect3DSurface9 Surface{};
-@@ -2159,7 +2152,18 @@
+@@ -2159,7 +2153,18 @@
      }
  
      // Hardware mode ends/presents/restarts the scene; software mode draws the buffer texture unless OffscreenTexture is assigned.
@@ -1535,7 +1536,7 @@
          Direct3D9::IDirect3DTexture9 cpp_result{};
          Direct3D9::IDirect3DTexture9 cpp_result_2{};
          Direct3D9::IDirect3DTexture9 cpp_result_3{};
-@@ -2189,6 +2193,12 @@
+@@ -2189,6 +2194,12 @@
  
      // Method callback receives Context/EAX, Message/EDX, WParam/ECX and LParam on stack. Returns zero when exiting.
      std::int32_t GR_WinMessage(TWindowMessageCallbackGR Callback) {
@@ -1548,7 +1549,7 @@
          std::int32_t Result{};
          std::int32_t ContinueLoop{};
          Windows::TMsg Msg{};
-@@ -2252,7 +2262,37 @@
+@@ -2252,7 +2263,37 @@
                      Stage = 9;
                      WindowsSdk::DispatchMessageW(Msg);
                      Stage = 10;
@@ -1587,7 +1588,7 @@
                          Callback(Msg.message, Msg.wParam, Msg.lParam);
                      }
                  }
-@@ -2330,6 +2370,9 @@
+@@ -2330,6 +2371,9 @@
                  AuxRenderBuffer->ConvertToGrayscale();
              }
          }
@@ -1597,7 +1598,7 @@
      }
  
      void CopyBgraToRgb24(void* Dest, std::int32_t DestPitch, void* Source, std::int32_t SourcePitch, std::int32_t Width, std::int32_t Height) {
-@@ -2421,6 +2464,8 @@
+@@ -2421,6 +2465,8 @@
          }
      }
  
@@ -1606,7 +1607,7 @@
      // Tests bit 15 of GetAsyncKeyState.
      std::uint8_t IsVirtualKeyDown(std::int32_t Key) {
          return (WindowsSdk::GetAsyncKeyState(Key) & 0x00008000) == 0x00008000;
-@@ -2456,23 +2501,28 @@
+@@ -2456,23 +2502,28 @@
  
      // Appends a line to the session log and closes the file. The lock is not released if a write raises.
      void AppendLogLineThreadSafe(const pas::AnsiString& Text) {
@@ -1636,7 +1637,7 @@
          pas::text_assign(Log, "#####add.log"_a, false);
          if (!SysUtilsImports::FileExists("#####add.log"_a)) {
              pas::text_open(Log, 3, false);
-@@ -2481,7 +2531,6 @@
+@@ -2481,7 +2532,6 @@
          }
          pas::text_writeln(Log, Text, false);
          pas::text_close(Log, false);
@@ -1644,7 +1645,7 @@
      }
  
      // Appends only when #####add.log already exists; shares SessionLogLock and native unchecked TextFile I/O.
-@@ -2502,16 +2551,19 @@
+@@ -2502,16 +2552,19 @@
  
      // Appends without a newline, flushes and closes the file.
      void AppendLogTextThreadSafe(const pas::AnsiString& Text) {
@@ -1667,7 +1668,7 @@
      void LogMemoryUsage() {
          TMemoryStatusEx Status{};
          Status.Length = static_cast<std::int32_t>(sizeof(TMemoryStatusEx));
-@@ -3255,10 +3307,22 @@
+@@ -3255,10 +3308,22 @@
      }
  
      void Ex_OKGF_Rescale(void* Dest, std::int32_t Width, std::int32_t Height, std::int32_t DestPitch, void* Source, std::int32_t SourceWidth, std::int32_t SourceHeight, std::int32_t SourcePitch, std::int32_t BytesPerPixel, std::int32_t Filter) {
@@ -1692,7 +1693,7 @@
          }
      }
  
-@@ -3671,15 +3735,23 @@
+@@ -3671,15 +3736,23 @@
      }
  
      std::int32_t PAS_STDCALL OKGF_ZLib_Compress(void* Dest, void* Source, std::int32_t SourceSize, std::int32_t Mode) {
@@ -1716,7 +1717,7 @@
      }
  
      std::int32_t PAS_STDCALL GlobalMemoryStatusEx(TMemoryStatusEx& Status) {
-@@ -3701,15 +3773,23 @@
+@@ -3701,15 +3774,23 @@
      }
  
      EC_OKGF::POkgfReadContext OKGF_ReadStart_Buf(void* Source, std::int32_t SourceSize, std::int32_t& Width, std::int32_t& Height) {
@@ -1740,7 +1741,7 @@
      }
  
      EC_OKGF::POkgfReadContext OKGF_ReadStartPal_Buf(void* Source, std::int32_t SourceSize, std::int32_t& Width, std::int32_t& Height, std::int32_t& PaletteCount, std::int32_t& BytesPerPixel) {
-@@ -3996,9 +4076,13 @@
+@@ -3996,9 +4077,13 @@
      }
  
      void OKGR_Copy_XY_XY_WORD(void* Dest, std::int32_t DestPitch, std::int32_t DestX, std::int32_t DestY, void* Source, std::int32_t SourcePitch, std::int32_t SourceX, std::int32_t SourceY, std::int32_t Width, std::int32_t Height) {
@@ -1754,7 +1755,7 @@
      }
  
      void OKGR_PalCopy_XY_XY_WORD(void* Dest, std::int32_t DestPitch, std::int32_t DestX, std::int32_t DestY, void* Source, std::int32_t SourcePitch, std::int32_t SourceX, std::int32_t SourceY, void* Palette, std::int32_t Width, std::int32_t Height) {
-@@ -4032,9 +4116,13 @@
+@@ -4032,9 +4117,13 @@
      }
  
      void OKGR_Fill_WORD(void* Pixels, std::int32_t Pitch, std::int32_t Width, std::int32_t Height, std::uint16_t Color) {
@@ -1768,7 +1769,7 @@
      }
  
      void OKGF_ConvertRGBto565(void* Source, void* Dest, std::int32_t Pitch, std::int32_t Width, std::int32_t Height) {
-@@ -4056,9 +4144,13 @@
+@@ -4056,9 +4145,13 @@
      }
  
      void OKGF_Convert565toBGRA(void* Source, std::int32_t SourcePitch, void* Dest, std::int32_t DestPitch, std::int32_t Width, std::int32_t Height) {
@@ -1782,7 +1783,7 @@
      }
  
      void OKGF_Convert_8888to565(void* Dest, std::int32_t DestPitch, std::int32_t DestX, std::int32_t DestY, void* Source, std::int32_t SourcePitch, std::int32_t SourceX, std::int32_t SourceY, std::int32_t Width, std::int32_t Height) {
-@@ -4110,9 +4202,13 @@
+@@ -4110,9 +4203,13 @@
      }
  
      void OKGR_PixelAlpha_16(void* Pixel, std::uint16_t Color, std::uint8_t Alpha) {
@@ -1796,7 +1797,7 @@
      }
  
      std::int32_t OKGR_Line_Clip(pas::Var<std::int32_t> X1, pas::Var<std::int32_t> Y1, pas::Var<std::int32_t> X2, pas::Var<std::int32_t> Y2, const WindowsSdk::TRect& Clip) {
-@@ -4207,17 +4303,27 @@
+@@ -4207,17 +4304,27 @@
  
      // Cdecl triangle ABI verified at native caller.
      void OKGF_Triangle_16(void* Pixels, std::int32_t Pitch, std::int32_t X1, std::int32_t Y1, std::uint32_t Color1, std::int32_t X2, std::int32_t Y2, std::uint32_t Color2, std::int32_t X3, std::int32_t Y3, std::uint32_t Color3, WindowsSdk::PRect Clip) {
@@ -1827,13 +1828,13 @@
          pas::object_create(Self);
 --- a/Rangers.cpp
 +++ b/Rangers.cpp
-@@ -1,3 +1,5 @@
+@@ -1,3 +2,5 @@
 +#include "stage_log.hpp"
 +#include "renderer_platform.hpp"
  #include "layout/Rangers.hpp"
  #include "types/Classes.hpp"
  #include "types/EC_BlockPar.hpp"
-@@ -223,14 +225,18 @@
+@@ -223,14 +226,18 @@
      }
  
      void ProgramMain() {
@@ -1855,7 +1856,7 @@
                  // Compiler unit entry calls the virtual destructor directly.
                  {
                      try {
-@@ -243,7 +249,8 @@
+@@ -243,7 +250,8 @@
                          GR_Main::RuntimeStartupTick = MMSystem::timeGetTime();
                          GR_Main::OnMessageIdle = GR_Main::TRuntimeCallbackGR(HandleMessageIdle);
                          GR_Main::OnMessageResume = GR_Main::TRuntimeCallbackGR(HandleMessageResume);
@@ -1865,7 +1866,7 @@
                          ApplicationEvents = pas::make_object<TAD>();
                          Forms::Application->OnActivate = pas::bind_static_method<&TAD::ApplicationActivated>(ApplicationEvents);
                          Forms::Application->OnDeactivate = pas::bind_static_method<&TAD::ApplicationDeactivated>(ApplicationEvents);
-@@ -256,13 +263,17 @@
+@@ -256,13 +264,17 @@
                                      GlobalsV::DumpLoadedConfig = true;
                                  }
                              }
@@ -1883,7 +1884,7 @@
                              SystemImports::Randomize();
                              do {
                                  try {
-@@ -274,17 +285,20 @@
+@@ -274,17 +286,20 @@
                                          GR_Main::RequestedLanguage = pas::WideString();
                                          Achievements::InitializeAchievementDefinitions();
                                          if (!GR_Main::SkipModsOnReload) {
@@ -1905,7 +1906,7 @@
                                                  if (!SimpleSteamApi::SteamInitialized) {
                                                      GR_Main::AppendLogLineThreadSafe("Steam not initialized"_a);
                                                  }
-@@ -320,15 +334,19 @@
+@@ -320,15 +335,19 @@
                                                  pas::text_close(LanguageFile, false);
                                              }
                                          }
@@ -1925,7 +1926,7 @@
                                          WineModule = WindowsImports::LoadLibrary(pas::literal_pointer("ntdll.dll"));
                                          if (WineModule > 32) {
                                              WineGetVersion = WindowsImports::GetProcAddress(WineModule, pas::literal_pointer("wine_get_version"));
-@@ -364,7 +382,9 @@
+@@ -364,7 +383,9 @@
                                              }
                                              WindowsImports::FreeLibrary(WineModule);
                                          }
@@ -1935,7 +1936,7 @@
                                          WindowsImports::GetSystemTime(StartupTime);
                                          GR_Main::AppendOptionalDebugLogLine(pas::format("=== Start %d-%.2d-%.2d %.2d.%.2d.%.2d.%.3d"_a, static_cast<std::int32_t>(StartupTime.wYear), static_cast<std::int32_t>(StartupTime.wMonth), static_cast<std::int32_t>(StartupTime.wDay), static_cast<std::int32_t>(StartupTime.wHour), static_cast<std::int32_t>(StartupTime.wMinute), static_cast<std::int32_t>(StartupTime.wSecond), static_cast<std::int32_t>(StartupTime.wMilliseconds)));
                                          while (true) {
-@@ -378,15 +398,20 @@
+@@ -378,15 +399,20 @@
                                                  }
                                                  Globals::ReloadModsRequested = false;
                                              }
@@ -1959,7 +1960,7 @@
                                              MMSystem::timeBeginPeriod(1u);
                                              if (aGalaxy::Galaxy != nullptr) {
                                                  aGalaxy::Galaxy->RefreshAllShipDerivedState();
-@@ -405,7 +430,23 @@
+@@ -405,7 +431,23 @@
                                              if (GlobalsV::ScreenUsesCompositeLoadAssets(GlobalsV::PostLoadScreenId)) {
                                                  Globals::ScreenLoadMode = 3;
                                              }
@@ -1984,7 +1985,7 @@
                                              MMSystem::timeEndPeriod(1u);
                                              HadProtectedStatus = false;
                                              if (aGalaxy::Galaxy != nullptr) {
-@@ -445,8 +486,15 @@
+@@ -445,8 +487,15 @@
                                              GlobalsV::MemorySnapshotActive = false;
                                          }
                                          SE_SoundRnd::FreeAllRandomSounds();
@@ -2003,7 +2004,7 @@
                                          GR_Main::FinalizePlatformRuntime();
 --- a/Robot.cpp
 +++ b/Robot.cpp
-@@ -1,3 +1,14 @@
+@@ -1,3 +2,14 @@
 +#include "planet_battle_presentation.hpp"
 +#if defined(__SWITCH__)
 +#include "rgb565_presentation.hpp"
@@ -2018,7 +2019,7 @@
  #include "layout/Robot.hpp"
  #include "types/Direct3D9.hpp"
  #include "types/EC_BlockPar.hpp"
-@@ -125,6 +136,7 @@
+@@ -125,6 +137,7 @@
      // Native diagnostic name: GIRobot.FRun.
      std::int32_t FRun(const pas::WideString& MapName, const pas::WideString& StartText, const pas::WideString& WinText, const pas::WideString& LossText, const pas::WideString& TerronName) {
          std::int32_t Result{};
@@ -2026,7 +2027,7 @@
          pas::WideString ConfigOverride{};
          pas::AnsiString SavedDirectory{};
          pas::AnsiString RobotDirectory{};
-@@ -138,6 +150,7 @@
+@@ -138,6 +151,7 @@
          }
          GR_Main::AppendLogLineThreadSafe("Preparing to start planetary battle"_a);
          SavedDirectory = SysUtilsImports::GetCurrentDir();
@@ -2034,7 +2035,7 @@
          EC_HsFile::LooseFileRoot = pas::concat_ansi({SavedDirectory, "\\"});
          {
              pas::FinallyFlow cpp_flow = pas::FinallyFlow::Normal;
-@@ -148,6 +161,10 @@
+@@ -148,6 +162,10 @@
                      SysUtilsImports::SetCurrentDir(static_cast<pas::AnsiString>(GR_Main::InstallConfig->GetParam(u"RobotPath"sv)));
                      RobotDirectory = SysUtilsImports::GetCurrentDir();
                  }
@@ -2045,7 +2046,7 @@
                  Robot::RobotSetProgress(0.0f);
                  Memory.Length = static_cast<std::int32_t>(sizeof(GR_Main::TMemoryStatusEx));
                  GR_Main::GlobalMemoryStatusEx(Memory);
-@@ -207,6 +224,7 @@
+@@ -207,6 +225,7 @@
                          } else {
                              ConfigOverride = GR_Main::LanguageInstallConfig->GetParam(u"Lang"sv);
                          }
@@ -2053,7 +2054,7 @@
                          Result = RobotInterface->Run(System::HInstance, GR_Main::MainWindowHandle, MapName.pchar(), &RobotSettings, ConfigOverride.pchar(), StartText.pchar(), WinText.pchar(), LossText.pchar(), TerronName.pchar(), &RobotBattleStatistics);
                      }
                  } catch (...) {
-@@ -215,7 +233,7 @@
+@@ -215,7 +234,7 @@
                          GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({static_cast<pas::AnsiString>(pas::class_name(pas::class_type(E))), " ", E->message}));
                          Failed = true;
                      } else {
@@ -2062,7 +2063,7 @@
                      }
                  }
                  if (Result >= 100) {
-@@ -229,9 +247,14 @@
+@@ -229,9 +248,14 @@
                  }
                  GR_Main::RobotBattleActive = false;
                  GR_Main::AppendLogLineThreadSafe("Planetary battle finished"_a);
@@ -2080,7 +2081,7 @@
                  GlobalsV::SoundVolume = SavedSoundVolume;
                  GlobalsV::MusicVolume = SavedMusicVolume;
                  GlobalsV::MusicVolumeScale = 1.0f;
-@@ -244,6 +267,7 @@
+@@ -244,6 +268,7 @@
                      goto cpp_cleanup;
                  }
                  reinterpret_cast<GI_MessageLoop::TMessageLoopGI*>(GlobalsV::RegisteredScreens[GlobalsV::CurrentScreenId])->RestoreCursorState(&CursorState);
@@ -2088,7 +2089,7 @@
                  if (GR_Main::ShowSystemMouse) {
                      while (WindowsSdk::ShowCursor(-1) < 0) {
                      }
-@@ -251,7 +275,9 @@
+@@ -251,7 +276,9 @@
                      while (WindowsSdk::ShowCursor(0) >= 0) {
                      }
                  }
@@ -2098,7 +2099,7 @@
              } catch (...) {
                  cpp_error = std::current_exception();
              }
-@@ -566,11 +592,37 @@
+@@ -566,11 +593,37 @@
  
      void PAS_STDCALL RobotSetProgress(float Fraction) {
          fPanelLoad::TfPanelLoad* Panel{};
@@ -2138,7 +2139,7 @@
                  Panel->SetShutterOpenFraction(0.0f);
                  Panel->SetProgress(Fraction);
                  Panel->Show();
-@@ -578,6 +630,14 @@
+@@ -578,6 +631,14 @@
                  reinterpret_cast<GI_MessageLoop::TMessageLoopGI*>(GlobalsV::RegisteredScreens[GlobalsV::CurrentScreenId])->InvalidateViewport();
                  reinterpret_cast<GI_MessageLoop::TMessageLoopGI*>(GlobalsV::RegisteredScreens[GlobalsV::CurrentScreenId])->Present();
                  Panel->Hide();

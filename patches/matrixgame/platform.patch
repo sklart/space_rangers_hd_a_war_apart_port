@@ -3191,7 +3191,8 @@
 +    p::WindowRect rect;
 +    rect = p::ReadyWindow().ReadClientRect();
      bool was_in_window_mode = (rect.right != d3ddm.Width || rect.bottom != d3ddm.Height);
-     bool now_in_window_mode = was_in_window_mode && (bpp == set.m_BPP) && !change_refresh_rate;
+-    bool now_in_window_mode = was_in_window_mode && (bpp == set.m_BPP) && !change_refresh_rate;
++    bool now_in_window_mode = p::ReadyWindow().RequiresWindowedPresentation() || (was_in_window_mode && (bpp == set.m_BPP) && !change_refresh_rate);
  
      if (now_in_window_mode) {
 -        lgr.debug("Apply window mode");
@@ -3257,7 +3258,7 @@
 +    p::Current().presentation.EnableAutoDepthStencil = true;
 +    p::Current().presentation.AutoDepthStencilFormat = p::PixelFormat::Depth24Stencil8;
 +    p::Current().presentation.PresentationInterval = set.m_VSync ? 1u : 0x80000000u;
-+    p::Current().presentation.FullScreen_RefreshRateInHz = refresh_rate_required;
++    p::Current().presentation.FullScreen_RefreshRateInHz = now_in_window_mode ? 0 : refresh_rate_required;
 +    p::Current().presentation.BackBufferWidth = set.m_ResolutionX;
 +    p::Current().presentation.BackBufferHeight = set.m_ResolutionY;
 +    p::Current().presentation.Flags = 2u;

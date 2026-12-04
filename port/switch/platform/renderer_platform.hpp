@@ -79,6 +79,9 @@ struct PresentationDiagnostics {
 };
 
 void SetNativeWindow(void* native_window);
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW)
+void* NativeWindow();
+#endif
 bool InitializeSoftwareRenderer(const RendererConfig& config, std::string* error);
 bool InitializeReleaseCompatibleDefaults(std::string* error);
 bool ApplyVSyncSetting(bool enabled);

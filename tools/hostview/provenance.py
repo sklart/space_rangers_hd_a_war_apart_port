@@ -91,6 +91,8 @@ def resource_identity(game, cache_dir):
 
 def runtime_env(binary, inherited):
     """Use the verified OKGF and discard inherited ELF loader overrides."""
+    if binary.suffix.casefold() == ".exe":
+        return dict(inherited)
     env = {name: value for name, value in inherited.items()
            if name not in ("LD_PRELOAD", "LD_AUDIT", "LD_LIBRARY_PATH")}
     env["LD_LIBRARY_PATH"] = str(binary.parent / "okgf")
@@ -98,6 +100,9 @@ def runtime_env(binary, inherited):
 
 
 def library_identity(binary, build_report):
+    if build_report.get("target") == "windows":
+        # checked_build verified the files that the Windows loader finds beside the executable.
+        return build_report["libraries"]
     env = runtime_env(binary, os.environ)
     env["LC_ALL"] = "C"
     output = subprocess.check_output(["ldd", str(binary)], env=env, text=True, timeout=30)

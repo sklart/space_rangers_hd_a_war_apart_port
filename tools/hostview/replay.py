@@ -11,7 +11,7 @@ MAX_DOCUMENT_BYTES = 64 * 1024**2
 DIAGNOSTIC_LABEL = "DIAGNOSTIC RECORDING — INITIAL STATE NOT REPRODUCIBLE"
 
 
-def recording(path, keyboard=None, *, end_at_ms=None):
+def recording(path, keyboard=None, *, end_at_ms=None, observations=None):
     events = []
     previous = -1
     truncated = path.with_name(path.name + ".limit").exists()
@@ -54,5 +54,16 @@ def recording(path, keyboard=None, *, end_at_ms=None):
         blocks[-1].append(dict(step, at_ms=at - start))
     last = blocks[-1][-1]["at_ms"]
     duration = last if truncated or end_at_ms is None else min(MAX_RECORDING_MS, max(last, end_at_ms - start))
-    return {"version": RECORDING_VERSION, "kind": "timed-input", "blocks": blocks, "truncated": truncated,
-            "duration_ms": duration}
+    result = {"version": RECORDING_VERSION, "kind": "timed-input", "blocks": blocks, "truncated": truncated,
+              "duration_ms": duration}
+    if observations is not None:
+        result["observations"] = []
+        for item in observations:
+            at = item["observed_at"] - start
+            if at <= duration:
+                observation = dict(item)
+                del observation["observed_at"]
+                if at < 0:
+                    observation["before_input"] = True
+                result["observations"].append(dict(observation, at_ms=max(0, at)))
+    return result

@@ -110,6 +110,7 @@ public:
     virtual WindowRect ReadWindowRect(){throw Unsupported("backend window rectangle unsupported");}
     virtual void ResizeOuter(std::int32_t,std::int32_t){throw Unsupported("window resize requires reset-safe presentation ownership");}
     virtual void SetFullscreenStyle(){throw Unsupported("fullscreen style requires reset-safe presentation ownership");}
+    virtual bool RequiresWindowedPresentation()const noexcept{return false;}
     virtual void MoveFullscreen(std::int32_t,std::int32_t){throw Unsupported("fullscreen move requires reset-safe presentation ownership");}
     virtual std::unique_ptr<WindowAttachment> AttachNative(){throw Unsupported("native window attachment unavailable");}
 };

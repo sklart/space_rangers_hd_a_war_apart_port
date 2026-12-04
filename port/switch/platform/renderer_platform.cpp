@@ -254,6 +254,9 @@ void ClearSoftwareGlobals() {
 }  // namespace
 
 void SetNativeWindow(void* native_window) { g_native_window = native_window; }
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW)
+void* NativeWindow() { return g_native_window; }
+#endif
 
 void PreserveCapturedBackground() {
   auto& captured = g_captured_background;
@@ -889,8 +892,12 @@ void SuspendSdlPresentationForBattle() {
     g_sdl_texture = nullptr;g_sdl_renderer = nullptr;
     g_texture_width = 0;g_texture_height = 0;
   });
+#elif defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW)
+  if (!g_initialized || !g_native_window)
+    throw std::logic_error("SDL handoff requires an active Windows campaign window");
+  g_sdl_handoff.Suspend([] { hostview_sdl::presenter.Close(); });
 #else
-  throw std::logic_error("SDL battle handoff requires Switch");
+  throw std::logic_error("SDL battle handoff for this presentation is unavailable");
 #endif
 }
 

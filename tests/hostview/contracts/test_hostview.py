@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zlib
@@ -20,8 +21,9 @@ from hostview.capture import ppm_to_png
 from hostview.input import Pad, publish, wait_ack
 from hostview.replay import recording
 from hostview.reporting import report
-from hostview.session import Campaign, copy_inputs, digest, focus_graph, verify_inputs
+from hostview.session import Campaign, Unavailable, checked_build, copy_inputs, digest, focus_graph, verify_inputs
 from hostview.visual import compare
+from hostview.windows import RUNTIME_LIBRARIES
 
 
 class ActiveProcess:
@@ -34,6 +36,44 @@ class HostViewContracts(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+
+    def test_windows_campaign_rejects_replaced_runtime_library(self):
+        linked = self.root / "linked"
+        linked.mkdir()
+        binary = linked / "rangers-hostview.exe"
+        binary.write_bytes(b"windows-executable")
+        for name in RUNTIME_LIBRARIES:
+            (linked / name).write_bytes(name.encode("ascii"))
+        build_report = {"target": "windows", "binary_sha256": digest(binary),
+                        "libraries": {name: digest(linked / name) for name in RUNTIME_LIBRARIES}}
+        publish(self.root / "report.json", json.dumps(build_report))
+        (linked / "SDL2.dll").write_bytes(b"changed")
+        args = SimpleNamespace(backend="windows", host_build=self.root)
+        with patch("hostview.session.sys.platform", "win32"), self.assertRaisesRegex(Unavailable, "runtime DLLs"):
+            checked_build(args)
+
+    def test_windows_capture_retries_during_metadata_publication(self):
+        stage, run = self.root / "stage", self.root / "run"
+        for directory in (stage, run):
+            (directory / "frames").mkdir(parents=True)
+        metadata = stage / "frames/frame-1.json"
+        publish(metadata, json.dumps({"complete": True, "screen": 1, "width": 1, "height": 1}))
+        (stage / "frames/frame-1.ppm").write_bytes(b"P6\n1 1\n255\n\xff\x00\x00")
+        host = Campaign(ActiveProcess(), stage, run, {"build_id": "test", "backend": "windows-sdl2"})
+        read = Path.read_text
+        denied = False
+
+        def read_during_publication(path, *args, **kwargs):
+            nonlocal denied
+            if path == metadata and not denied:
+                denied = True
+                raise PermissionError(errno.EACCES, "destination is being replaced")
+            return read(path, *args, **kwargs)
+
+        with patch("hostview.session.sys.platform", "win32"), patch.object(Path, "read_text", read_during_publication):
+            host.capture("menu", screen=1, timeout=1000)
+        self.assertTrue(denied)
+        self.assertTrue((run / "frames/menu.png").is_file())
 
     def test_scenario_rejects_bad_input_and_paths(self):
         path = self.root / "scenario.json"

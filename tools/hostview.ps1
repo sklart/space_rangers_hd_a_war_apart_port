@@ -1,7 +1,15 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
-if ($args.Count -gt 0 -and $args[0] -in @('battle', 'battle-build', 'battle-play', 'battle-run', 'battle-replay', 'compare')) {
+$windowsBackend = $false
+for ($i = 1; $i -lt $args.Count; $i++) {
+    if ($args[$i] -eq '--backend=windows' -or
+        ($args[$i] -eq '--backend' -and $i + 1 -lt $args.Count -and $args[$i + 1] -eq 'windows')) {
+        $windowsBackend = $true
+        break
+    }
+}
+if ($args.Count -gt 0 -and ($windowsBackend -or $args[0] -in @('battle', 'battle-build', 'battle-play', 'battle-run', 'battle-replay', 'compare'))) {
     & python (Join-Path $PSScriptRoot 'hostview.py') @args
     exit $LASTEXITCODE
 }

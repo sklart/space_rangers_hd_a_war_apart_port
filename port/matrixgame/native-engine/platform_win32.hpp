@@ -8,7 +8,8 @@ struct D3D9Uploads;
 // Opaque pointers keep SDK types out of the portable engine contract.
 class Win32Window final:public Window {
 public:
-    explicit Win32Window(void* hwnd):hwnd_(hwnd){}
+    enum class PresentationOwner {Standalone, Embedded};
+    explicit Win32Window(void* hwnd, PresentationOwner owner=PresentationOwner::Standalone):hwnd_(hwnd),owner_(owner){}
     void* Identity()const noexcept override{return hwnd_;}
     std::unique_ptr<WindowAttachment> Attach(MessageHandler) override;
     void Show(Visibility) override;
@@ -22,17 +23,22 @@ public:
     WindowRect ReadWindowRect()override;
     void ResizeOuter(std::int32_t,std::int32_t)override;
     void SetFullscreenStyle()override;
+    bool RequiresWindowedPresentation()const noexcept override{return owner_==PresentationOwner::Embedded;}
     void MoveFullscreen(std::int32_t,std::int32_t)override;
     std::unique_ptr<TimerPeriodLease> AcquireTimerPeriod(std::uint32_t)override;
     std::size_t OutstandingTimerLeases()const noexcept{return timer_leases_;}
-private:void* hwnd_;std::size_t timer_leases_{};
+private:void* hwnd_;PresentationOwner owner_;std::size_t timer_leases_{};
 };
 class D3D9Device final:public Device,public StoredStateBackend {
 public:
     enum class PresentationAccess {Borrowed,Exclusive};
+    enum class Version {Legacy, Extended};
     // Exclusive is an owner assertion: no foreign default-pool resources or
     // state blocks may survive a reset. The borrowed mode never resets.
-    explicit D3D9Device(void* device,PresentationAccess access=PresentationAccess::Borrowed):device_(device),presentation_access_(access){}
+    explicit D3D9Device(void* device, PresentationAccess access=PresentationAccess::Borrowed,
+                       Version version=Version::Legacy)
+        : device_(device), presentation_access_(access), version_(version) {}
+    bool SupportsManagedResources() const noexcept { return version_ == Version::Legacy; }
     D3D9Device(const D3D9Device&)=delete;
     D3D9Device& operator=(const D3D9Device&)=delete;
     DeviceCaps ReadCaps() override;
@@ -41,6 +47,7 @@ public:
     DisplayMode ReadAdapterDisplayMode(std::uint32_t)override;
     DeviceResult CheckMultisample(std::uint32_t,std::uint32_t,PixelFormat,bool,std::uint32_t)override;
     DeviceResult ResetPresentation(Presentation&)override;
+    DeviceResult Present();
     DeviceResult SetVideoViewport(const VideoViewport&)override;
     DeviceResult SetVideoMaterial(const VideoMaterial&)override;
     DeviceResult SetVideoLight(std::uint32_t,const VideoLight&)override;
@@ -96,6 +103,7 @@ public:
     DeviceResult SetMaterial(const StoredMaterial*)override;
     void CaptureLightSlot(std::uint32_t,StoredLight*,std::int32_t*)override;
 private:void* device_;std::size_t leases_{};PresentationAccess presentation_access_;
+    Version version_;
     std::shared_ptr<D3D9Uploads> uploads_;DrawStats draw_stats_;
     DrawObserver draw_observer_{};void* draw_observer_context_{};
 };

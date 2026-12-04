@@ -1,4 +1,4 @@
-"""Build Space Rangers from current sources for Switch or Linux."""
+"""Build Space Rangers from current sources for Switch, Linux or Windows."""
 
 import argparse
 import hashlib
@@ -121,7 +121,7 @@ def build(args) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", choices=("switch", "host"), default="switch")
+    parser.add_argument("--target", choices=("switch", "host", "windows"), default="switch")
     parser.add_argument("--profile", choices=("release", "debug", "benchmark"), default="release")
     parser.add_argument("--version", default="0.1.0-test")
     parser.add_argument("--build-dir", type=Path)
@@ -130,17 +130,35 @@ if __name__ == "__main__":
     parser.add_argument("--text-fonts", type=Path)
     parser.add_argument("--source-build", type=Path, help="host: replay the source map of a Switch build")
     parser.add_argument("--rangers-patches-at", help="host: use the Rangers patches from a Git revision")
+    parser.add_argument("--deps-root", type=Path, help="windows: prepared dependency directory")
     parser.add_argument("--cmake", default=shutil.which("cmake"))
     parser.add_argument("--ninja", default=shutil.which("ninja"))
-    parser.add_argument("--jobs", type=int, default=max(1, min(6, os.cpu_count() or 1)))
+    parser.add_argument("--jobs", type=int)
     args = parser.parse_args()
+    if args.jobs is None:
+        args.jobs = max(1, min(2 if args.target == "windows" else 6, os.cpu_count() or 1))
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,15}", args.version):
         parser.error("--version must be 1–15 ASCII version characters")
-    if args.build_dir is None:
+    if args.build_dir is None and args.target != "windows":
         args.build_dir = ROOT / "build" / args.target / args.profile
-    if args.target == "switch":
+    if args.target == "windows":
+        from hostview.battle import WINDOWS_DEPS
+        from hostview.session import Unavailable
+        from hostview.windows import WINDOWS_BUILD, build as build_windows
+
+        if args.profile != "release" or args.source_build or args.rangers_patches_at:
+            parser.error("windows requires the release profile and current sources")
+        if args.jobs > 2:
+            parser.error("windows supports at most two compile jobs")
+        args.host_build = args.build_dir or WINDOWS_BUILD
+        args.deps_root = args.deps_root or WINDOWS_DEPS
+        try:
+            sys.exit(build_windows(args))
+        except (Unavailable, ValueError, subprocess.CalledProcessError) as error:
+            parser.exit(2, f"{error}\n")
+    elif args.target == "switch":
         if args.debug_font is None or args.text_fonts is None:
             parser.error("Switch requires --debug-font and --text-fonts")
         if args.source_build or args.rangers_patches_at:
