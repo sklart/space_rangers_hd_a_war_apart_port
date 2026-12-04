@@ -10,6 +10,10 @@
 #include <cstdlib>
 #include <new>
 #endif
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW)
+#include "diagnostics.hpp"
+#include "runtime_platform.hpp"
+#endif
 
 namespace srhd_awa::platform::vorbis_decoder {
 
@@ -22,6 +26,9 @@ struct Decoder {
     int validated_link = -1;
     bool opened = false;
     bool source_error = false;
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW)
+    bool reported_pcm = false;
+#endif
 };
 
 namespace {
@@ -88,7 +95,7 @@ OpenResult Open(void* source, ReadSource read) {
 vorbis_read::Result Read(Decoder* decoder, void* pcm, int bytes) {
     if (!decoder || !decoder->opened) return {.error = OV_EINVAL};
     if (decoder->source_error) return {.error = OV_EREAD};
-    return vorbis_read::ReadBlocks<true>(pcm, bytes,
+    const auto result = vorbis_read::ReadBlocks<true>(pcm, bytes,
         [&](std::uint8_t* output, int capacity) {
             int link = -1;
             long decoded;
@@ -110,6 +117,16 @@ vorbis_read::Result Read(Decoder* decoder, void* pcm, int bytes) {
             }
             return static_cast<int>(decoded);
         }, static_cast<int>(pcm_samples::FrameBytes(decoder->channels, 16)));
+#if defined(_WIN32) && defined(E2E5_HOST_SDL_WINDOW)
+    if (!decoder->reported_pcm && result.error == 0 && result.bytes > 0 &&
+        runtime_platform::BackgroundWindow()) {
+        decoder->reported_pcm = true;
+        diagnostics::Eventf(diagnostics::Category::Audio, diagnostics::Level::Info,
+                            "vorbis_pcm_decoded", "bytes=%d rate=%u channels=%d",
+                            result.bytes, decoder->rate, decoder->channels);
+    }
+#endif
+    return result;
 }
 
 void Close(Decoder* decoder) noexcept {

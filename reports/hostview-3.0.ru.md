@@ -1,6 +1,6 @@
 # Rangers HostView 3.0 — нативная кампания Windows x64
 
-**HOSTVIEW 3.0 UNIFIED WINDOWS RUNTIME CANDIDATE READY / EXTENDED ACCEPTANCE PENDING**
+**HOSTVIEW 3.0 CANDIDATE STABILIZED / EXTENDED ACCEPTANCE PENDING**
 
 Базовая ревизия `c8f73c90d438a604ff9630b6cfb3ca8bcb98f4f5`. Контрольный Switch-пакет `0.1.2-beta` имеет статус **CONSOLE EXPERIENCE CANDIDATE READY / HARDWARE PENDING**.
 
@@ -20,15 +20,25 @@
 
 ## Предупреждения компоновщика Windows
 
-Кампания и её точка входа компилируются с `/MT`. В фактических командах сборки статических архивов Ogg/Vorbis использован `/MD`. Это подтвердили флаги Ninja и директивы `/DEFAULTLIB:MSVCRT` всех трёх архивов `ogg.lib`, `vorbis.lib`, `vorbisfile.lib`. Старые CMakeLists этих библиотек сохраняют прежнее поведение `CMP0091`, при котором значение `CMAKE_MSVC_RUNTIME_LIBRARY` не переопределяет стандартные флаги. [Политика CMake CMP0091](https://cmake.org/cmake/help/latest/policy/CMP0091.html)
+Кампания и её точка входа компилируются с `/MT`. В исходных архивах Ogg/Vorbis использовался `/MD`. Старые CMakeLists выбирали прежнее поведение `CMP0091` и сохраняли стандартные флаги Release. Для пересборки явно установлены `CMP0091=NEW` и `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`, а флаги Release заданы отдельно. [Исходные директивы](../build/hostview/windows/checks/candidate-crt-audit.txt) · [Политика CMake CMP0091](https://cmake.org/cmake/help/latest/policy/CMP0091.html)
 
-`LNK4098` сообщает о конфликте выбора CRT. В предупреждениях `LNK4217` и `LNK4286` перечислены ссылки аудиоархивов на функции выделения памяти и другие символы, разрешённые из `libucrt.lib`. В таблице прямых импортов EXE нет `MSVCRT.dll`, `VCRUNTIME*.dll` и `UCRTBASE.dll`. Локальный кандидат успешно скомпонован и прошёл фоновые прогоны с SDL `dummy`. Для расширенной приёмки остаются пересборка аудиоархивов с единым `/MT` и проверка реального звука. [Журнал компоновки](../build/hostview/windows/linked/link.log) · [Директивы и импорты](../build/hostview/windows/checks/candidate-crt-audit.txt) · [Диагностика MSVC](https://learn.microsoft.com/en-us/cpp/error-messages/tool-errors/linker-tools-warning-lnk4098)
+Ogg 1.3.5 и Vorbis 1.3.7 пересобраны последовательно с двумя заданиями и пониженным приоритетом. Фактические команды Ninja используют `-MT`, а `dumpbin /directives` показывает `LIBCMT` в каждом из трёх архивов `ogg.lib`, `vorbis.lib` и `vorbisfile.lib`. Все шесть установленных заголовков совпали по SHA-256. [Аудит флагов и архивов](../build/hostview/windows/checks/stabilized-crt-archives.json)
+
+Штатная инкрементальная сборка перелинковала HostView с тремя новыми архивами. В журнале компоновки отсутствуют `LNK4098`, `LNK4217` и `LNK4286`. Параметры подавления предупреждений не добавлялись. [Журнал компоновки](../build/hostview/windows/linked/link.log)
 
 ## Согласованность Windows-сборки
 
-Контрольная сборка через `tools/build.py --target windows --jobs 2` воспроизвела Build ID `a37ce6c244339165c343f6171ee83c27acf1eeb4d4c81cc90189eaab1a88a6fe` и SHA-256 EXE `1358ef428f3e354a0ac4725f93ab2a584c4e6c7d612686efa2a0f6a95da8aeb6`. Они совпадают с манифестами обоих успешных фоновых сценариев. Сверены ревизия, хеши 1741 компилируемой зависимости, 16 входов сторонних библиотек, 16 архивов компоновки и две DLL. Успешные игровые сценарии приняты по сохранённым результатам. [Манифест Windows](../build/hostview/windows/report.json) · [Итоговая сверка](../build/hostview/windows/checks/candidate-final-check.log)
+Стабилизированная сборка `tools/build.py --target windows --jobs 2` использует ревизию `2820262f79fa8b0e66a731499f0efcf122e34689` с локальными изменениями стабилизации. Build ID `1ea98d2769b4d25093292cabc0d93ee7aded266fef4545bde983c5dd80a09389`. SHA-256 EXE `107187a6581536e861a23ae65d2af1100e0c505569ac310ec6b2b60f2e56e7eb`. Проверка запуска подтвердила соответствие ревизии, компилируемых исходников, EXE и DLL манифесту. Идентификаторы совпали с манифестом контрольного сеанса. Ранее успешно выполненные игровые сценарии приведены с идентификаторами своих сборок. [Манифест Windows](../build/hostview/windows/report.json) · [Манифест контрольного сеанса](../build/hostview/runs/4a6c70b09db44799b9f50d80c6487554/manifest.json)
 
-На отдельном рабочем столе проверены справка launcher и параметры запуска Windows. Ручной `play` использует обычный аудиодрайвер SDL, фоновый `run` принудительно использует `dummy`. Проверка перехватывала запуск до создания игрового процесса. [Журнал проверки звука при запуске](../build/hostview/windows/checks/launcher-audio-once.log)
+После публикации коммита `Play-HostView.cmd --help` успешно открыл справку `play`, а проверка идентичности приняла новую сборку. Ранее параметры ручного `play` и фонового `run` проверены перехватом команды до создания игрового процесса. Видимая ручная сессия и вывод реального звука остаются отложенными. [Журнал проверки launcher](../build/hostview/windows/checks/stabilized-candidate-smoke.log) · [Проверка параметров звука](../build/hostview/windows/checks/launcher-audio-once.log)
+
+## Короткий контрольный запуск
+
+Один запуск PID 18864 достиг главного меню, показал 150 последующих кадров и штатно завершился. При активном SDL `dummy` libvorbisfile декодировал 529 200 байт PCM, стерео 44 100 Гц. Наблюдение Win32 на отдельном рабочем столе подтвердило, что окно оставалось скрытым и без фокуса. [Результат](../build/hostview/runs/4a6c70b09db44799b9f50d80c6487554/result.json) · [Журнал декодирования](../build/hostview/runs/4a6c70b09db44799b9f50d80c6487554/logs/stderr.log) · [Наблюдение окна](../build/hostview/windows/checks/stabilized-candidate-smoke.windows.json)
+
+## CI опубликованной ревизии
+
+Для коммита `2820262f79fa8b0e66a731499f0efcf122e34689` проверены окончательные статусы всех пяти заданий. Успешны `Nintendo Switch SDK build`, `HostView tools (Windows x64)`, `MatrixGame host contracts`, `Port contracts (host-sanitizers)` и `Port contracts (host-fast)`. [Результаты GitHub Actions](https://github.com/sklart/space_rangers_hd_a_war_apart_port/actions/runs/47325965171)
 
 ## Аудит платформенных границ
 
@@ -115,7 +125,7 @@
 | 17 | Адресные тесты | Контракты Windows и проверки Switch пройдены в указанном выше объёме. Незавершённые игровые проверки перечислены в таблице. |
 | 18 | Инструкция и отчёт | Документы подготовлены, отчёт содержит текущий статус приёмки. |
 
-Проверенная сборка Windows использовала MSVC 14.52.37025 x64. Всего скомпилировано 345 единиц трансляции Rangers, платформенных адаптеров и связывающих модулей. Инкрементальная сборка после изменений наблюдения за кадрами пересобрала три единицы, переиспользовала 342 объекта Rangers и все объекты MatrixGame. OKGF повторно обработал два файла Windows-оверлея. Компоновщик сообщил о смешанном выборе библиотек CRT в подготовленных архивах Vorbis/Ogg. [Манифест Windows](../build/hostview/windows/report.json) · [Журнал компоновки](../build/hostview/windows/linked/link.log)
+Проверенная сборка Windows использовала MSVC 14.52.37025 x64. План Rangers содержит 345 единиц трансляции. Инкрементальная сборка после изменений наблюдения за кадрами пересобрала три единицы и переиспользовала 342 объекта Rangers и все объекты MatrixGame. OKGF повторно обработал два файла Windows-оверлея. [Манифест Windows](../build/hostview/windows/report.json)
 
 Build ID основных ресурсных проверок `c6f9fc0d2ecd616a954a95eacfbb12b76af965b9488b60ba4c23d781aab77b27`. SHA-256 EXE `94f894a4a3a4d4ade7c9b59193ae29c83ccd771a90dcb6487cebe266183f54d9`.
 
