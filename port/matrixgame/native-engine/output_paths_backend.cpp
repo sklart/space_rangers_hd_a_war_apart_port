@@ -11,7 +11,7 @@
 #include <locale>
 namespace srhd_awa::matrixgame::output_paths {
 namespace fs=std::filesystem;
-struct NativeRoot {std::wstring wide;fs::path path;};
+struct NativeRoot {std::wstring wide;fs::path path;Layout layout;};
 namespace {
 thread_local std::shared_ptr<const NativeRoot> active;
 std::wstring Slashes(std::wstring path){std::replace(path.begin(),path.end(),L'\\',L'/');return path;}
@@ -48,9 +48,9 @@ fs::path NativePath(const std::wstring& input){
     return path;
 }
 }
-NativeScope::NativeScope(const wchar_t* root){
+NativeScope::NativeScope(const wchar_t* root, Layout layout){
     if(active)throw std::logic_error("native output scope already bound");if(!root || !*root)throw std::invalid_argument("empty native output root");
-    auto candidate=std::make_shared<NativeRoot>();candidate->wide=Slashes(root);candidate->path=DecodePath(candidate->wide);NoTraversal(candidate->path);
+    auto candidate=std::make_shared<NativeRoot>();candidate->layout=layout;candidate->wide=Slashes(root);candidate->path=DecodePath(candidate->wide);NoTraversal(candidate->path);
     if((!candidate->path.is_absolute() && !DeviceAbsolute(candidate->wide)) || candidate->path==candidate->path.root_path())throw std::invalid_argument("native output root must be an explicit private absolute directory");
     // Leave room for the original 260 wchar PersonalPath boundary and children.
     if(candidate->wide.size()>=240)throw std::length_error("native output root too long");
@@ -84,6 +84,16 @@ void PersonalPath(const FolderItem& item,wchar_t* path,std::size_t capacity){
 #else
     throw platform3g::Unsupported("native output scope unavailable");
 #endif
+}
+std::optional<std::wstring> ProductFolder(const wchar_t* destination){
+    if(!active || active->layout != Layout::Product)return std::nullopt;
+    if(!destination)throw std::invalid_argument("null product output destination");
+    const std::wstring_view name(destination);
+    std::wstring folder;
+    if(name==L"Cache")folder=active->wide+L"/cache/matrixgame";
+    else if(name==L"Screenshots")folder=active->wide+L"/screenshots";
+    else throw std::invalid_argument("unknown product output destination");
+    return Finalize(std::move(folder));
 }
 bool CreateFolder(const wchar_t* path){
     if(!path)throw std::invalid_argument("null output directory");

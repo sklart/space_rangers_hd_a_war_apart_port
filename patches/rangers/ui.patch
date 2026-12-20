@@ -1062,7 +1062,24 @@
          std::int32_t I{};
          std::int32_t Value{};
          pas::WideString Text{};
-@@ -1159,13 +1162,14 @@
+@@ -355,8 +358,14 @@
+         }
+         if (GR_Main::NewGameSettingsConfig->CountParamsByPath(u"Name"_wref.get()) > 0 && GR_Main::NewGameSettingsConfig->GetParamByPathOrMarker(u"Name"_wref.get()) != u"") {
+             Text = GR_Main::NewGameSettingsConfig->GetParamByPathOrMarker(u"Name"_wref.get());
+-            pas::checked_cast<GI_Edit::TEditGI*>(GetByName(u"PlayerName"sv))->SetText(Text);
+-            ValidatePlayerName(Text);
++            // Older portable builds could save Cyrillic as ANSI question marks.
++            const auto saved_name = pas::view(Text);
++            if (!saved_name.empty() && saved_name.find_first_not_of(u'?') == std::u16string_view::npos) {
++                GeneratePlayerName();
++            } else {
++                pas::checked_cast<GI_Edit::TEditGI*>(GetByName(u"PlayerName"sv))->SetText(Text);
++                ValidatePlayerName(Text);
++            }
+         }
+         if (GR_Main::NewGameSettingsConfig->CountParamsByPath(u"Char"_wref.get()) > 0 && EC_Str::IsIntegerTextW(pas::view(GR_Main::NewGameSettingsConfig->GetParamByPathOrMarker(u"Char"_wref.get()))) && pas::in_range(EC_Str::ExtractDigitsToIntW(pas::view(GR_Main::NewGameSettingsConfig->GetParamByPathOrMarker(u"Char"_wref.get()))), 1, 5)) {
+             CharacterPreset = EC_Str::ExtractDigitsToIntW(pas::view(GR_Main::NewGameSettingsConfig->GetParamByPathOrMarker(u"Char"_wref.get())));
+@@ -1159,13 +1168,14 @@
                  cpp_with_2->MouseLeaveCallback = pas::bind_static_method<&TfGameSettings2::IronWillMouseLeave>(this);
                  cpp_with_2->HelpCallback = pas::bind_method<&TfGameSettings2::ShowControlHelp>(this);
              }
@@ -1079,7 +1096,7 @@
          }
          IronWill = static_cast<std::uint8_t>(IronWill ^ 1);
          if (IronWill) {
-@@ -1190,7 +1194,8 @@
+@@ -1190,7 +1200,8 @@
  
      void TfGameSettings2::IronWillMouseEnter(GI_MessageLoop::TObjectGI* Sender) {
          if (!(pas::class_cast_if<GI_Image::TImageGI*>(Sender) != nullptr)) {
@@ -1089,7 +1106,7 @@
          }
          if (([&] {
              pas::WideString cpp_string = pas::checked_cast<GI_Image::TImageGI*>(Sender)->GetImagePath();
-@@ -1205,7 +1210,8 @@
+@@ -1205,7 +1216,8 @@
  
      void TfGameSettings2::IronWillMouseLeave(GI_MessageLoop::TObjectGI* Sender) {
          if (!(pas::class_cast_if<GI_Image::TImageGI*>(Sender) != nullptr)) {
@@ -1099,7 +1116,7 @@
          }
          if (([&] {
              pas::WideString cpp_string = pas::checked_cast<GI_Image::TImageGI*>(Sender)->GetImagePath();
-@@ -1258,7 +1264,7 @@
+@@ -1258,7 +1270,7 @@
          GI_Main::BreakUiMessage();
      }
  
@@ -1108,7 +1125,7 @@
          std::int32_t Level{};
          std::int32_t I{};
          if (pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(GetByName(u"LevelOpen"sv))->Active) {
-@@ -1643,7 +1649,9 @@
+@@ -1643,7 +1655,9 @@
          for (I = 0; I <= 1; ++I) {
              Globals::NewGameGenerationThread->StartingSkills[I] = StartingSkills[I];
          }
@@ -1118,15 +1135,17 @@
      }
  
      void TfGameSettings2::ApplyClicked(GI_MessageLoop::TObjectGI* Sender) {
-@@ -1750,6 +1758,7 @@
+@@ -1749,7 +1763,8 @@
+                     PanelSet->FreeOwnedChildren();
                  }
                  GR_DX::ReleaseAllTextureSurfaces();
-                 GR_Main::NewGameSettingsConfig->SaveTextFile(FileName.pchar(), true, false);
+-                GR_Main::NewGameSettingsConfig->SaveTextFile(FileName.pchar(), true, false);
++                GR_Main::NewGameSettingsConfig->SaveTextFile(FileName.pchar(), false, false);
 +                srhd_awa::platform::stage_log::LogCampaignTrace("game_settings action=apply settings=saved");
                  if (Globals::NewGameGenerationThread != nullptr) {
                      pas::free(Globals::NewGameGenerationThread);
                      Globals::NewGameGenerationThread = nullptr;
-@@ -2073,12 +2082,13 @@
+@@ -2073,12 +2088,13 @@
          CaptionLabel->SetSize(ClassesImports::Point(CaptionLabel->ClientSize.X - ChoiceImage->ClientSize.X - 10, std::max<std::int32_t>(CaptionLabel->ClientSize.Y, ChoiceImage->ClientSize.Y)));
          ChoiceImage->SetPosition(ClassesImports::Point(ChoiceImage->LocalPosition.X, ChoiceImage->LocalPosition.Y + (std::max<std::int32_t>(CaptionLabel->ClientSize.Y, ChoiceImage->ClientSize.Y) - CaptionLabel->ClientSize.Y) / 2));
          ExtendedGroupNextY[BuildExtendedGroup] = ExtendedGroupNextY[BuildExtendedGroup] + CaptionLabel->ClientSize.Y + GR_Main::GiScalePixels(5);
@@ -1142,7 +1161,7 @@
          }
          GI_MessageLoop::TObjectGI* Control = ExtendedGroupPanels[ActiveExtendedGroup]->FirstChild;
          while (Control != nullptr) {
-@@ -2136,7 +2146,7 @@
+@@ -2136,7 +2152,7 @@
          Slider->SetRange(Minimum, Maximum);
          Slider->SetPositionInternal(Position);
          Slider->SetName(CurrentExtendedOption);
@@ -1151,7 +1170,7 @@
          ExtendedGroupNextY[BuildExtendedGroup] = ExtendedGroupNextY[BuildExtendedGroup] + Slider->ClientSize.Y + GR_Main::GiScalePixels(6);
          Callback(Slider);
      }
-@@ -2180,16 +2190,18 @@
+@@ -2180,16 +2196,18 @@
      }
  
      void TfGameSettings2::FormatExtendedInteger(GI_MessageLoop::TObjectGI* Sender) {
@@ -1174,7 +1193,7 @@
              Value = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              if (Value == 0) {
                  const pas::WideString& cpp_arg = pas::concat_wide({cpp_with->HelpText, aMyFunction::TextHighlightColorTag, u" ", aConst::LocalizedText(u"FormGameSet2.Extended.HelpAuto"_wref.get()), aMyFunction::EndColorTag});
-@@ -2205,8 +2217,9 @@
+@@ -2205,8 +2223,9 @@
  
      void TfGameSettings2::FormatExtendedDifficultyPercent(GI_MessageLoop::TObjectGI* Sender) {
          std::int32_t Value{};
@@ -1186,7 +1205,7 @@
              Value = reinterpret_cast<GI_CountBar::TCountBarGI*>(Sender)->Position;
              cpp_with->SetText(pas::concat_wide({cpp_with->HelpText, aMyFunction::TextHighlightColorTag, u" ", pas::wide_int_to_str(50 + System::Round(Value * 6.25L)), u"%", aMyFunction::EndColorTag}));
          }
-@@ -2214,8 +2227,9 @@
+@@ -2214,8 +2233,9 @@
  
      void TfGameSettings2::FormatExtendedPercent(GI_MessageLoop::TObjectGI* Sender) {
          std::int32_t Value{};

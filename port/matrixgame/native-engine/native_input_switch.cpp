@@ -41,10 +41,10 @@ void SwitchInput::Attach(){
     // Idempotent libnx peripheral activation; no service shutdown or Npad policy change.
     hidInitializeMouse();hidInitializeKeyboard();padInitializeDefault(&pad_);
     pad_input_={};pad_context_={};
-    router_.Reset();keyboard_known_=mouse_known_=touch_known_=touching_=false;touch_gesture_.Cancel();zoom_repeat_.Reset();
+    router_.Reset();keyboard_known_=mouse_known_=touch_known_=touching_=false;touch_gesture_.Cancel();pinch_zoom_.Cancel();zoom_repeat_.Reset();
     last_ms_=Milliseconds64();pointer_x_=float(cursor_.Read().x);pointer_y_=float(cursor_.Read().y);restore_position_=true;attached_=true;
 }
-void SwitchInput::Detach()noexcept{if(attached_){router_.Reset();touch_gesture_.Cancel();zoom_repeat_.Reset();camera_motion::Reset();robot_turn::axis=0;RestoreEngineKeys(saved_keys_);attached_=false;}}
+void SwitchInput::Detach()noexcept{if(attached_){router_.Reset();touch_gesture_.Cancel();pinch_zoom_.Cancel();zoom_repeat_.Reset();camera_motion::Reset();robot_turn::axis=0;RestoreEngineKeys(saved_keys_);attached_=false;}}
 void SwitchInput::Prime(){
     robot_turn::axis=0;
     aim_late_ms_=0;
@@ -55,7 +55,7 @@ void SwitchInput::Prime(){
     pad_input_.Prime(pad.source,pad.buttons,
         platform::stick_axis::OutsideDeadzone(pad.left.x,pad.left.y,PointerDeadzone),
         RobotAimDisplaced({pad.right.x,pad.right.y}));
-    touching_=false;battle_touch_=false;touch_wait_release_=false;touch_gesture_.Cancel();zoom_repeat_.Reset();camera_motion::Reset();last_ms_=Milliseconds64();pointer_x_=float(router_.X());pointer_y_=float(router_.Y());
+    touching_=false;battle_touch_=false;touch_wait_release_=false;touch_gesture_.Cancel();pinch_zoom_.Cancel();zoom_repeat_.Reset();camera_motion::Reset();last_ms_=Milliseconds64();pointer_x_=float(router_.X());pointer_y_=float(router_.Y());
 }
 void SwitchInput::Focus(bool active){if(attached_ && router_.Active()!=active){Prime();router_.Focus(active);}}
 void SwitchInput::Resumed(){
@@ -119,11 +119,11 @@ void SwitchInput::Poll(unsigned width,unsigned height,bool active){
         router_.Feed(Source::Keyboard,sample,now);});
     if(!keyboards)router_.Feed(Source::Keyboard,{},now);
     HidTouchScreenState touch[17];const auto touches=switch_hid::ReadTouch(touch,17);
-    int pan_x=0,pan_y=0;bool battle_touch_output=battle_touch_;
+    int pan_x=0,pan_y=0,pinch_steps=0;bool battle_touch_output=battle_touch_;
     const auto cancel_touch=[&]{
         if(touching_ && !battle_touch_)router_.Feed(Source::Touch,{},now);
-        touching_=false;touch_wait_release_=true;touch_gesture_.Cancel();
-        pan_x=pan_y=0;
+        touching_=false;touch_wait_release_=true;touch_gesture_.Cancel();pinch_zoom_.Cancel();
+        pan_x=pan_y=pinch_steps=0;
     };
     hid_history::VisitNewSamples(std::span<const HidTouchScreenState>{touch,touches},touch_sample_,touch_known_,[&](const HidTouchScreenState& value){
         if(value.count<0 || value.count>16)throw std::runtime_error("invalid native touch count");
@@ -132,6 +132,7 @@ void SwitchInput::Poll(unsigned width,unsigned height,bool active){
         if(touching_ && battle_touch_ && (ui || dialog!=touch_dialog_ || router_.PointerButtonsHeld()))cancel_touch();
         if(!value.count){
             blocked_touch_.Filter(0);touch_wait_release_=false;
+            pinch_zoom_.Cancel();
             if(touching_ && battle_touch_ && touch_gesture_.End()){
                 const auto point=touch_input::MapScreenPoint(touch_x_,touch_y_,width,height);
                 if(point)DispatchBattleTap(router_,point->x,point->y,now);
@@ -140,6 +141,30 @@ void SwitchInput::Poll(unsigned width,unsigned height,bool active){
             touching_=false;return;
         }
         if(!blocked_touch_.Filter(1) || touch_wait_release_)return;
+        if(pinch_zoom_.Active() || (value.count>=2 && !ui && !dialog && !DirectRobot())){
+            if(value.count!=2 || ui || dialog || DirectRobot() || router_.PointerButtonsHeld()){
+                cancel_touch();return;
+            }
+            const auto& first=value.touches[0];
+            const auto& second=value.touches[1];
+            if(!touch_input::MapScreenPoint(first.x,first.y,width,height) ||
+               !touch_input::MapScreenPoint(second.x,second.y,width,height)){
+                cancel_touch();return;
+            }
+            if(!pinch_zoom_.Active()){
+                // A second finger cancels the pending tap/drag. No click may
+                // be generated when either finger lifts after a pinch.
+                if(touching_ && !battle_touch_){cancel_touch();return;}
+                touch_gesture_.Cancel();touching_=false;battle_touch_=true;
+                battle_touch_output=true;pan_x=pan_y=0;
+                pinch_first_=first.finger_id;pinch_second_=second.finger_id;
+                pinch_zoom_.Begin(first.x,first.y,second.x,second.y);
+            }else if((first.finger_id==pinch_first_ && second.finger_id==pinch_second_) ||
+                     (first.finger_id==pinch_second_ && second.finger_id==pinch_first_)){
+                pinch_steps=std::clamp(pinch_steps+pinch_zoom_.Move(first.x,first.y,second.x,second.y),-3,3);
+            }else cancel_touch();
+            return;
+        }
         int index=0;
         if(touching_){
             while(index<value.count && value.touches[index].finger_id!=touch_id_)++index;
@@ -166,12 +191,13 @@ void SwitchInput::Poll(unsigned width,unsigned height,bool active){
             router_.Feed(Source::Touch,sample,now);
         }
     });
-    if(!touches){touching_=false;touch_gesture_.Cancel();router_.Feed(Source::Touch,{},now);battle_touch_output=false;}
+    if(!touches){if(pinch_zoom_.Active())touch_wait_release_=true;touching_=false;touch_gesture_.Cancel();pinch_zoom_.Cancel();router_.Feed(Source::Touch,{},now);battle_touch_output=false;}
     if(battle_touch_output){Sample swipe;
         auto scroll=[&](bool condition,EKeyAction action){if(condition){const auto key=g_Config.m_KeyActions[action];if(key)swipe.keys.set(key);}};
         const auto directions=PanToCamera(pan_x,pan_y);
         scroll(directions.left,KA_SCROLL_LEFT);scroll(directions.right,KA_SCROLL_RIGHT);
         scroll(directions.up,KA_SCROLL_UP);scroll(directions.down,KA_SCROLL_DOWN);
+        swipe.wheel=pinch_steps;
         router_.Feed(Source::Touch,swipe,now);
     }
     const auto pad=switch_hid::SamplePad(pad_);

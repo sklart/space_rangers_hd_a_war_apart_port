@@ -7,6 +7,7 @@ def prepare_output_paths(output):
     text=text.replace('#include "windows.h"','#include "output_paths_backend.hpp"\nnamespace output_native=srhd_awa::matrixgame::output_paths;')
     text=text.replace('#include <shlobj.h>','')
     replacements={
+        '    std::wstring path{};':'    if (auto folder = output_native::ProductFolder(dest)) return *folder;\n    std::wstring path{};',
         'ITEMIDLIST *pidl;':'output_native::FolderItem pidl;',
         'HRESULT hRes = SHGetSpecialFolderLocation(NULL, CSIDL_PERSONAL, &pidl);':'auto hRes = output_native::PersonalLocation(pidl);',
         'hRes == NOERROR':'hRes == 0',

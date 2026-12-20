@@ -1782,7 +1782,8 @@ def main():
                             'HOST OSK fixture call=4 initial_matches=1 result=Cancel'))
                         report.update(status='PASS', scope='raw pad campaign and original Unicode manual save after takeoff; reload pending')
                         if args.campaign_arcade_fixture:
-                            saved_rules = (config / 'newgame.txt').read_text(encoding='utf-8-sig', errors='strict')
+                            saved_bytes = (config / 'newgame.txt').read_bytes()
+                            saved_rules = saved_bytes.decode('utf-16' if saved_bytes.startswith((b'\xff\xfe', b'\xfe\xff')) else 'utf-8-sig')
                             if not all(re.search(rf'^\s*{key}\s*=\s*True\s*$', saved_rules, re.MULTILINE)
                                        for key in ('UseCustomRules', 'OldHyper')):
                                 raise RuntimeError('Original new game UI did not persist the required Old Hyperspace rules')

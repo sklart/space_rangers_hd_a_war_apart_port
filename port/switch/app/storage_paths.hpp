@@ -14,7 +14,7 @@ struct StoragePaths {
     std::filesystem::path user;
 
     std::filesystem::path Logs() const { return user / "logs"; }
-    std::filesystem::path BattleRuntime() const { return user / "runtime" / "matrixgame"; }
+    std::filesystem::path BattleOutputRoot() const { return user; }
 };
 
 inline StoragePaths ProductStorage(DataProfile profile) {

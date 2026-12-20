@@ -65,9 +65,10 @@ void RunOriginalGame(const StoragePaths& paths,
     matrixgame::NativeGameOptions options{window, device};
     options.draw_sink = &device;
     const auto game = paths.game.generic_wstring();
-    const auto battle_output = paths.BattleRuntime().generic_wstring();
+    const auto battle_output = paths.BattleOutputRoot().generic_wstring();
     options.resource_root = game.c_str();
     options.output_root = battle_output.c_str();
+    options.output_layout = matrixgame::output_paths::Layout::Product;
     matrixgame::NativeRangersInterface robot(options);
     matrixgame::native_loop::SwitchBackend backend(window, device, battle_options);
     matrixgame::native_loop::Scope battle_loop(backend);

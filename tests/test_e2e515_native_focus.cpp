@@ -5,6 +5,7 @@
 #include "units/fTalk.hpp"
 #include "units/GI_Edit.hpp"
 #include "units/GI_PanelScrollBar.hpp"
+#include "units/GI_Panel.hpp"
 #include "units/GI_CountBar.hpp"
 #include "types/GR_Rect.hpp"
 #include <cassert>
@@ -293,6 +294,30 @@ int main() {
     assert(slider_control->Position == 200 && settings_slider_changes == 1);
     adjust(Action::NavigateLeft, controller_messages::Edge::Pressed);
     assert(slider_control->Position == 195 && settings_slider_changes == 2);
+  }
+  auto* settings_panel = pas::construct_call<GI_PanelScrollBar::TPanelScrollBarGI>(
+      GI_PanelScrollBar::TPanelScrollBarGI_Create, settings->ContentPanel);
+  settings_panel->ControlName = pas::WideString(u"PanelSet");
+  settings_panel->SetPosition({120,10}); settings_panel->SetSize({100,48});
+  settings_panel->SetVerticalScrollbarEnabled(true);
+  auto* group = pas::construct_call<GI_Panel::TPanelGI>(GI_Panel::TPanelGI_Create, settings_panel);
+  group->SetSize({90,180}); group->SetPositionModeW(true);
+  auto* option1 = Button(group, 0, 10, 4);
+  auto* option2 = Button(group, 1, 10, 65);
+  auto* option3 = Button(group, 2, 10, 125);
+  settings_panel->UpdateScrollRanges();
+  settings->RootUiObject->UpdateAbsolutePosition(); settings->RootUiObject->UpdateSubtreeHitBounds();
+  {
+    win32_compat::InputContextScope owner(Context::Options, settings, nullptr);
+    ui::Scope scope(settings); ui::Refresh(settings);
+    scope.selected = reinterpret_cast<std::uintptr_t>(option1);
+    using controller_actions::Action;
+    assert(ui::NavigateSettingsList(settings, Action::NavigateDown, scope));
+    assert(scope.selected == reinterpret_cast<std::uintptr_t>(option2) && settings_panel->ScrollOffset.Y > 0);
+    assert(ui::NavigateSettingsList(settings, Action::NavigateDown, scope));
+    assert(scope.selected == reinterpret_cast<std::uintptr_t>(option3));
+    assert(ui::NavigateSettingsList(settings, Action::NavigateUp, scope));
+    assert(scope.selected == reinterpret_cast<std::uintptr_t>(option2));
   }
   pas::free(settings);
   auto* save = pas::construct_call<fSaveManager::TfSaveManager>(GI_MessageLoop::TMessageLoopGI_Create);

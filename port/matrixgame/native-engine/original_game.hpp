@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "platform_3g.hpp"
+#include "output_paths_backend.hpp"
 struct SRobotsSettings;
 struct SMGDRangersInterface;
 namespace Base {class CBlockPar;}
@@ -17,6 +18,7 @@ struct NativeGameOptions {
     const wchar_t* resource_root{}; // Existing read-only game tree; never changes cwd or write destinations.
     const SRobotsSettings* settings{}; // Borrowed during entry, copied; null selects original defaults.
     const SMGDRangersInterface* services{}; // Full table copied; callback host must outlive Deinit. Null preserves existing caller binding.
+    output_paths::Layout output_layout = output_paths::Layout::Legacy;
 };
 struct OriginalGameOptions {
     void* module{};void* window{};

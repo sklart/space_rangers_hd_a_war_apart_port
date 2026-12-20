@@ -71,8 +71,8 @@ int main(int argc, char** argv) {
     assert(production.user == sd_root && testing.user == sd_root / "profiles/testing");
     assert(production.Logs() == sd_root / "logs");
     assert(testing.Logs() == sd_root / "profiles/testing/logs");
-    assert(production.BattleRuntime().generic_wstring() == L"sdmc:/switch/space-rangers-hd-a-war-apart/runtime/matrixgame");
-    assert(testing.BattleRuntime().generic_wstring() == L"sdmc:/switch/space-rangers-hd-a-war-apart/profiles/testing/runtime/matrixgame");
+    assert(production.BattleOutputRoot().generic_wstring() == L"sdmc:/switch/space-rangers-hd-a-war-apart");
+    assert(testing.BattleOutputRoot().generic_wstring() == L"sdmc:/switch/space-rangers-hd-a-war-apart/profiles/testing");
     assert(argc == 2);
     const auto parent = fs::absolute(argv[1]);
     fs::create_directories(parent);
@@ -99,6 +99,32 @@ int main(int argc, char** argv) {
     assert(storage::ResolveConfigPath("../game/game.pkg").empty());
     assert(!fs::exists(root / "save/AutoSave.sav"));
     assert(fs::exists(root / "config/Save/AutoSave.sav"));
+    const auto old_battle = root / "runtime/matrixgame/SpaceRangersHD";
+    fs::create_directories(old_battle / "Cache");
+    std::ofstream(old_battle / "Cache/map.cmap") << "cache";
+    fs::create_directories(old_battle / "Screenshots");
+    std::ofstream(old_battle / "Screenshots/battle.png") << "screenshot";
+    std::ofstream(root / "config/########.log") << "old log";
+    fs::create_directories(root / "config/Errors");
+    std::ofstream(root / "config/Errors/error.log") << "error";
+    assert(storage::NormalizeProductLayout());
+    assert(fs::exists(root / "save/AutoSave.sav") && !fs::exists(root / "config/Save"));
+    assert(fs::exists(root / "cache/matrixgame/map.cmap") && !fs::exists(old_battle));
+    assert(fs::exists(root / "screenshots/battle.png"));
+    assert(fs::exists(root / "logs/legacy-session.log") && !fs::exists(root / "config/########.log"));
+    assert(fs::exists(root / "logs/errors/error.log") && !fs::exists(root / "config/Errors"));
+    assert(fs::path(storage::ResolveConfigPath("########.log")) == root / "logs/########.log");
+    assert(fs::path(storage::ResolveConfigPath("Errors/new.log")) == root / "logs/errors/new.log");
+    assert(fs::path(storage::ResolveConfigPath("Screenshots/new.png")) == root / "screenshots/new.png");
+    assert(storage::NormalizeProductLayout()); // Retry after completed migration.
+    fs::create_directory(root / "config/Save");
+    std::ofstream(root / "config/Save/QuickSave.sav") << "conflicting";
+    assert(!storage::NormalizeProductLayout());
+    assert(fs::exists(root / "config/Save/QuickSave.sav"));
+    std::ifstream existing(root / "save/QuickSave.sav");
+    std::string contents; existing >> contents;
+    assert(contents == "production");
+
 
     storage::SetRoot((root / "profiles/testing").string(), storage::Layout::Product);
     assert(storage::EnsureLayout());

@@ -3616,7 +3616,7 @@
 +#endif // SRHD_MATRIXGAME_SOURCE_HEADER_4F92AEC257DD332A
 --- a/MatrixGame/src/MatrixGamePathUtils.cpp
 +++ b/MatrixGame/src/MatrixGamePathUtils.cpp
-@@ -4,24 +4,25 @@
+@@ -4,24 +4,26 @@
  // Refer to the LICENSE file included
  
  #include "MatrixGamePathUtils.hpp"
@@ -3629,6 +3629,7 @@
  
  std::wstring PathToOutputFiles(const wchar_t *dest)
  {
++    if (auto folder = output_native::ProductFolder(dest)) return *folder;
      std::wstring path{};
  
      if (path.empty()) {
@@ -3650,7 +3651,7 @@
              path += L"\\";
              path += dest;
          }
-@@ -30,5 +31,5 @@
+@@ -30,5 +32,5 @@
          }
      }
  

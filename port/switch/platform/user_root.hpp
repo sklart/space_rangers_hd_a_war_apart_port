@@ -15,5 +15,7 @@ std::string ResolveAbsoluteConfigPath(const char16_t* path);
 bool ConfigFileExists(const char16_t* path);
 bool DeleteConfigFile(const char16_t* path);
 bool EnsureLayout();
+// Unify retained data from previous product versions without overwriting existing files.
+bool NormalizeProductLayout();
 
 }  // namespace srhd_awa::platform::user_root

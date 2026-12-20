@@ -7,6 +7,10 @@
 #include "utf16.hpp"
 #include "MatrixGame.h"
 #include "3g.hpp"
+#ifdef __SWITCH__
+#include "utils.hpp"
+#include <cstdio>
+#endif
 #include <optional>
 #include <variant>
 #include <stdexcept>
@@ -62,6 +66,9 @@ std::int32_t PAS_STDCALL NativeRangersRunBinding::Run(std::uint32_t module,std::
  auto& state=*active_;state.running=true;
  struct Running {bool& value;~Running(){value=false;}} running{state.running};
  const auto map_w=Wide(map),language_w=Wide(language),start_w=Wide(start),win_w=Wide(win),loss_w=Wide(loss),planet_w=Wide(planet);
+#ifdef __SWITCH__
+ if(map_w)std::fprintf(stderr,"[MATRIX_SCENE_START] map=%s\n",utils::from_wstring(*map_w).c_str());
+#endif
  std::optional<SRobotsSettings> settings;
  if(input)settings=ToEngineSettings(ReadSettings(*input));
  NativeInitRuntime runtime;

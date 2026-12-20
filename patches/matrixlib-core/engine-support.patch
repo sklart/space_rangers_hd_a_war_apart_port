@@ -3029,7 +3029,7 @@
 +#endif // SRHD_MATRIXGAME_SOURCE_HEADER_6AA4EE9E6077E8CB
 --- /dev/null
 +++ b/VectorObjectCpu.cpp
-@@ -0,0 +1,638 @@
+@@ -0,0 +1,648 @@
 +// MatrixGame - SR2 Planetary battles engine
 +// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
 +// Licensed under GPLv2 or any later version
@@ -3039,6 +3039,8 @@
 +#include "VectorObjectCpu.hpp"
 +#include "CStorage.hpp"
 +#include "vector_geometry.hpp"
++#include "surface_draw_order.hpp"
++#include <array>
 +#include <new>
 +#include <stdexcept>
 +CBigVB<SVOVertex> *CVectorObject::m_VB;
@@ -3627,12 +3629,20 @@
 +    int ibase = m_Geometry.m_Idxs.Select(m_IB);
 +    if (ibase < 0)throw std::runtime_error("VO index preparation failed");
 +
++    SVOKadr *k = m_Geometry.m_Frames + noframe;
++    srhd_awa::matrixgame::SurfaceDrawOrder surface_order;
++    const bool grouped = surface_order.Build(m_Geometry.m_SurfacesCnt, k->m_UnionCnt,
++        [&](int i) { return m_Geometry.m_Unions[m_Geometry.m_UnionsIdx[i + k->m_UnionStart]].m_Surface; });
 +    int pass = -1;
 +
-+    std::vector<bool> nextpass(m_Geometry.m_SurfacesCnt);
-+
-+    for (int i = 0; i < m_Geometry.m_SurfacesCnt; ++i)
-+        nextpass[i] = true;
++    std::array<unsigned char, 128> local_passes;
++    std::vector<unsigned char> extra_passes;
++    auto* nextpass = local_passes.data();
++    if (m_Geometry.m_SurfacesCnt > int(local_passes.size())) {
++        extra_passes.resize(m_Geometry.m_SurfacesCnt);
++        nextpass = extra_passes.data();
++    }
++    std::fill_n(nextpass, m_Geometry.m_SurfacesCnt, 1);
 +
 +    bool again;
 +    do {
@@ -3653,8 +3663,8 @@
 +            again |= (nextpass[surf] = ss->m_SetupStages(ss, user_param, pass));
 +            ss->m_SetupTex(ss, user_param, pass);
 +
-+            SVOKadr *k = m_Geometry.m_Frames + noframe;
-+            for (int i = 0; i < k->m_UnionCnt; ++i) {
++            for (int i = grouped ? surface_order.First(surf) : 0;
++                 i >= 0 && i < k->m_UnionCnt; i = grouped ? surface_order.Next(i) : i + 1) {
 +                SVOUnion *gr = m_Geometry.m_Unions + m_Geometry.m_UnionsIdx[i + k->m_UnionStart];
 +                if (gr->m_Surface != surf)
 +                    continue;

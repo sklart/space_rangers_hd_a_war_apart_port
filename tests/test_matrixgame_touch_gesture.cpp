@@ -28,6 +28,12 @@ int main(){
  g.Begin(100,100);m=g.Move(89,89);assert(!m.dx && !m.dy);
  m=g.Move(100,88);assert(m.dx==0 && m.dy==-12);
  m=g.Move(100,100);assert(m.dx==0 && m.dy==12 && !g.End());
+ PinchZoom pinch;pinch.Begin(100,100,200,100);
+ assert(pinch.Active() && pinch.Move(100,100,220,100)==0);
+ assert(pinch.Move(100,100,232,100)==1);
+ assert(pinch.Move(232,100,100,100)==0);
+ assert(pinch.Move(100,100,200,100)==-1);
+ pinch.Cancel();assert(!pinch.Active() && pinch.Move(100,100,250,100)==0);
  ZoomRepeat zoom;assert(zoom.Update(true,false,1000)==1);assert(!zoom.Update(true,false,1219));
  assert(zoom.Update(true,false,1220)==1);assert(zoom.Update(false,true,1221)==-1);
  assert(!zoom.Update(true,true,1250));assert(zoom.Update(false,true,1260)==-1);

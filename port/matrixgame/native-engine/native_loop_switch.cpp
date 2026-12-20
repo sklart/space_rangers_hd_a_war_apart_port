@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_loop_switch.hpp"
 #include "MatrixMap.hpp"
+#include "MatrixMapStatic.hpp"
 #include "Form.hpp"
 #include "diagnostics.hpp"
 #include "native_frame_profiler.hpp"
@@ -72,6 +73,16 @@ void SwitchBackend::Draw(CForm& form){
 
 void SwitchBackend::ReportFrameCounters(FrameReportWindow::Sample sample) {
     frame_profiler::Report(sample.milliseconds);
+    u64 memory_used = 0, memory_total = 0;
+    const auto used_result = svcGetInfo(&memory_used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+    const auto total_result = svcGetInfo(&memory_total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+    const auto& camera = g_MatrixMap->m_Camera;
+    const auto& center = camera.GetFrustumCenter();
+    std::fprintf(stderr, "[MATRIX_SCENE] visible_objects=%d camera=%.2f,%.2f,%.2f angles=%.3f,%.3f used_bytes=%llu total_bytes=%llu used_result=%u total_result=%u\n",
+        CMatrixMapStatic::GetVisObjCnt(),
+        double(center.x), double(center.y), double(center.z), double(camera.GetAngleX()), double(camera.GetAngleZ()),
+        static_cast<unsigned long long>(memory_used), static_cast<unsigned long long>(memory_total),
+        unsigned(used_result), unsigned(total_result));
     const auto d = device_.Diagnostics();
     const auto& b = report_base_;
     std::fprintf(stderr,"[MATRIX_GPU] window_ms=%lld frames=%llu draws=%llu drains=%llu arena_fills=%llu arena_fallbacks=%llu submissions=%llu explicit_flushes=%llu vertex_layout_reuses=%llu viewport_reuses=%llu scissor_reuses=%llu multisample_reuses=%llu sampler_descriptor_reuses=%llu sampler_set_reuses=%llu sampler_slices_omitted=%llu sampler_bind_reuses=%llu image_descriptor_reuses=%llu image_set_reuses=%llu image_bind_reuses=%llu material_binding_reuses=%llu raster_reuses=%llu color_reuses=%llu line_reuses=%llu depth_reuses=%llu draw_cpu_us=%llu decode_us=%llu encode_us=%llu batch_wait_us=%llu present_wait_us=%llu acquire_wait_us=%llu abort_wait_us=%llu\n",

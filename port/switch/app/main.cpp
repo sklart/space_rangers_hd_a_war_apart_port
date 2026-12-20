@@ -80,6 +80,8 @@ int main() {
         const auto optimization = renderer::BattleOptions(profile);
         LogApplication(logs, profile);
         diagnostics::Event(diagnostics::Category::Filesystem, diagnostics::Level::Info, "user_layout_ready");
+        if (!platform::user_root::NormalizeProductLayout())
+            diagnostics::Event(diagnostics::Category::Filesystem, diagnostics::Level::Warning, "legacy_layout_retained_entries");
         srhd_awa::app::InitializeSwitchServices();
         diagnostics::Event(diagnostics::Category::Platform, diagnostics::Level::Info, "switch_services_ready");
         std::filesystem::current_path(paths.game);

@@ -132,6 +132,13 @@ inline fLoadAB::TfLoadAB* ArcadeSelectorRow(GI_MessageLoop::TObjectGI* object) {
   return selector && object->UserValue < selector->Entries.length() ? selector : nullptr;
 }
 inline bool VisibleWithinList(GI_MessageLoop::TObjectGI* object, WindowsSdk::TPoint center) {
+  if (pas::class_cast_if<fCfgSettings::TfCfgSettings*>(object->MessageLoop)) {
+    for (auto* parent = object->Parent; parent; parent = parent->Parent) {
+      if (parent->ControlName == u"PanelSet" &&
+          pas::class_cast_if<GI_PanelScrollBar::TPanelScrollBarGI*>(parent))
+        return parent->ContainsPoint(center);
+    }
+  }
   if (PlanetQuestChoice(object) || QuestSelectorRow(object) || ArcadeSelectorRow(object))
     return object->Parent->ContainsPoint(center);
   if (const auto* row = SaveSlotRow(object)) return row->Parent->ContainsPoint(center);
@@ -669,6 +676,40 @@ inline GI_MessageLoop::TObjectGI* SelectedControl(const Scope& state) {
   return nullptr;
 }
 
+inline bool NavigateSettingsList(fCfgSettings::TfCfgSettings* settings, Action action, Scope& state) {
+  if (action != Action::NavigateUp && action != Action::NavigateDown) return false;
+  auto* selected = SelectedControl(state);
+  if (!selected || !settings->ContentPanel) return false;
+  auto* panel = pas::class_cast_if<GI_PanelScrollBar::TPanelScrollBarGI*>(
+      settings->ContentPanel->FindByNameRecursive(u"PanelSet"sv));
+  auto* group = selected->Parent;
+  if (!panel || !group || group->Parent != panel) return false;
+
+  // Settings controls are siblings inside the active group, including those
+  // clipped by PanelSet. Navigate their complete content geometry.
+  std::vector<controller_focus::Node> options;
+  for (auto* control = group->FirstChild; control; control = control->NextSibling) {
+    if (!control->Active || control->HitTestDisabled || !Callable(control)) continue;
+    const auto box = control->GetLocalBounds();
+    options.push_back({reinterpret_cast<std::uintptr_t>(control), box.Left, box.Top,
+                       box.Right - box.Left, box.Bottom - box.Top, true});
+  }
+  const auto direction = action == Action::NavigateUp ?
+      controller_focus::Direction::Up : controller_focus::Direction::Down;
+  const auto next = controller_focus::Navigate(options, state.selected, direction);
+  if (!next || next == state.selected) return false;
+  auto* target = reinterpret_cast<GI_MessageLoop::TObjectGI*>(static_cast<std::uintptr_t>(next));
+  const auto bounds = target->GetLocalBounds();
+  const auto top_left = panel->ToLocalPoint(group->ToAbsolutePoint({bounds.Left, bounds.Top}));
+  const auto bottom_right = panel->ToLocalPoint(group->ToAbsolutePoint({bounds.Right, bounds.Bottom}));
+  InvalidateFocus(state.owner, state.selected);
+  panel->ScrollRectIntoView({top_left.X, top_left.Y, bottom_right.X, bottom_right.Y});
+  state.selected = next;
+  Refresh(settings);
+  InvalidateFocus(state.owner, state.selected);
+  return true;
+}
+
 template<class IsRow>
 inline GI_MessageLoop::TObjectGI* NextListRow(GI_PanelScrollBar::TPanelScrollBarGI* list,
     GI_MessageLoop::TObjectGI* selected, bool down, IsRow is_row) {
@@ -1063,6 +1104,8 @@ inline bool Process(GI_MessageLoop::TMessageLoopGI* loop, std::uint32_t message,
   if (auto* selector = pas::class_cast_if<fLoadAB::TfLoadAB*>(loop))
     if (NavigateArcadeSelector(selector, action, *active)) return true;
   if (active->entries.empty()) return true;
+  if (auto* settings = pas::class_cast_if<fCfgSettings::TfCfgSettings*>(loop))
+    if (NavigateSettingsList(settings, action, *active)) return true;
   if (NavigateSaveList(action, *active)) return true;
   if (action == Action::NavigateLeft || action == Action::NavigateRight) {
     for (const auto& entry : active->entries) if (entry.node.id == active->selected) {

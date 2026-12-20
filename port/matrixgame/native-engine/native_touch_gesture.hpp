@@ -2,6 +2,8 @@
 #pragma once
 #include "native_input.hpp"
 #include "../../switch/platform/touch_input.hpp"
+#include <algorithm>
+#include <cmath>
 namespace srhd_awa::matrixgame::native_input {
 struct TouchPanDirections{bool left{},right{},up{},down{};};
 inline TouchPanDirections PanToCamera(int dx,int dy)noexcept{return {dx>0,dx<0,dy>0,dy<0};}
@@ -29,6 +31,27 @@ public:
     }
     bool End()noexcept{const bool tap=active_ && !dragging_;active_=dragging_=false;return tap;}
     void Cancel()noexcept{active_=dragging_=false;}
+};
+class PinchZoom {
+    bool active_{};
+    float distance_{};
+    static float Distance(int ax,int ay,int bx,int by) noexcept {
+        return std::hypot(float(ax-bx),float(ay-by));
+    }
+public:
+    static constexpr float StepPixels=32.f;
+    void Begin(int ax,int ay,int bx,int by) noexcept {
+        active_=true;distance_=Distance(ax,ay,bx,by);
+    }
+    int Move(int ax,int ay,int bx,int by) noexcept {
+        if(!active_)return 0;
+        const auto distance=Distance(ax,ay,bx,by);
+        const int steps=std::clamp(int((distance-distance_)/StepPixels),-3,3);
+        distance_+=steps*StepPixels;
+        return steps;
+    }
+    bool Active() const noexcept {return active_;}
+    void Cancel() noexcept {active_=false;distance_=0;}
 };
 class ZoomRepeat {
     int direction_{};std::uint64_t last_{};

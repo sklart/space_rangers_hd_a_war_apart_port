@@ -124,7 +124,7 @@ void NativeInitRuntime::InitializeNativeGame(const NativeGameOptions& options){
     std::unique_ptr<NativeRangersServicesScope> services;
     if(options.services)services=std::make_unique<NativeRangersServicesScope>(*options.services);
     std::unique_ptr<output_paths::NativeScope> output;
-    if(options.output_root)output=std::make_unique<output_paths::NativeScope>(options.output_root);
+    if(options.output_root)output=std::make_unique<output_paths::NativeScope>(options.output_root, options.output_layout);
     OriginalGameOptions original;
     original.window=options.window.Identity();original.settings=&settings;original.map=options.map;original.seed=options.seed;
     original.language=options.language;original.start_text=options.start_text;original.win_text=options.win_text;

@@ -37,6 +37,14 @@ int main(int argc,char** argv){assert(argc==2);assert(!op::NativeBound());auto b
   const auto destination=basePath/"outside";fs::create_directory(destination);auto link=op::FilesystemPath(root+L"/link");fs::create_directory_symlink(destination,link);Reject([&]{op::FilesystemPath(root+L"/link/cache");});assert(!fs::exists(destination/"cache"));
 #endif
  }
+ {
+  auto product=base+L"/product";
+  op::NativeScope scope(product.c_str(),op::Layout::Product);
+  assert(PathToOutputFiles(L"Cache")==product+L"/cache/matrixgame");
+  assert(PathToOutputFiles(L"Screenshots")==product+L"/screenshots");
+  Reject([&]{PathToOutputFiles(L"../../escape");});
+  assert(!fs::exists(op::FilesystemPath(product+L"/SpaceRangersHD")));
+ }
  assert(!op::NativeBound());wchar_t path[260]{};op::PersonalPath(retained,path,260);assert(std::wstring(path)==root); // Owned folder snapshot survives unbinding.
 #ifndef _WIN32
  Reject([]{op::Finalize(L"./Cache");});op::FolderItem missing;Reject([&]{op::PersonalLocation(missing);});Reject([&]{op::CreateFolder(root.c_str());});

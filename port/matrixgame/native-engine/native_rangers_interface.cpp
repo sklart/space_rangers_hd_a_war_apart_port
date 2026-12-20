@@ -12,6 +12,8 @@
 #include <stdexcept>
 #ifdef __SWITCH__
 #include "native_rangers_canvas.hpp"
+#include <switch.h>
+#include <cstdio>
 #include "platform_switch.hpp"
 #include "rangers_caller_presentation.hpp"
 #endif
@@ -97,6 +99,21 @@ std::int32_t PAS_STDCALL NativeRangersInterface::Run(std::uint32_t module,std::u
 #endif
  const auto supported=Support();if(supported!=SUPE_OK)throw platform3g::Unsupported("native Robot Run renderer support code "+std::to_string(supported));
  state.running=true;struct Running{bool& value;~Running(){value=false;}} running{state.running};
+#ifdef __SWITCH__
+ // The scope records both successful returns and unwinding after an error.
+ struct MemorySample {
+  static void Log(const char* phase) noexcept {
+   u64 used = 0, total = 0;
+   const auto used_result = svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+   const auto total_result = svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+   std::fprintf(stderr, "[MATRIX_MEMORY] phase=%s used_bytes=%llu total_bytes=%llu used_result=%u total_result=%u\n",
+       phase, static_cast<unsigned long long>(used), static_cast<unsigned long long>(total),
+       unsigned(used_result), unsigned(total_result));
+  }
+  MemorySample(){ Log("before_battle"); }
+  ~MemorySample(){ Log("after_battle"); }
+ } memory_sample;
+#endif
  return state.run->Entry()(module,window,map,settings,language,start,win,loss,planet,output);
   } catch(const Base::CException& error) {
    // MatrixGame's own exception hierarchy does not derive from std::exception.

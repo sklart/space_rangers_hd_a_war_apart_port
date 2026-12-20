@@ -75,6 +75,9 @@ target_include_directories(matrixgame-input-test-support PUBLIC port/matrixgame/
 target_compile_features(matrixgame-input-test-support PUBLIC cxx_std_20)
 add_executable(switch-battle-touch-test tests/test_matrixgame_touch_gesture.cpp)
 target_link_libraries(switch-battle-touch-test PRIVATE matrixgame-input-test-support)
+add_executable(matrixgame-surface-draw-order-test tests/test_matrixgame_surface_draw_order.cpp)
+target_include_directories(matrixgame-surface-draw-order-test PRIVATE port/matrixgame/native-core)
+target_compile_features(matrixgame-surface-draw-order-test PRIVATE cxx_std_20)
 add_executable(switch-battle-input-owner-test
     tests/test_matrixgame_native_input_owner.cpp
     port/matrixgame/native-engine/applet_window_lifecycle.cpp)
@@ -97,7 +100,7 @@ set(host_test_targets switch-user-storage-test switch-quicksave-test switch-save
     switch-threading-test switch-hid-history-test switch-diagnostics-test switch-campaign-touch-test switch-campaign-actions-test
     switch-galaxy-generation-state-test switch-galaxy-generation-progress-test
     switch-arcade-steering-test switch-pointer-payload-test switch-config-bootstrap-test
-    switch-battle-touch-test switch-battle-input-owner-test switch-battle-key-repeat-test switch-stick-response-test
+    switch-battle-touch-test matrixgame-surface-draw-order-test switch-battle-input-owner-test switch-battle-key-repeat-test switch-stick-response-test
     switch-audio-mixer-test switch-audio-stream-test switch-vorbis-read-test switch-wav-test)
 foreach(target IN LISTS host_test_targets)
     target_compile_options(${target} PRIVATE
@@ -135,6 +138,7 @@ add_test(NAME switch-arcade-steering COMMAND switch-arcade-steering-test)
 add_test(NAME switch-pointer-payload COMMAND switch-pointer-payload-test)
 add_test(NAME switch-config-bootstrap COMMAND switch-config-bootstrap-test)
 add_test(NAME switch-battle-touch COMMAND switch-battle-touch-test)
+add_test(NAME matrixgame-surface-draw-order COMMAND matrixgame-surface-draw-order-test)
 add_test(NAME switch-battle-input-owner COMMAND switch-battle-input-owner-test)
 add_test(NAME switch-battle-key-repeat COMMAND switch-battle-key-repeat-test)
 add_test(NAME switch-stick-response COMMAND switch-stick-response-test)

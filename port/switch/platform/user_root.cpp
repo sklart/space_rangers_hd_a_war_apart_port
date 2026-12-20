@@ -2,6 +2,7 @@
 #include "unicode_path.hpp"
 
 #include <filesystem>
+#include <cstdio>
 #include <string_view>
 #include <vector>
 
@@ -40,6 +41,61 @@ bool ContainsSave(const std::filesystem::path& directory, std::error_code& error
   }
   return false;
 }
+namespace fs = std::filesystem;
+
+bool SafeMigrationPath(const fs::path& path) {
+  std::error_code error;
+  for (auto cursor = path; !cursor.empty(); cursor = cursor.parent_path()) {
+    const auto status = fs::symlink_status(cursor, error);
+    if (error && error != std::errc::no_such_file_or_directory) return false;
+    if (fs::is_symlink(status)) return false;
+    if (cursor == cursor.parent_path()) break;
+  }
+  return true;
+}
+
+bool MoveLegacyEntry(const fs::path& source, const fs::path& target) {
+  std::error_code error;
+  const auto status = fs::symlink_status(source, error);
+  if (error == std::errc::no_such_file_or_directory || (!error && !fs::exists(status))) return true;
+  if (error || !SafeMigrationPath(source) || !SafeMigrationPath(target) ||
+      (!fs::is_regular_file(status) && !fs::is_directory(status))) return false;
+  fs::create_directories(target.parent_path(), error);
+  if (error) return false;
+  for (const auto& entry : fs::directory_iterator(target.parent_path(), error)) {
+    if (error || SameAsciiName(entry.path().filename().string(), target.filename().string())) {
+      std::fprintf(stderr, "[FILESYSTEM] retained legacy entry %s (destination exists)\n", source.generic_string().c_str());
+      return false;
+    }
+  }
+  if (error) return false;
+  fs::rename(source, target, error);
+  return !error;
+}
+
+bool MergeLegacyFolder(const fs::path& source, const fs::path& target) {
+  std::error_code error;
+  const auto status = fs::symlink_status(source, error);
+  if (error == std::errc::no_such_file_or_directory || (!error && !fs::exists(status))) return true;
+  if (error || !fs::is_directory(status) || !SafeMigrationPath(source) || !SafeMigrationPath(target)) return false;
+  std::vector<fs::path> entries;
+  for (const auto& entry : fs::directory_iterator(source, error)) {
+    if (error) break;
+    entries.push_back(entry.path());
+  }
+  if (error) return false;
+  bool complete = true;
+  for (const auto& entry : entries)
+    if (!MoveLegacyEntry(entry, target / entry.filename())) complete = false;
+  if (complete) fs::remove(source, error); // Only removes the now-empty directory.
+  return complete && !error;
+}
+
+void RemoveEmptyLegacyDirectory(const fs::path& path) {
+  std::error_code error;
+  if (SafeMigrationPath(path) && fs::is_directory(path, error) && fs::is_empty(path, error) && !error)
+    fs::remove(path, error);
+}
 }  // namespace
 
 void SetRoot(const std::string& root) { SetRoot(root, Layout::Legacy); }
@@ -71,6 +127,33 @@ bool EnsureLayout() {
   return !error;
 }
 
+bool NormalizeProductLayout() {
+  if (g_layout != Layout::Product || g_root.empty()) return false;
+  const auto config = g_root / "config";
+  const auto legacy_battle = g_root / "runtime" / "matrixgame" / "SpaceRangersHD";
+  bool complete = true;
+  std::error_code error;
+  if (!SafeMigrationPath(config)) return false;
+  std::vector<fs::path> config_entries;
+  for (const auto& entry : fs::directory_iterator(config, error)) {
+    if (error) break;
+    config_entries.push_back(entry.path());
+  }
+  if (error) return false;
+  for (const auto& entry : config_entries) {
+    const auto name = entry.filename().string();
+    if (SameAsciiName(name, "save")) complete &= MergeLegacyFolder(entry, g_root / "save");
+    if (SameAsciiName(name, "screenshots")) complete &= MergeLegacyFolder(entry, g_root / "screenshots");
+    if (SameAsciiName(name, "errors")) complete &= MergeLegacyFolder(entry, g_root / "logs" / "errors");
+    if (SameAsciiName(name, "########.log")) complete &= MoveLegacyEntry(entry, g_root / "logs" / "legacy-session.log");
+  }
+  complete &= MergeLegacyFolder(legacy_battle / "Cache", g_root / "cache" / "matrixgame");
+  complete &= MergeLegacyFolder(legacy_battle / "Screenshots", g_root / "screenshots");
+  RemoveEmptyLegacyDirectory(legacy_battle);
+  RemoveEmptyLegacyDirectory(legacy_battle.parent_path());
+  return complete;
+}
+
 std::string ResolveConfigPath(const std::string& path) {
   if (g_root.empty() || path.empty()) return {};
   std::string normalized = path;
@@ -79,25 +162,34 @@ std::string ResolveConfigPath(const std::string& path) {
   if (!input.is_absolute() && input.has_root_name()) return {};
   const std::filesystem::path config = (g_root / "config").lexically_normal();
   const std::filesystem::path saves = (g_root / "save").lexically_normal();
+  const auto logs = (g_root / "logs").lexically_normal();
+  const auto screenshots = (g_root / "screenshots").lexically_normal();
   const auto separator = normalized.find('/');
   const auto colon = normalized.find(':');
   const bool device_path = colon != std::string::npos && colon < separator;
   // GetGameUserDirectory() already supplies a config-root-relative path.  Do
   // not append config/ again when that path reaches CreateNew/SaveTextFile.
   const bool separate_saves = g_layout == Layout::Product;
-  const bool product_save_path = separate_saves && IsContained(input, saves);
-  const auto resolved = (input.is_absolute() || device_path || product_save_path ||
+  const auto* product_base = separate_saves ? (IsContained(input, saves) ? &saves :
+      IsContained(input, logs) ? &logs : IsContained(input, screenshots) ? &screenshots : nullptr) : nullptr;
+  const auto resolved = (input.is_absolute() || device_path || product_base ||
                          IsContained(input, config) ? input : config / input).lexically_normal();
   const auto* base = &config;
   if (!IsContained(resolved, config)) {
-    if (!product_save_path) return {};
-    base = &saves;
+    if (!product_base || !IsContained(resolved, *product_base)) return {};
+    base = product_base;
   }
   std::error_code error;
   auto cursor = *base;
   bool first_component = base == &config;
   for (const auto& part : resolved.lexically_relative(*base)) {
     if (part == ".") continue;
+    if (first_component && separate_saves) {
+      const auto name = part.string();
+      if (SameAsciiName(name, "screenshots")) { cursor = screenshots; first_component = false; continue; }
+      if (SameAsciiName(name, "errors")) { cursor = logs / "errors"; first_component = false; continue; }
+      if (SameAsciiName(name, "########.log")) cursor = logs;
+    }
     if (first_component && SameAsciiName(part.string(), "save")) {
       first_component = false;
       if (separate_saves) {
@@ -161,7 +253,8 @@ std::string ResolveAbsoluteConfigPath(const char16_t* path) {
   for (char& c : utf8) if (c == '\\') c = '/';
   const std::filesystem::path input(utf8);
   if (!IsContained(input, g_root / "config") &&
-      !(g_layout == Layout::Product && IsContained(input, g_root / "save"))) return {};
+      !(g_layout == Layout::Product && (IsContained(input, g_root / "save") ||
+          IsContained(input, g_root / "logs") || IsContained(input, g_root / "screenshots")))) return {};
   return ResolveConfigPath(utf8);
 }
 
