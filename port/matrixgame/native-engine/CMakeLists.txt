@@ -404,12 +404,12 @@ if(MATRIXGAME_DEVKITPRO)
                 MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET=${MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET})
         endif()
     endif()
-    target_sources(matrixgame-native-cache PRIVATE platform_switch.cpp native_rangers_canvas.cpp native_diagnostic_smoke.cpp applet_window_lifecycle.cpp applet_engine_events.cpp
+    target_sources(matrixgame-native-cache PRIVATE platform_switch.cpp native_rangers_canvas.cpp campaign_planet_packet.cpp native_diagnostic_smoke.cpp applet_window_lifecycle.cpp applet_engine_events.cpp
         native_input_switch.cpp native_input_engine.cpp native_input.cpp native_form_backend.cpp native_form_session.cpp
         native_loop.cpp native_loop_switch.cpp
         "${ENGINE_SOURCE}/MatrixLib/3G/OriginalNativeLoop.cpp"
         "${ENGINE_SOURCE}/MatrixGame/src/OriginalNativeForm.cpp")
-    target_include_directories(matrixgame-native-cache PRIVATE "${MATRIXGAME_DEVKITPRO}/libnx/include")
+    target_include_directories(matrixgame-native-cache PRIVATE "${MATRIXGAME_DEVKITPRO}/libnx/include" "${PORT_ROOT}/upstream/okgf/include")
     target_link_directories(matrixgame-native-cache PUBLIC "${MATRIXGAME_DEVKITPRO}/libnx/lib")
     # materials.cmake selects the SDK once for every native consumer.
     target_link_libraries(matrixgame-native-cache PUBLIC ${MATRIXGAME_DEKO_LIBRARY} nx)

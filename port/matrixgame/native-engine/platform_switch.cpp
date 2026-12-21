@@ -25,6 +25,7 @@
 #include "material_shaders.hpp"
 #include "gamma_shaders.hpp"
 #include "../deko/gamma_program.hpp"
+#include "../deko/campaign_planet_compute.hpp"
 #include "staging_draw.hpp"
 #include "native_device_state.hpp"
 #include "native_presentation.hpp"
@@ -249,6 +250,7 @@ std::intptr_t SwitchWindow::DefaultMessage(std::uint32_t,std::uintptr_t,std::int
 struct DekoDevice::Impl: presentation::Driver {
     SwitchWindow& window;
     dk::UniqueDevice device;
+    std::unique_ptr<CampaignPlanetCompute> campaign_planet_compute;
     dk::UniqueQueue queue;
     WindowRect extent,baseline_extent;
     std::uint32_t baseline_interval{};BqRect baseline_crop{};
@@ -1585,6 +1587,12 @@ DeviceResult DekoDevice::NativeDrawIndexed(std::uint32_t kind,int base,std::uint
 void DekoDevice::SetVertexLayout(std::uint32_t fvf){(void)SetFixedVertexLayout(fvf);}
 void DekoDevice::Emit(const MeshRange& range){if(range.index_count%3)throw std::invalid_argument("original VO triangle count");(void)NativeDrawIndexed(4,range.base_vertex,range.minimum_vertex,range.vertex_count,range.first_index,range.index_count/3);}
 bool DekoDevice::HasNativeFrame()const noexcept{return bool(impl_->frame);}
+void DekoDevice::DispatchCampaignPlanet(std::span<const std::uint32_t> input,std::span<std::uint32_t> output,unsigned pairs,unsigned height){
+    auto& v=*impl_;
+    if(v.frame || v.recording || !v.Healthy())throw Unsupported("campaign planet compute requires idle graphics device");
+    if(!v.campaign_planet_compute)v.campaign_planet_compute=std::make_unique<CampaignPlanetCompute>(v.device);
+    v.campaign_planet_compute->Dispatch(input,output,pairs,height);
+}
 bool DekoDevice::PrepareLoadingProgress(){
     auto& v=*impl_;
     if(!v.frame)return true;

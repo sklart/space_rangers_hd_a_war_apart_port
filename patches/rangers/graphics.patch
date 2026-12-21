@@ -3003,3 +3003,82 @@
          void LoadTemplate(EC_BlockPar::TBlockParEC* Block) override;
          void ApplyConfig(EC_BlockPar::TBlockParEC* Block) override;
          void QueueImageLoad(pas::List* PendingLoads, GI_MessageLoop::TObjectGI* Owner) override;
+--- a/GI_Planet.cpp
++++ b/GI_Planet.cpp
+@@ -1,4 +1,10 @@
+ #include "layout/GI_Planet.hpp"
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++#include "rgb565_presentation.hpp"
++#include "campaign_planet_request.hpp"
++#include "clock.hpp"
++#include <cstdio>
++#endif
+ #include "types/EC_BlockPar.hpp"
+ #include "types/Types.hpp"
+ #include "types/Windows_group.hpp"
+@@ -696,6 +702,45 @@
+                         GR_DX::DrawTexture(Texture, HitTestBounds.Left, HitTestBounds.Top, 255, GR_DX::RgbWhite, &ClipRect, false, false);
+                     }
+                 } else {
++                    bool rendered_planet_gpu=false;
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++                    namespace renderer = srhd_awa::platform::renderer_platform;
++                    const auto planet_start=srhd_awa::platform::clock::Microseconds();
++                    auto* presenter=renderer::CurrentRgb565Presenter();
++                    if (presenter && presenter->CampaignPlanetsEnabled() && GR_Main::CurrentPixelFormat &&
++                        GR_Main::CurrentPixelFormat->BytesPerPixel==2 && GR_Main::CurrentPixelFormat->RedMask==0xf800 &&
++                        GR_Main::CurrentPixelFormat->GreenMask==0x07e0 && GR_Main::CurrentPixelFormat->BlueMask==0x001f) {
++                        auto* screen=GR_Main::ScreenRenderBuffer;
++                        renderer::CampaignPlanetRequest request;
++                        request.pixels=screen->GetPixels();request.width=screen->Width;request.height=screen->Height;request.pitch=screen->PitchBytes;
++                        request.left=ClipRect.Left;request.top=ClipRect.Top;request.right=ClipRect.Right;request.bottom=ClipRect.Bottom;
++                        request.center_x=HitTestBounds.Left+(HitTestBounds.Right-HitTestBounds.Left)/2;
++                        request.center_y=HitTestBounds.Top+(HitTestBounds.Bottom-HitTestBounds.Top)/2;
++                        request.geometry=Template->TemplateData;request.light=RotatedLightBuffer;request.width_mask=MapWidthMask;
++                        const auto add=[&](auto* image,auto* palette,int offset,unsigned variant){
++                            const auto* bitmap=image->Bitmap;
++                            request.layers[request.layer_count++]={bitmap->Pixels,bitmap->Width,bitmap->Height,bitmap->PitchBytes,
++                                bitmap->BytesPerPixel,offset,palette->PaletteData,variant};
++                        };
++                        add(Image,Palette,SurfaceMapOffset,Image->Bitmap->BytesPerPixel==2?3:2);
++                        if(HasCloud1)add(Cloud1,CloudPalette1,Cloud1MapOffset,4);
++                        if(HasCloud2)add(Cloud2,CloudPalette2,Cloud2MapOffset,4);
++                        if(HasCloud3)add(Cloud3,CloudPalette3,Cloud3MapOffset,4);
++                        request.reference_draw=[](const renderer::CampaignPlanetRequest& r,void* dest,int pitch,int width,int height,int left,int top){
++                            const WindowsSdk::TRect clip{0,0,width,height};
++                            for(unsigned i=0;i<r.layer_count;++i){
++                                const auto& layer=r.layers[i];
++                                const auto draw=layer.variant==2?GR_Main::Ex_OKGR_Planet2_DrawAndLightClip_16:
++                                    layer.variant==3?GR_Main::Ex_OKGR_Planet3_DrawAndLightClip_16:GR_Main::Ex_OKGR_Planet4_DrawAndLightClip_16;
++                                draw(dest,pitch,const_cast<void*>(r.geometry),const_cast<void*>(layer.pixels),layer.pitch,
++                                    r.width_mask,layer.map_offset,const_cast<void*>(r.light),const_cast<void*>(layer.palette),
++                                    r.center_x-left,r.center_y-top,clip);
++                            }
++                        };
++                        rendered_planet_gpu=presenter->DrawCampaignPlanet(request);
++                    }
++#endif
++                    if (!rendered_planet_gpu) {
+                     if (Image->Bitmap->BytesPerPixel == 2) {
+                         void* pixels = Image->Bitmap->Pixels;
+                         std::int32_t pitchBytes = Image->Bitmap->PitchBytes;
+@@ -770,6 +815,19 @@
+                         std::int32_t pitchBytes_10 = GR_Main::ScreenRenderBuffer->PitchBytes;
+                         GR_Main::Ex_OKGR_Planet4_DrawAndLightClip_16(pixels_10, pitchBytes_10, templateData_5, pixels_9, pitchBytes_9, mapWidthMask_5, cloud3MapOffset, rotatedLightBuffer_5, paletteData_5, cpp_arg_9, cpp_arg_10, clipRect_5);
+                     }
++                    }
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++                    static std::uint64_t window{},cpu_calls{},gpu_calls{},cpu_us{},gpu_us{};
++                    const auto planet_end=srhd_awa::platform::clock::Microseconds();
++                    if(!window)window=planet_start;
++                    if(rendered_planet_gpu){++gpu_calls;gpu_us+=planet_end-planet_start;}
++                    else{++cpu_calls;cpu_us+=planet_end-planet_start;}
++                    if(planet_end-window>=5000000){
++                        std::fprintf(stderr,"[CAMPAIGN_PLANETS] cpu_calls=%llu gpu_calls=%llu cpu_us=%llu gpu_us=%llu\n",
++                            (unsigned long long)cpu_calls,(unsigned long long)gpu_calls,(unsigned long long)cpu_us,(unsigned long long)gpu_us);
++                        window=planet_end;cpu_calls=gpu_calls=cpu_us=gpu_us=0;
++                    }
++#endif
+                     if (static_cast<std::uint8_t>(AtmosphereImageCache->HasEmptyCacheKey() ^ 1) && AtmosphereDirty && AtmosphereColor != 0) {
+                         AtmosphereDirty = false;
+                         GI_Planet::TPlanetGI_RebuildAtmosphereImage(this);

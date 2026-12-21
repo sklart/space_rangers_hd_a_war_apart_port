@@ -6,6 +6,7 @@
 #include "platform_switch.hpp"
 #include "native_texture.hpp"
 #include "native_surfaces.hpp"
+#include "campaign_planet_packet.hpp"
 #include "native_profile_clock.hpp"
 #include "native_diagnostic_journal.hpp"
 #include "transition_backend.hpp"
@@ -22,6 +23,9 @@ namespace frame_work=srhd_awa::platform::rangers_frame_work;
 struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
  p::DekoDevice& device;
  bool arcade_gpu_polygons;
+ bool campaign_gpu_planets;
+ campaign_planet::Packet planet_packet;
+ unsigned planet_validation_remaining=3;
  profile_clock::Timestamp perf_start{},perf_previous_frame{};
  std::uint64_t perf_frames{},perf_copy_us{},perf_present_us{},perf_total_us{};
  FrameIntervals perf_intervals;
@@ -40,8 +44,49 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   }
  } texture;
  renderer::Rgb565PresentationScope registration;
- explicit Impl(p::DekoDevice& d, bool arcade_gpu):device(d),arcade_gpu_polygons(arcade_gpu),registration(*this){}
+ explicit Impl(p::DekoDevice& d, bool arcade_gpu, bool campaign_gpu):device(d),arcade_gpu_polygons(arcade_gpu),campaign_gpu_planets(campaign_gpu),registration(*this){}
  bool ArcadePolygonsEnabled() const noexcept override {return arcade_gpu_polygons;}
+ bool CampaignPlanetsEnabled() const noexcept override {return campaign_gpu_planets;}
+ bool DrawCampaignPlanet(const renderer::CampaignPlanetRequest& request) override {
+  if(!campaign_gpu_planets || device.HasNativeFrame())return false;
+  try {
+   const auto start=profile_clock::Now();
+   if(!planet_packet.Build(request))return false;
+   if(planet_packet.output.empty())return true;
+   const bool verify=planet_validation_remaining!=0 && request.reference_draw;
+   auto reference=verify?planet_packet.output:std::vector<std::uint32_t>{};
+   const auto packed=profile_clock::Now();
+   device.DispatchCampaignPlanet(planet_packet.input,planet_packet.output,planet_packet.pairs,planet_packet.height);
+   const auto dispatched=profile_clock::Now();
+   if(verify){
+    request.reference_draw(request,reference.data(),planet_packet.pairs*4,planet_packet.width,planet_packet.height,
+        planet_packet.left,planet_packet.top);
+    if(reference!=planet_packet.output)throw std::runtime_error("planet compute RGB565 reference mismatch");
+    --planet_validation_remaining;
+    std::fprintf(stderr,"[CAMPAIGN_PLANET_GPU] reference_match remaining=%u verification_us=%llu\n",planet_validation_remaining,
+        (unsigned long long)profile_clock::ElapsedMicroseconds(dispatched,profile_clock::Now()));
+   }
+   const auto before_publish=profile_clock::Now();
+   planet_packet.Publish(request);
+   const auto end=profile_clock::Now();
+   static std::uint64_t calls{},pack_us{},dispatch_us{},publish_us{},input_bytes{},output_bytes{},pixels{};
+   static auto window=start;
+   ++calls;pack_us+=profile_clock::ElapsedMicroseconds(start,packed);dispatch_us+=profile_clock::ElapsedMicroseconds(packed,dispatched);
+   publish_us+=profile_clock::ElapsedMicroseconds(before_publish,end);input_bytes+=planet_packet.input.size()*4ull;
+   output_bytes+=planet_packet.output.size()*4ull;pixels+=std::uint64_t(planet_packet.width)*planet_packet.height;
+   if(profile_clock::HasElapsedMilliseconds(window,end,5000)){
+    std::fprintf(stderr,"[CAMPAIGN_PLANET_GPU] calls=%llu pack_us=%llu dispatch_us=%llu publish_us=%llu input_bytes=%llu output_bytes=%llu pixels=%llu\n",
+        (unsigned long long)calls,(unsigned long long)pack_us,(unsigned long long)dispatch_us,(unsigned long long)publish_us,
+        (unsigned long long)input_bytes,(unsigned long long)output_bytes,(unsigned long long)pixels);
+    window=end;calls=pack_us=dispatch_us=publish_us=input_bytes=output_bytes=pixels=0;
+   }
+   return true;
+  }catch(const std::exception& error){
+   campaign_gpu_planets=false;
+   std::fprintf(stderr,"[CAMPAIGN_RENDERER] GPU planet path disabled: %s\n",error.what());
+   return false;
+  }
+ }
  bool DrawArcadePolygons(void* pixels,int pitch,int width,int height,renderer::ArcadePolygonClip clip,
                          std::span<const renderer::ArcadePolygonVertex> triangles) override {
   if(!arcade_gpu_polygons || !pixels || device.HasNativeFrame() || triangles.size()%3 ||
@@ -191,6 +236,6 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   return {true,true,true,ow,oh,plan.x,plan.y,plan.draw_width,plan.draw_height};
  }
 };
-NativeRangersCanvas::NativeRangersCanvas(p::DekoDevice& device,bool arcade_gpu):impl_(std::make_unique<Impl>(device,arcade_gpu)){}
+NativeRangersCanvas::NativeRangersCanvas(p::DekoDevice& device,bool arcade_gpu,bool campaign_gpu):impl_(std::make_unique<Impl>(device,arcade_gpu,campaign_gpu)){}
 NativeRangersCanvas::~NativeRangersCanvas()=default;
 }

@@ -75,6 +75,11 @@ void RunOriginalGame(const StoragePaths& paths,
     arcade_renderer >> arcade_mode;
     options.arcade_gpu_polygons = arcade_mode == "gpu";
     std::fprintf(stderr, "[ARCADE_RENDERER] polygons=%s\n", options.arcade_gpu_polygons ? "gpu" : "cpu");
+    std::ifstream campaign_renderer(paths.user / "config" / "campaign-planet-renderer.txt");
+    std::string campaign_mode;
+    campaign_renderer >> campaign_mode;
+    options.campaign_gpu_planets = campaign_mode == "gpu";
+    std::fprintf(stderr, "[CAMPAIGN_RENDERER] planets=%s\n", options.campaign_gpu_planets ? "gpu" : "cpu");
     matrixgame::NativeRangersInterface robot(options);
     matrixgame::native_loop::SwitchBackend backend(window, device, battle_options);
     matrixgame::native_loop::Scope battle_loop(backend);

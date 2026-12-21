@@ -130,6 +130,7 @@ public:
     // Bind the real primary drawable; original form owns all clear operations.
     void AcquireNativeFrame();
     bool HasNativeFrame()const noexcept;
+    void DispatchCampaignPlanet(std::span<const std::uint32_t>,std::span<std::uint32_t>,unsigned pairs,unsigned height);
     bool PrepareLoadingProgress();
     void BeginNativeFrame(std::uint32_t clear_argb);
     void BeginNativeCanvasFrame(void* texture,std::span<const std::byte> pixels,int pitch,std::uint32_t clear_argb);
