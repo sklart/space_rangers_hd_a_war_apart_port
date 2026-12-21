@@ -11,8 +11,8 @@
 
 namespace srhd_awa::platform::rangers_frame_work {
 
-enum class Phase { Draw, Simulation, Input, Count };
-inline constexpr std::array names{"draw", "simulation", "input"};
+enum class Phase { Draw, Simulation, Input, ArcadeState, ArcadeAdvance, ArcadeCamera, ArcadeWorldGeometry, ArcadeVisuals, ArcadeRepulsion, Count };
+inline constexpr std::array names{"draw", "simulation", "input", "arcade_state", "arcade_advance", "arcade_camera", "arcade_world_geometry", "arcade_visuals", "arcade_repulsion"};
 static_assert(names.size() == static_cast<unsigned>(Phase::Count));
 
 struct Row {

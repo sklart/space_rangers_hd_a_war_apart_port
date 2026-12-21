@@ -21,6 +21,7 @@ extern "C" DkMemBlock dkMemBlockCreate(const DkMemBlockMaker* maker){
 }
 extern "C" void dkMemBlockDestroy(DkMemBlock m){assert(live_memory && (pending_staging!=m || queue.closed));if(pending_staging==m)pending_staging=nullptr;auto it=std::find(memory_registry.begin(),memory_registry.end(),m);assert(it!=memory_registry.end());memory_registry.erase(it);--live_memory;delete m;}
 extern "C" void* dkMemBlockGetCpuAddr(DkMemBlock m){return m->bytes.data();}
+extern "C" std::uint32_t dkMemBlockGetSize(DkMemBlock m){return static_cast<std::uint32_t>(m->bytes.size());}
 extern "C" DkGpuAddr dkMemBlockGetGpuAddr(DkMemBlock m){latest_staging=m;return reinterpret_cast<std::uintptr_t>(m->bytes.data());}
 extern "C" DkCmdBuf dkCmdBufCreate(const DkCmdBufMaker*){++live_commands;return new dk::detail::CmdBuf;}
 extern "C" void dkCmdBufDestroy(DkCmdBuf c){assert(live_commands);--live_commands;delete c;}
@@ -70,7 +71,10 @@ int main(int argc,char** argv){
         auto texture=std::make_shared<nt::Texture>(payload);texture->session=session;auto first=nt::Resident(texture);texture->dirty=true;
         queue.lost=true;before=submits;assert(Rejected([&]{nt::Resident(texture);}));assert(texture->image==first && texture->dirty);assert(submits-before==(baseline?1u:0u));++cases;
         ClearFaults();lose_at_wait=true;before=submits;auto waited=waits;const auto free_before=store.Free();
-        assert(Rejected([&]{store.Upload(payload);}));assert(submits==before+1 && waits==waited+1 && store.Free()==free_before);++cases;
+        assert(Rejected([&]{store.Upload(payload);}));
+        // Current production retains the submitted destination as well as the
+        // staging block until queue teardown; the archived baseline did not.
+        assert(submits==before+1 && waits==waited+1 && store.Free()==free_before-(baseline?0:image->range.size));++cases;
         if(!baseline)assert(store.HasFailedTransfer());
         // Borrowed queue must be closed before destroying any quarantine.
         assert(pending_staging);dkQueueDestroy(&queue);
@@ -79,6 +83,22 @@ int main(int argc,char** argv){
         ClearFaults();nt::DekoTextureStore store(&device,&queue,1024*1024);auto payload=Payload();
         lose_at_submit=on_submit;lose_at_flush=!on_submit;
         assert(Rejected([&]{store.Upload(payload);}));if(!baseline)assert(store.HasFailedTransfer());assert(pending_staging);dkQueueDestroy(&queue);++cases;
+    }
+    if(!baseline){
+        ClearFaults();nt::DekoTextureStore store(&device,&queue,1024*1024);
+        auto image=store.AllocateTarget(64,64,23);
+        std::vector<std::byte> bytes(64*64*2);
+        const auto initial=allocations;
+        for(unsigned frame=0;frame<120;++frame){
+            store.WriteImage(image->image,64,64,2,bytes);
+            assert(store.ReadImage(image->image,64,64,2).size()==bytes.size());
+        }
+        assert(allocations==initial+1);
+        lose_at_wait=true;
+        assert(Rejected([&]{store.ReadImage(image->image,64,64,2);}));
+        assert(allocations==initial+1 && store.HasFailedTransfer());
+        dkQueueDestroy(&queue);
+        std::puts("OFFSCREEN_STAGING 240_TRANSFERS ONE_BLOCK QUARANTINE PASS");
     }
     const auto leaked=live_memory;assert(!live_commands);
     if(baseline){assert(known_lost_dispatch>0 && leaked>0);

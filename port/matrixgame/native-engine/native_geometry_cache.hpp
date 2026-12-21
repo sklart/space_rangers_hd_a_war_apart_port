@@ -90,8 +90,14 @@ template<class Vertex> class NativeDecodedGeometryCache {
     using Vertices=std::vector<Vertex>;
     struct Entry {Key key{};std::shared_ptr<const Vertices> vertices;};
     struct RangeAlias {Key range{},draw{};bool valid{};};
+    using Entries=std::array<Entry,NativeGeometryCache::Slots>;
+    struct Alternate {
+        Entries entries{};
+        mutable std::array<bool,NativeGeometryCache::Slots> replace_primary{};
+    };
     using RangeAliases=std::array<RangeAlias,NativeGeometryCache::Slots>;
-    std::array<Entry,NativeGeometryCache::Slots> entries_{};
+    Entries entries_{};
+    std::unique_ptr<Alternate> alternate_;
     std::unique_ptr<RangeAliases> range_aliases_;
     std::size_t bytes_{},eviction_{};
     void Discard(Entry& entry)noexcept{
@@ -99,14 +105,37 @@ template<class Vertex> class NativeDecodedGeometryCache {
         bytes_-=entry.vertices->size()*sizeof(Vertex);
         entry.vertices.reset();
     }
+    Entry& Victim(std::size_t index) noexcept {
+        auto& first=entries_[index];
+        if(!alternate_ || !first.vertices)return first;
+        auto& second=alternate_->entries[index];
+        if(!second.vertices)return second;
+        return alternate_->replace_primary[index]?first:second;
+    }
+    void EvictOne() noexcept {
+        if(!alternate_){Discard(entries_[eviction_++%entries_.size()]);return;}
+        const auto index=(eviction_/2)%entries_.size();
+        auto& entry=(eviction_++%2)?alternate_->entries[index]:entries_[index];
+        Discard(entry);
+    }
 public:
-    explicit NativeDecodedGeometryCache(bool reuse_ranges=false)noexcept{
+    explicit NativeDecodedGeometryCache(bool reuse_ranges=false,bool associative=false)noexcept{
         if(reuse_ranges)range_aliases_.reset(new(std::nothrow) RangeAliases{});
+        if(associative)alternate_.reset(new(std::nothrow) Alternate{});
     }
     static constexpr std::size_t Budget=16*1024*1024,EntryLimit=256*1024;
     std::shared_ptr<const Vertices> Find(const Key& key)const noexcept{
-        const auto& entry=entries_[NativeGeometryCache::Index(key)];
-        return entry.key==key?entry.vertices:nullptr;
+        const auto index=NativeGeometryCache::Index(key);
+        const auto& first=entries_[index];
+        if(first.vertices && first.key==key){
+            if(alternate_)alternate_->replace_primary[index]=false;
+            return first.vertices;
+        }
+        if(alternate_){
+            const auto& second=alternate_->entries[index];
+            if(second.vertices && second.key==key){alternate_->replace_primary[index]=true;return second.vertices;}
+        }
+        return {};
     }
     std::shared_ptr<const Vertices> FindRange(const Key& range)const noexcept{
         if(!range_aliases_)return {};
@@ -120,17 +149,17 @@ public:
             (*range_aliases_)[NativeGeometryCache::Index(range)]={range,draw,true};
     }
     void Publish(const Key& key,std::span<const Vertex> vertices){
-        if(vertices.empty() || vertices.size_bytes()>EntryLimit)return;
-        auto& entry=entries_[NativeGeometryCache::Index(key)];
-        if(entry.vertices && entry.key==key)return;
+        if(vertices.empty() || vertices.size_bytes()>EntryLimit || Find(key))return;
+        const auto index=NativeGeometryCache::Index(key);
+        auto& entry=Victim(index);
         std::shared_ptr<const Vertices> snapshot;
         try{snapshot=std::make_shared<const Vertices>(vertices.begin(),vertices.end());}
         catch(const std::bad_alloc&){return;}
         Discard(entry);
-        while(bytes_>Budget-vertices.size_bytes())
-            Discard(entries_[eviction_++%entries_.size()]);
+        while(bytes_>Budget-vertices.size_bytes())EvictOne();
         bytes_+=vertices.size_bytes();
         entry={key,std::move(snapshot)};
+        if(alternate_)alternate_->replace_primary[index]=&entry!=&entries_[index];
     }
     std::size_t Bytes()const noexcept{return bytes_;}
 };

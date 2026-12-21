@@ -27,6 +27,8 @@ public:
     std::uint64_t Capacity()const noexcept;
     bool HasFailedTransfer()const noexcept{return bool(failed_staging_) || bool(failed_image_);}
 private:
+    dk::UniqueMemBlock AcquireSurfaceStaging(std::uint64_t bytes);
+    void CacheSurfaceStaging(dk::UniqueMemBlock& staging);
     void SubmitAndWait(dk::UniqueMemBlock&,const char* lost,const char* failed,
                        const std::shared_ptr<ResidentImage>& destination={});
     DkDevice device_;DkQueue queue_;
@@ -34,6 +36,8 @@ private:
     dk::UniqueMemBlock command_memory_;
     // Available for another canvas upload only after a successful queue wait.
     dk::UniqueMemBlock canvas_staging_;
+    // Synchronous offscreen read/write transfers share one bounded staging block.
+    dk::UniqueMemBlock surface_staging_;
     // A failed queue wait is not a completion proof. Queue owner must destroy
     // that channel before this store, keeping these submitted bytes alive.
     dk::UniqueMemBlock failed_staging_;

@@ -39,15 +39,15 @@
         },
         "ab_MainForm.cpp": {
           "before": "79b1116a6d2b010d357357d8386dcc0dd57bc547905906bdb68f3a4f2e377ee8",
-          "after": "bf53552080c00eb8bbd4f630bff9a58de4ceff75074419b390c5b0bd1476c283"
+          "after": "880a9fefd79469a221e482de4ca2b5059cd1bcb622b823202b0c7256452b6605"
         },
         "ab_Object.cpp": {
           "before": "94f96d0409818104bd8be725b84b7ce4c015f1ff75d4dbc36149dc37b89eafad",
-          "after": "59aafd9b34d692cf14f98c98aab65cd20c3cee026cb12f5ebe2c854e9588edac"
+          "after": "2a6f74627019d715e022ea5e0579e1d3905b1daca8752de5aad1c28c2b3fca0f"
         },
         "ab_Ship.cpp": {
           "before": "735e589dc9ca11fd7487b747e554d7e8f16fbf5b86d16321c02a599ef16c773a",
-          "after": "7a121a56c6c9aed76832ba5e9cf9e2c3ca2f7ec32875e7c18a1153394f9646db"
+          "after": "7aef974925df7544f27afb6ac47fa1bb20b0832e8bbb53583ccaa7a5510da547"
         },
         "ab_ShipAI.cpp": {
           "before": "f0077a65cfd4b4ca53b65e51a446103537641a4bf58d37b7b948a73d3fb6fec9",
@@ -55,7 +55,7 @@
         },
         "ab_StopLine.cpp": {
           "before": "c200c3932161176223689fda9e5296321db26e83909677eb04bd560552a2fa6e",
-          "after": "3e9753a50bfed1e87203d5bc879786439a954a824dba382d4719e5dd284607d6"
+          "after": "fd3b54320fa3c7fbda6fc610dbb9aa6c20bae784a3af5562291a3fd5bc4bb2a7"
         },
         "ab_WorldImage.cpp": {
           "before": "a53a56d5993193410df5daa09bb7b42a98b2a35b7a42aee88e21b9d791b2b45b",
@@ -180,6 +180,10 @@
         "ab_Polygon.cpp": {
           "before": "35e696052ec04d1d04634d354da07b19a83c30b7771df1e15f4082d3128ae961",
           "after": "44ec9c5184ec66b548edc23d5f3db7fc0da4946b265a2151d0e810f8e05792af"
+        },
+        "ab_Zone.cpp": {
+          "before": "999b76111135c79a3c6ec25d3d6e9acead1434a29908ba28555db3fd03aba161",
+          "after": "4fba2ee554f91de09122f9380a9ff3dac3131abd0a4b55a4e12c7e499970eb04"
         }
       }
     },

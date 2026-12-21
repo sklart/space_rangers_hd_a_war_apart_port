@@ -667,7 +667,7 @@ struct DekoDevice::Impl: presentation::Driver {
         if(!tried_decoded_geometry){
             tried_decoded_geometry=true;
             decoded_geometry.reset(new(std::nothrow) NativeDecodedGeometryCache<materials::Vertex>(
-                optimization_mask&ReuseDecodedVertexRanges));
+                optimization_mask&ReuseDecodedVertexRanges,optimization_mask&AssociativeDecodedGeometry));
         }
         return decoded_geometry.get();
     }
@@ -1746,12 +1746,16 @@ void DekoDevice::PresentNativeFrame(){
     v.queue.presentImage(v.Targets().swapchain,v.image_slot);v.image_slot=-1;
     // WaitForIdle flushes its completion fence and all preceding submissions.
     if(!(v.optimization_mask&ReuseDrawArena))v.queue.flush();
-    {ProfileScope wait(v.diagnostics.present_gpu_wait);if(!v.WaitForIdle())throw std::runtime_error("native presentation queue error");}++v.diagnostics.presents;
+    std::uint64_t present_wait_us{};
+    {ProfileScope wait(v.diagnostics.present_gpu_wait);if(!v.WaitForIdle())throw std::runtime_error("native presentation queue error");present_wait_us=wait.Stop();}++v.diagnostics.presents;
     if(aim_sample)frame_profiler::Observe(frame_profiler::Component::LateAimToPresentComplete,
         profile_clock::ElapsedMicroseconds(*aim_sample,profile_clock::Now()));
     v.screenshot_frame.Presented(completed_slot,v.Targets().value.BackBufferCount);
     v.ReleaseCompleted();v.batch.Retired();v.frame.Presented();v.state.Frame(false);
-    v.early_submission.Presented(v.visible_frame_draws);
+    const bool earlier=v.early_submission.EarlierOnGpuWait();
+    v.early_submission.Presented(v.visible_frame_draws,(v.optimization_mask&EarlierSubmissionOnGpuWait)?present_wait_us:0);
+    if(earlier!=v.early_submission.EarlierOnGpuWait())std::fprintf(stderr,"[MATRIX_GPU_SCHED] early_gpu_wait=%s last_wait_us=%llu draws=%llu\n",
+        v.early_submission.EarlierOnGpuWait()?"active":"normal",(unsigned long long)present_wait_us,(unsigned long long)v.visible_frame_draws);
     if(v.resident_geometry)v.resident_geometry->FrameCompleted();
 }
 void DekoDevice::SetDrawDrainSdkFlush(bool enabled)noexcept{impl_->draw_drain_sdk_flush=enabled;}

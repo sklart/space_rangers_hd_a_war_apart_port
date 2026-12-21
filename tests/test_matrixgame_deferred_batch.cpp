@@ -188,6 +188,14 @@ int main(int argc,char** argv) {
         policy.Reset();assert(!policy.Ready(1000));
         assert(!policy.Opportunistic(1000,767,false));
         assert(policy.Opportunistic(768,768,false));
+        for(unsigned n=0;n<3;++n)policy.Presented(1000,14500);
+        assert(policy.EarlierOnGpuWait());
+        assert(!policy.Opportunistic(199,200,false) && policy.Opportunistic(200,200,false));
+        assert(!policy.Opportunistic(200,200,true));
+        policy.Attempt();assert(!policy.Opportunistic(1000,1000,false));
+        policy.BeginFrame();policy.Presented(1000,7000);
+        assert(!policy.EarlierOnGpuWait() && !policy.Opportunistic(200,200,false));
+        assert(policy.Opportunistic(333,333,false));
     }
     NativeDrawVisibility visibility;
     for (int batch = 0; batch < 4; ++batch) {
@@ -271,6 +279,31 @@ int main(int argc,char** argv) {
         large.push_back(0);
         cache.Publish(key,large);
         assert(!cache.Find(key));
+    }
+    {
+        using namespace srhd_awa::matrixgame::platform3g;
+        NativeDecodedGeometryCache<unsigned> cache(true,true);
+        NativeGeometryCache::Key first{{1,1,7,1},0,32,0x112,0,0,32,0,64};
+        auto second=first,third=first;
+        do{++second.source[0];}while(NativeGeometryCache::Index(second)!=NativeGeometryCache::Index(first));
+        third=second;
+        do{++third.source[0];}while(NativeGeometryCache::Index(third)!=NativeGeometryCache::Index(first));
+        const std::array a{1u,2u},b{3u,4u},c{5u,6u};
+        cache.Publish(first,a);cache.Publish(second,b);
+        auto second_lease=cache.Find(second);
+        assert(cache.Find(first) && second_lease && cache.Bytes()==sizeof(a)+sizeof(b));
+        auto range=first;range.source[2]=range.source[3]=0;range.first_index=range.elements=0;
+        cache.PublishRange(range,first);
+        cache.Publish(third,c);
+        assert(cache.Find(first) && !cache.Find(second) && cache.Find(third));
+        assert(cache.FindRange(range) && (*second_lease)[0]==3);
+        auto changed=first;++changed.source[1];assert(!cache.Find(changed));
+        std::vector<unsigned> large(cache.EntryLimit/sizeof(unsigned));
+        for(unsigned n=0;n<200;++n){
+            auto key=first;key.source[0]=10000+n;cache.Publish(key,large);
+            assert(cache.Bytes()<=cache.Budget && cache.Find(key));
+        }
+        std::puts("DECODED_GEOMETRY_ASSOCIATIVE two-way retention, versioning, alias, budget PASS");
     }
     {
         using namespace srhd_awa::matrixgame::materials;

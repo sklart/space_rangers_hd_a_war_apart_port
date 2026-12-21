@@ -137,8 +137,9 @@
          if (pas::list_count(Effects) <= 0) {
 --- a/ab_MainForm.cpp
 +++ b/ab_MainForm.cpp
-@@ -1,3 +1,11 @@
+@@ -1,3 +1,12 @@
 +#include "performance_diagnostics.hpp"
++#include "rangers_frame_work.hpp"
 +#include "arcade_commands.hpp"
 +#include "delphi_round.hpp"
 +#include "controller_screen_context.hpp"
@@ -149,7 +150,7 @@
  #include "layout/ab_MainForm.hpp"
  #include "types/Achievements.hpp"
  #include "types/EC_BlockPar.hpp"
-@@ -253,6 +261,7 @@
+@@ -253,6 +262,7 @@
      }
  
      void TfAB::OnOpen() {
@@ -157,7 +158,7 @@
          ab_Ship::TabShip* Ship{};
          ab_Ship::TabShip* ShipX0{};
          ab_Ship::TabShip* ShipX1{};
-@@ -362,7 +371,7 @@
+@@ -362,7 +372,7 @@
              } else if (GR_Main::GiResourceVariant() == 2) {
                  Ship->CreateShipVisual(aPlayer::GetPlayer()->Graphic->GraphKey, aPlayer::GetPlayer()->Graphic->Size.X);
              } else {
@@ -166,7 +167,7 @@
              }
              aPlayer::GetPlayer()->ScriptItemsAct(aGalaxyStruct::satOnStartAB, Ship, nullptr, 0);
          }
-@@ -559,7 +568,7 @@
+@@ -559,7 +569,7 @@
              }
          } else if (aPlayer::GetPlayer()->TransitOriginStar != nullptr) {
              float headingDegreesToRadians_3 = aMyFunction::HeadingDegreesToRadians(aMyFunction::PointBearingDegrees(aPlayer::GetPlayer()->TransitOriginStar->Position, aPlayer::GetPlayer()->CurrentStar->Position));
@@ -175,7 +176,7 @@
              ABSpaceBuild(round, headingDegreesToRadians_3);
          } else {
              ABSpaceBuild(3, 0.0f);
-@@ -606,6 +615,7 @@
+@@ -606,6 +616,7 @@
      }
  
      void TfAB::OnClose() {
@@ -183,7 +184,7 @@
          std::int32_t Index{};
          LoadPanel->OnClose();
          SelectedMapName = pas::WideString();
-@@ -698,6 +708,23 @@
+@@ -698,6 +709,23 @@
      }
  
      void TfAB::BattleKeyDown(GI_MessageLoop::TObjectGI* Sender, std::uint32_t VirtualKey) {
@@ -207,7 +208,7 @@
          std::int32_t Index{};
          pas::Object* Obj{};
          std::int32_t EnemyCount{};
-@@ -850,6 +877,7 @@
+@@ -850,6 +878,7 @@
              OpenShipEquipment(nullptr);
          } else if (VirtualKey == 'P' || VirtualKey == WindowsSdk::VK_PAUSE) {
              SimulationPaused = static_cast<std::uint8_t>(SimulationPaused ^ 1);
@@ -215,7 +216,7 @@
          }
      }
  
-@@ -1153,7 +1181,7 @@
+@@ -1153,7 +1182,7 @@
                  WeaponButtons[SlotIndex]->SetActive(true);
                  WeaponButtons[SlotIndex]->HelpCallback = pas::bind_method<&TfAB::UpdateHelp>(this);
                  if (WeaponButtons[SlotIndex]->UserState == 0) {
@@ -224,7 +225,7 @@
                  }
                  if (aPlayer::GetPlayer() != nullptr && aPlayer::GetPlayer()->FindEquippedItemInSlot(aConst::WeaponCategoryItemType, SlotIndex) != nullptr) {
                      Item = pas::checked_cast<aItem::TWeapon*>(aPlayer::GetPlayer()->FindEquippedItemInSlot(aConst::WeaponCategoryItemType, SlotIndex));
-@@ -1164,27 +1192,8 @@
+@@ -1164,27 +1193,8 @@
                  } else {
                      WeaponName = aConst::LocalizedText(static_cast<pas::WideString>(pas::concat_ansi({"Items.Weapon.Name.", SysUtils::IntToStr(ab_Ship::PlayerArcadeShip->Weapons[Value].ItemType - 50 + 1)})));
                  }
@@ -254,7 +255,7 @@
                  pas::checked_cast<GI_GraphButton::TGraphButtonGI*>(WeaponButtons[SlotIndex])->UpdateStateVisuals();
                  ++Value;
              }
-@@ -1196,7 +1205,7 @@
+@@ -1196,7 +1206,7 @@
          float Charge{};
          std::int32_t Index{};
          GI_GraphButton::TGraphButtonGI* Button = reinterpret_cast<GI_GraphButton::TGraphButtonGI*>(Sender);
@@ -263,7 +264,7 @@
          if (Image != nullptr) {
              if (Button->Disabled) {
                  Image->SetActive(false);
-@@ -1222,13 +1231,13 @@
+@@ -1222,13 +1232,13 @@
                      Image->SetImagePath(pas::concat_wide({u"GI,Bm.FormAB2.", GR_Main::GiResourceSuffix(), u"W", pas::wide_int64_to_str(static_cast<std::int64_t>(static_cast<std::uint32_t>(Sender->UserData))), u"ON"}));
                  }
                  Image->SetImageKindY(GI_Main::ikyTop);
@@ -284,7 +285,7 @@
              }
          }
      }
-@@ -1362,7 +1371,7 @@
+@@ -1362,7 +1372,7 @@
                  if (ab_Ship::PlayerArcadeShip->BonusTicks[Index] > 0) {
                      BonusIcons[Index]->SetPosition(ClassesImports::Point(0, Top));
                      BonusRings[Index]->SetPosition(ClassesImports::Point(0, Top));
@@ -293,7 +294,7 @@
                      Top -= Height;
                  }
              }
-@@ -1434,6 +1443,8 @@
+@@ -1434,6 +1444,8 @@
      }
  
      void TfAB::UpdateAutopilotButtons() {
@@ -302,7 +303,7 @@
          AutoButton->SetActive(ab_Global::ArcadeAutopilotEnabled);
          ManualButton->SetActive(static_cast<std::uint8_t>(ab_Global::ArcadeAutopilotEnabled ^ 1));
      }
-@@ -1445,6 +1456,7 @@
+@@ -1445,6 +1457,7 @@
      }
  
      void TfAB::TogglePause(GI_MessageLoop::TObjectGI* Sender) {
@@ -310,7 +311,7 @@
          HideObjectInfo();
          ab_Ship::ArcadePauseWithShift = GR_Main::IsVirtualKeyDown(WindowsSdk::VK_SHIFT);
          ab_Ship::ArcadePaused = Sender == PlayButton;
-@@ -1696,7 +1708,7 @@
+@@ -1696,7 +1709,7 @@
          EC_BlockPar::TBlockParEC* Config{};
          EC_BlockPar::TBlockParEC* Selected{};
          pas::Array<std::int32_t, 0, 2> Exits{};
@@ -319,7 +320,7 @@
          if (Weight < 1) {
              Weight = 1;
          }
-@@ -1718,9 +1730,9 @@
+@@ -1718,9 +1731,9 @@
                      }
                      {
                          pas::Extended cpp_left_4 = System::Sin(Angle) * Position.X;
@@ -331,7 +332,7 @@
                          cpp_with->MapPosition = ClassesImports::Point(round_2, round);
                      }
                  }
-@@ -1796,9 +1808,9 @@
+@@ -1796,9 +1809,9 @@
          ab_Space::StartArcadeSpace->BoundaryKind = 1;
          {
              pas::Extended cpp_left_6 = System::Sin(Angle) * Position.X;
@@ -343,7 +344,7 @@
              ab_Space::StartArcadeSpace->MapPosition = ClassesImports::Point(round_4, round_3);
          }
          ab_Space::EndArcadeSpace = ab_Space::ab_Space_Add();
-@@ -1808,9 +1820,9 @@
+@@ -1808,9 +1821,9 @@
          ab_Space::EndArcadeSpace->BoundaryKind = 1;
          {
              pas::Extended cpp_left_8 = System::Sin(Angle) * Position.X;
@@ -355,7 +356,7 @@
              ab_Space::EndArcadeSpace->MapPosition = ClassesImports::Point(round_6, round_5);
          }
          ab_Space::ab_SpaceLink_Connect(ab_Space::StartArcadeSpace, ab_Space::ab_Space_Find(StartPoint));
-@@ -2400,7 +2412,9 @@
+@@ -2400,7 +2413,9 @@
          }
      }
  
@@ -366,7 +367,7 @@
          ab_Object::TabObject* Obj{};
          ab_Object::TabObject* NextObject{};
          double BearingDegrees{};
-@@ -2493,7 +2507,13 @@
+@@ -2493,7 +2508,13 @@
                      LabelControl->SetSize(ClassesImports::Point(Owner->ClientSize.X, 1));
                      LabelControl->SetTextAlignX(GI_Main::taxCenter);
                      LabelControl->SetTextAlignY(GI_Main::tayAuto);
@@ -381,7 +382,7 @@
                      LabelControl->SetTextColor(GR_Main::CurrentPixelFormat->PackRgbBytes(255, 255, 255));
                      Owner->SetSize(ClassesImports::Point(Owner->ClientSize.X, GR_Main::GiScalePixels(30) + Owner->ClientSize.Y + LabelControl->ClientSize.Y));
                      Panel = DefeatPanel;
-@@ -2674,7 +2694,7 @@
+@@ -2674,7 +2695,7 @@
                      if (CacheLoader->TotalLoadCount <= 0) {
                          CampaignLoadProgress = 1.0f;
                      } else {
@@ -390,13 +391,13 @@
                          if (CampaignLoadProgress > 0.99L) {
                              CampaignLoadProgress = 1.0f;
                          }
-@@ -2685,8 +2705,22 @@
+@@ -2685,8 +2706,22 @@
              if (ab_Global::ArcadeViewMode == 0 && static_cast<std::uint8_t>(SimulationPaused ^ 1)) {
                  Stage = 16;
                  ++ab_Global::ArcadeTickCount;
-+                srhd_awa::platform::performance_diagnostics::Record("logical_tick");
 -                if (ab_Ship::PlayerArcadeShip != nullptr && static_cast<std::uint8_t>(ab_Global::ArcadeAutopilotEnabled ^ 1)) {
 -                    if (ForwardKeyDown) {
++                srhd_awa::platform::performance_diagnostics::Record("logical_tick");
 +                const auto e2e_stick = srhd_awa::platform::input_platform::GetFlightStick();
 +                const bool e2e_steering = e2e_stick.x || e2e_stick.y;
 +                if (ab_Ship::PlayerArcadeShip != nullptr && (e2e_steering || !ab_Global::ArcadeAutopilotEnabled)) {
@@ -415,7 +416,7 @@
                          ab_Ship::PlayerArcadeShip->StartThrust();
                      } else if (ReverseKeyDown) {
                          ab_Ship::PlayerArcadeShip->StartReverseThrust();
-@@ -2698,7 +2732,9 @@
+@@ -2698,7 +2733,9 @@
                          ab_Ship::PlayerArcadeShip->Brake();
                      }
                      Stage = 18;
@@ -426,7 +427,7 @@
                          ab_Ship::PlayerArcadeShip->SetTurnInput(-1.0E+2);
                          ab_Global::SphereViewState.BearingDegrees = aMyFunction::WrapHeadingDegrees(ab_Global::SphereViewState.BearingDegrees - 0.3L);
                      } else if (TurnRightKeyDown) {
-@@ -2716,16 +2752,23 @@
+@@ -2716,16 +2753,25 @@
                          ab_Ship::PlayerArcadeShip->FireSecondary();
                      }
                  }
@@ -434,6 +435,7 @@
 +                {
 +                static srhd_awa::platform::legacy_stage_profiler::Window e2e_ab_phases("arcade-phase");
 +                srhd_awa::platform::legacy_stage_profiler::Scope e2e_phase(e2e_ab_phases, 1);
++                srhd_awa::platform::rangers_frame_work::Scope phase_work(srhd_awa::platform::rangers_frame_work::Phase::ArcadeState, int(GlobalsV::CurrentScreenId), true, false);
 +            Stage = 21;
                  Obj = ab_Object::FirstArcadeObject;
                  while (Obj != nullptr) {
@@ -445,6 +447,7 @@
 +            {
 +                static srhd_awa::platform::legacy_stage_profiler::Window e2e_ab_phases("arcade-phase");
 +                srhd_awa::platform::legacy_stage_profiler::Scope e2e_phase(e2e_ab_phases, 2);
++                srhd_awa::platform::rangers_frame_work::Scope phase_work(srhd_awa::platform::rangers_frame_work::Phase::ArcadeAdvance, int(GlobalsV::CurrentScreenId), true, false);
 +            Stage = 22;
                  Obj = ab_Object::FirstArcadeObject;
                  while (Obj != nullptr) {
@@ -453,7 +456,7 @@
                      if (Obj->DeletionPending) {
                          Stage = 23;
                          NextObject = Obj;
-@@ -2736,7 +2779,8 @@
+@@ -2736,7 +2782,8 @@
                          Obj = Obj->Next;
                      }
                  }
@@ -463,17 +466,18 @@
                  if (aPlayer::GetPlayer() != nullptr && ab_Ship::PlayerArcadeShip != nullptr && ab_Ship::PlayerArcadeShip->Health > 0 && reinterpret_cast<ab_ShipAI::TabShipAI*>(ab_Ship::PlayerArcadeShip)->InsideCurrentZone && pas::in_range(reinterpret_cast<ab_ShipAI::TabShipAI*>(ab_Ship::PlayerArcadeShip)->CurrentZone->Kind, 2, 4)) {
                      ab_Space::NextArcadeSpace = nullptr;
                      if (aPlayer::GetPlayer()->Order == aShip::soJumpHole) {
-@@ -2835,6 +2879,9 @@
+@@ -2835,6 +2882,10 @@
                      aGalaxy::Galaxy->PrimeIntegrityChecksum1(623);
                  }
              }
 +            {
 +                static srhd_awa::platform::legacy_stage_profiler::Window e2e_ab_phases("arcade-phase");
 +                srhd_awa::platform::legacy_stage_profiler::Scope e2e_phase(e2e_ab_phases, 3);
++                srhd_awa::platform::rangers_frame_work::Scope phase_work(srhd_awa::platform::rangers_frame_work::Phase::ArcadeCamera, int(GlobalsV::CurrentScreenId), true, false);
              Stage = 30;
              CameraPos = ab_Global::SphericalToVector3D(aMyFunction::HeadingDegreesToRadians(ab_Global::SphereViewState.LongitudeDegrees), aMyFunction::HeadingDegreesToRadians(ab_Global::SphereViewState.PolarAngleDegrees), ab_Global::SphereCameraDistance);
              TargetPos = EC_Struct::MakeVector3D(0.0, 0.0, 0.0);
-@@ -2871,15 +2918,24 @@
+@@ -2871,15 +2922,26 @@
                      UpdateShipPathImages();
                  }
              }
@@ -481,6 +485,7 @@
 +            {
 +                static srhd_awa::platform::legacy_stage_profiler::Window e2e_ab_phases("arcade-phase");
 +                srhd_awa::platform::legacy_stage_profiler::Scope e2e_phase(e2e_ab_phases, 4);
++                srhd_awa::platform::rangers_frame_work::Scope phase_work(srhd_awa::platform::rangers_frame_work::Phase::ArcadeWorldGeometry, int(GlobalsV::CurrentScreenId), true, false);
              Stage = 32;
              ab_StopLine::ab_StopLine_UpdateColors();
              ab_WorldLine::ab_WorldLine_Update();
@@ -489,6 +494,7 @@
 +            {
 +                static srhd_awa::platform::legacy_stage_profiler::Window e2e_ab_phases("arcade-phase");
 +                srhd_awa::platform::legacy_stage_profiler::Scope e2e_phase(e2e_ab_phases, 5);
++                srhd_awa::platform::rangers_frame_work::Scope phase_work(srhd_awa::platform::rangers_frame_work::Phase::ArcadeVisuals, int(GlobalsV::CurrentScreenId), true, false);
              Stage = 33;
              Obj = ab_Object::FirstArcadeObject;
              while (Obj != nullptr) {
@@ -498,7 +504,7 @@
              }
              Stage = 34;
              ab_Object::ab_Object_UpdateSounds();
-@@ -2894,11 +2950,15 @@
+@@ -2894,11 +2956,16 @@
                  CameraPos.Y = ab_Space::EndArcadeSpace->MapPosition.Y - ab_Space::StartArcadeSpace->MapPosition.Y;
                  TargetPos.X = static_cast<long double>(PlayerMapPosition.X) - ab_Space::StartArcadeSpace->MapPosition.X;
                  TargetPos.Y = static_cast<long double>(PlayerMapPosition.Y) - ab_Space::StartArcadeSpace->MapPosition.Y;
@@ -509,6 +515,7 @@
 +            {
 +                static srhd_awa::platform::legacy_stage_profiler::Window e2e_ab_phases("arcade-phase");
 +                srhd_awa::platform::legacy_stage_profiler::Scope e2e_phase(e2e_ab_phases, 6);
++                srhd_awa::platform::rangers_frame_work::Scope phase_work(srhd_awa::platform::rangers_frame_work::Phase::ArcadeRepulsion, int(GlobalsV::CurrentScreenId), true, false);
              Stage = 37;
              if (!SimulationPaused) {
                  ab_Ship::ab_Ship_RepelOverlaps();
@@ -516,7 +523,7 @@
              }
          } catch (...) {
              auto cpp_exception = pas::caught_object();
-@@ -2915,7 +2975,7 @@
+@@ -2915,7 +2982,7 @@
          }
      }
  
@@ -525,7 +532,7 @@
          WindowsSdk::TPoint Position{};
          WindowsSdk::TPoint PreviousPosition{};
          std::int16_t CursorX{};
-@@ -3053,11 +3113,11 @@
+@@ -3053,11 +3120,11 @@
                  Ship = abShip;
                  Obj = Obj->Next;
                  if (Ship->Visual != nullptr && Ship->Visual->IsAttachedToSpace() && Ship->Visual->GetDepth() == ab_Global::ShipFrontDepth && Ship->HealthBarVisible && (Ship->BonusTicks[ab_Global::abkInvisibility] <= 0 || Ship->RevealTicks > 0 || ab_Ship::PlayerArcadeShip == Ship)) {
@@ -540,7 +547,7 @@
                      TopLeft.Y = CenterY + Ship->EffectOriginSpread / 2;
                      TopRight.Y = TopLeft.Y;
                      BottomRight.Y = TopRight.Y + Height;
-@@ -3161,8 +3221,8 @@
+@@ -3161,8 +3228,8 @@
          } else {
              RingWidth = GR_Main::GiScalePixels(64);
              RingHeight = GR_Main::GiScalePixels(64);
@@ -551,7 +558,7 @@
              for (Index = 0; Index <= 7; ++Index) {
                  if (Index >= pas::list_count(ab_Ship::PlayerArcadeShip->InitialEnemies)) {
                      ClearEnemyStatus(Index);
-@@ -3187,9 +3247,9 @@
+@@ -3187,9 +3254,9 @@
                                      cpp_with->SetSize(ClassesImports::Point(IconWidth, IconHeight));
                                      GI_GI::LoadGiByPathIntoGraphBuf(EC_Str::ExtractDelimitedPartW(pas::view(pas::checked_cast<SE_Ruins::TRuinsSE*>(Ship->Visual)->StaticImagePath), 1, u","sv), cpp_with->GraphBuf);
                                      if (static_cast<std::uint32_t>(cpp_with->GraphBuf->Width) >= static_cast<std::uint32_t>(cpp_with->GraphBuf->Height)) {
@@ -563,7 +570,7 @@
                                      }
                                  }
                              }
-@@ -3272,9 +3332,9 @@
+@@ -3272,9 +3339,9 @@
                                      cpp_with_5->SetSize(ClassesImports::Point(IconWidth, IconHeight));
                                      GI_GI::LoadGiByPathIntoGraphBuf(EC_Str::ExtractDelimitedPartW(pas::view(pas::checked_cast<SE_Ruins::TRuinsSE*>(Ship->Visual)->StaticImagePath), 1, u","sv), cpp_with_5->GraphBuf);
                                      if (static_cast<std::uint32_t>(cpp_with_5->GraphBuf->Width) >= static_cast<std::uint32_t>(cpp_with_5->GraphBuf->Height)) {
@@ -575,7 +582,7 @@
                                      }
                                  }
                              }
-@@ -3298,8 +3358,8 @@
+@@ -3298,8 +3365,8 @@
              }
              PosX = 5;
              PosY = 5;
@@ -586,7 +593,7 @@
              for (Index = 0; Index <= 7; ++Index) {
                  if (Index < pas::list_count(ab_Ship::PlayerArcadeShip->InitialEnemies)) {
                      Ship = pas::list_at<ab_ShipAI::TabShipAI>(ab_Ship::PlayerArcadeShip->InitialEnemies, Index);
-@@ -3311,9 +3371,9 @@
+@@ -3311,9 +3378,9 @@
                          }
                          EnemyHealthRings[Index]->SetPosition(ClassesImports::Point(PosX, PosY));
                          if (EnemyRewardIcons[Index] != nullptr) {
@@ -598,7 +605,7 @@
                          }
                          if (EnemyRewardIcons[Index] != nullptr) {
                              GI_Image::TImageGI* cpp_with_7 = pas::checked_cast<GI_Image::TImageGI*>(EnemyRewardIcons[Index]);
-@@ -3351,8 +3411,8 @@
+@@ -3351,8 +3418,8 @@
              }
              PosX = GR_Main::GameScreenWidth - 5 - RingWidth;
              PosY = 5;
@@ -609,7 +616,7 @@
              for (Index = 0; Index <= 7; ++Index) {
                  if (Index < pas::list_count(ab_Ship::PlayerArcadeShip->TrackedShips)) {
                      Ship = pas::list_at<ab_ShipAI::TabShipAI>(ab_Ship::PlayerArcadeShip->TrackedShips, Index);
-@@ -3363,7 +3423,7 @@
+@@ -3363,7 +3430,7 @@
                              TrackedShipIcons[Index]->SetPosition(ClassesImports::Point(PosX + OffsetX, PosY + OffsetY));
                          }
                          TrackedShipHealthRings[Index]->SetPosition(ClassesImports::Point(PosX, PosY));
@@ -618,7 +625,7 @@
                      }
                      PosX -= RingWidth;
                  }
-@@ -3372,6 +3432,8 @@
+@@ -3372,6 +3439,8 @@
      }
  
      void TfAB::DrawFrame() {
@@ -627,7 +634,7 @@
          if (ExitCode != 0) {
              return;
          }
-@@ -3437,7 +3499,7 @@
+@@ -3437,7 +3506,7 @@
      }
  
      void TfAB::WorldImageCycleComplete(GI_MessageLoop::TObjectGI* Sender) {
@@ -636,7 +643,7 @@
          Entry->Finished = true;
          if (Entry->Image != nullptr) {
              Entry->Image->SetActive(false);
-@@ -3737,6 +3799,7 @@
+@@ -3737,6 +3806,7 @@
      }
  
      void TfAB::BeginBattleExit() {
@@ -644,7 +651,7 @@
          Globals::StarMapWeaponPanelOpen = false;
          if (aGalaxy::Galaxy != nullptr) {
              aGalaxy::Galaxy->CheckIntegrityChecksum1(613);
-@@ -3811,9 +3874,9 @@
+@@ -3811,9 +3881,9 @@
                      InfoStarImage->SourceHasPerPixelAlpha = true;
                      GI_GI::LoadGiByPathIntoGraphBuf(EC_Str::ExtractDelimitedPartW(pas::view(reinterpret_cast<SE_Star::TStarSE*>(Star->Graphic)->StaticImagePath), 1, u","sv), InfoStarImage->GraphBuf);
                      if (static_cast<std::uint32_t>(InfoStarImage->GraphBuf->Width) >= static_cast<std::uint32_t>(InfoStarImage->GraphBuf->Height)) {
@@ -656,7 +663,7 @@
                      }
                      InfoStarImage->SetImageKindX(GI_Main::ikxCenter);
                      InfoStarImage->SetImageKindY(GI_Main::ikyCenter);
-@@ -3873,9 +3936,9 @@
+@@ -3873,9 +3943,9 @@
                                  GI_GI::LoadGiByPathIntoGraphBuf(EC_Str::ExtractDelimitedPartW(pas::view(pas::checked_cast<SE_Ship2::TShip2SE*>(pas::list_at<aShip::TShip>(Objects, Index)->Graphic)->AlternateImagePath), 1, u","sv), cpp_with_3->GraphBuf);
                              }
                              if (static_cast<std::uint32_t>(cpp_with_3->GraphBuf->Width) >= static_cast<std::uint32_t>(cpp_with_3->GraphBuf->Height)) {
@@ -668,7 +675,7 @@
                              }
                          }
                          cpp_with_3->SetImageKindX(GI_Main::ikxCenter);
-@@ -3897,9 +3960,9 @@
+@@ -3897,9 +3967,9 @@
                          cpp_with_4->SetPosition(ClassesImports::Point(Owner->ClientSize.X / 2 + 15 + 5 + RowHeight + 5 + 1, RowHeight * Index + 1));
                          cpp_with_4->SetSize(ClassesImports::Point(RowHeight - 2, RowHeight - 2));
                          if (static_cast<std::uint32_t>(cpp_with_4->GraphBuf->Width) >= static_cast<std::uint32_t>(cpp_with_4->GraphBuf->Height)) {
@@ -680,7 +687,7 @@
                          }
                          cpp_with_4->SetImageKindX(GI_Main::ikxCenter);
                          cpp_with_4->SetImageKindY(GI_Main::ikyCenter);
-@@ -3957,9 +4020,9 @@
+@@ -3957,9 +4027,9 @@
                          GI_GAI::LoadGaiFrameToGraphBuf(Space->Image->GetImagePath(), InfoPlanetImage->GraphBuf, 0u);
                      }
                      if (static_cast<std::uint32_t>(InfoPlanetImage->GraphBuf->Width) >= static_cast<std::uint32_t>(InfoPlanetImage->GraphBuf->Height)) {
@@ -692,7 +699,7 @@
                      }
                      {
                          Types::TPoint visualCenter = InfoPlanetImage->GetVisualCenter();
-@@ -3969,7 +4032,7 @@
+@@ -3969,7 +4039,7 @@
                  }
                  BattleHelpLabel->SetActive(true);
                  {
@@ -701,7 +708,7 @@
                      GI_Label::TLabelGI* battleHelpLabel = BattleHelpLabel;
                      battleHelpLabel->SetText(localizedColorText_2);
                  }
-@@ -4098,9 +4161,9 @@
+@@ -4098,9 +4168,9 @@
              } else {
                  if (aItem::THull* hull = pas::class_cast_if<aItem::THull*>(Instance)) {
                      float real_max = pas::real_max<float>(0.1f, hull->GetFragilityFactor(pas::constant_set<aGalaxyStruct::TDamageFlagSet>({})));
@@ -713,7 +720,7 @@
                  }
                  Width = std::min<std::int32_t>(192, std::max<std::int32_t>(32, Width));
                  {
-@@ -4115,12 +4178,12 @@
+@@ -4115,12 +4185,12 @@
                      InfoDurable_2->Parent->SetSize(ClassesImports::Point(Width + 2, InfoDurable_2->Parent->Parent->ClientSize.Y));
                      if (Instance->ItemType == aConst::t_Hull) {
                          pas::Extended cpp_left_2 = pas::checked_cast<aItem::THull*>(Instance)->HullPoints;
@@ -728,7 +735,7 @@
                          std::int32_t cpp_arg_8 = cpp_left_3 - (InfoDurable_2->GetContentSize().X - 5);
                          std::int32_t y_2 = InfoDurable_2->LocalPosition.Y;
                          InfoDurable_2->SetPosition(ClassesImports::Point(cpp_arg_8, y_2));
-@@ -4345,7 +4408,9 @@
+@@ -4345,7 +4415,9 @@
      void TfAB::UpdateHelp(GI_MessageLoop::TObjectGI* Sender, std::uint8_t Show) {
          BattleHelpLabel->SetActive(Show);
          if (Show) {
@@ -739,7 +746,7 @@
          }
      }
  
-@@ -4362,6 +4427,7 @@
+@@ -4362,6 +4434,7 @@
      }
  
      void TfAB::ShowVictory() {
@@ -747,7 +754,7 @@
          std::int32_t Index{};
          GI_Label::TLabelGI* Heading{};
          GI_Label::TLabelGI* ItemLabel{};
-@@ -4399,7 +4465,13 @@
+@@ -4399,7 +4472,13 @@
          Footer->SetSize(ClassesImports::Point(ItemsPanel->ClientSize.X, 1));
          Footer->SetTextAlignX(GI_Main::taxCenter);
          Footer->SetTextAlignY(GI_Main::tayAuto);
@@ -764,12 +771,20 @@
          GI_MessageLoop::TObjectGI* Panel = VictoryPanel;
 --- a/ab_Object.cpp
 +++ b/ab_Object.cpp
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
 +#include "performance_diagnostics.hpp"
++#include "arcade_spherical_bounds.hpp"
  #include "layout/ab_Object.hpp"
  #include "types/EC_Buf.hpp"
  #include "types/GI_MessageLoop.hpp"
-@@ -243,6 +244,7 @@
+@@ -239,10 +241,13 @@
+         if (ab_Hit::TabHit* abHit = pas::class_cast_if<ab_Hit::TabHit*>(Other); abHit != nullptr && abHit->Health <= 0) {
+             return false;
+         }
+-        return static_cast<long double>(CollisionRadius) + Other->CollisionRadius >= DistanceTo(Other);
++        const auto limit=static_cast<long double>(CollisionRadius) + Other->CollisionRadius;
++        if(!srhd_awa::platform::arcade::PolarBandsMayOverlap(State.PolarAngleDegrees, Other->State.PolarAngleDegrees, ab_Global::SphereRadius, double(limit)))return false;
++        return limit >= DistanceTo(Other);
      }
  
      TabObject* TabObject::FindCollision() {
@@ -777,7 +792,7 @@
          if ((ab_Global::ArcadeTickCount & 1) != 0) {
              return nullptr;
          }
-@@ -263,6 +265,7 @@
+@@ -263,6 +268,7 @@
      }
  
      void TabObject::Advance() {
@@ -785,6 +800,22 @@
          EC_Struct::TPointF Force{};
          double TravelBearing{};
          double HeadingDelta{};
+@@ -306,8 +312,13 @@
+             Zone = ab_Zone::FirstZone;
+             while (Zone != nullptr) {
+                 if (Zone->DamagePerTick != 0) {
+-                    ab_Global::ComputeSphericalBearingAndDistance(pas::Var<double>(&Bearing), pas::Var<double>(&Distance), Zone->Longitude, Zone->PolarAngle, 0.0, State.LongitudeDegrees, State.PolarAngleDegrees, ab_Global::SphereRadius);
+-                    if (static_cast<long double>(Zone->Radius) + ZoneRadius + 5.0L > Distance) {
++                    const auto limit=static_cast<long double>(Zone->Radius) + ZoneRadius + 5.0L;
++                    if(!srhd_awa::platform::arcade::PolarBandsMayOverlap(Zone->PolarAngle, State.PolarAngleDegrees, ab_Global::SphereRadius, double(limit))){
++                        Zone=Zone->Next;
++                        continue;
++                    }
++                    ab_Global::ComputeSphericalDistance(Distance, Zone->Longitude, Zone->PolarAngle, 0.0, State.LongitudeDegrees, State.PolarAngleDegrees, ab_Global::SphereRadius);
++                    if (limit > Distance) {
+                         if (Zone->DamagePerTick < 0) {
+                             std::int32_t min = ([&] {
+                                 std::int32_t maxHealth = pas::checked_cast<ab_Hit::TabHit*>(this)->MaxHealth;
 --- a/ab_Polygon.cpp
 +++ b/ab_Polygon.cpp
 @@ -16,6 +16,12 @@
@@ -887,12 +918,13 @@
      void ab_Polygon_Load(EC_Buf::TBufEC* Buffer) {
 --- a/ab_Ship.cpp
 +++ b/ab_Ship.cpp
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
 +#include "performance_diagnostics.hpp"
++#include "arcade_spherical_bounds.hpp"
  #include "layout/ab_Ship.hpp"
  #include "types/GI_MessageLoop.hpp"
  #include "types/GI_Panel.hpp"
-@@ -45,6 +46,7 @@
+@@ -45,6 +47,7 @@
      std::uint8_t ArcadePauseWithShift{};
  
      void ab_Ship_RepelOverlaps() {
@@ -900,7 +932,22 @@
          ab_Object::TabObject* Obj{};
          ab_Object::TabObject* Other{};
          double Bearing{};
-@@ -325,6 +327,7 @@
+@@ -59,8 +62,13 @@
+                             Other = ab_Object::FirstArcadeObject;
+                             while (Other != nullptr) {
+                                 if (Obj != Other && pas::class_cast_if<ab_Hit::TabHit*>(Other) != nullptr && static_cast<ab_Hit::TabHit*>(Other)->Health > 0 && Other->Active && (!(pas::class_cast_if<abWall::TabWall*>(Other) != nullptr) || Other->ZoneRadius > 1.0L)) {
++                                    const auto limit=static_cast<long double>(Obj->ZoneRadius) + Other->ZoneRadius;
++                                    if(!srhd_awa::platform::arcade::PolarBandsMayOverlap(Obj->State.PolarAngleDegrees, Other->State.PolarAngleDegrees, ab_Global::SphereRadius, double(limit))){
++                                        Other=Other->Next;
++                                        continue;
++                                    }
+                                     ab_Global::ComputeSphericalBearingAndDistance(pas::Var<double>(&Bearing), pas::Var<double>(&Distance), Obj->State.LongitudeDegrees, Obj->State.PolarAngleDegrees, 0.0, Other->State.LongitudeDegrees, Other->State.PolarAngleDegrees, ab_Global::SphereRadius);
+-                                    if (static_cast<long double>(Obj->ZoneRadius) + Other->ZoneRadius > Distance && Distance > 0.0L) {
++                                    if (limit > Distance && Distance > 0.0L) {
+                                         Speed = pas::real_max<pas::Extended>(1.0L, pas::real_divide(System::Sqrt(pas::sqr(static_cast<pas::Extended>(Obj->Velocity.X)) + pas::sqr(static_cast<pas::Extended>(Obj->Velocity.Y))), 2.0L));
+                                         Bearing = aMyFunction::HeadingDegreesToRadians(aMyFunction::WrapHeadingDegrees(Bearing + 1.8E+2L));
+                                         Obj->Velocity.X = System::Sin(Bearing) * Speed;
+@@ -325,6 +333,7 @@
      }
  
      void TabShip::StartThrust() {
@@ -908,7 +955,7 @@
          Thrust = 2.5;
      }
  
-@@ -341,6 +344,7 @@
+@@ -341,6 +350,7 @@
      }
  
      void TabShip::FirePrimary() {
@@ -916,7 +963,7 @@
          std::int32_t Score{};
          std::int32_t BestScore{};
          std::int32_t Index{};
-@@ -397,6 +401,7 @@
+@@ -397,6 +407,7 @@
      }
  
      void TabShip::FireSecondary() {
@@ -946,7 +993,24 @@
  #include "layout/ab_StopLine.hpp"
  #include "types/GI_PolyLine.hpp"
  #include "types/SystemImports.hpp"
-@@ -447,10 +448,14 @@
+@@ -360,10 +361,14 @@
+             A = EC_Struct::MakeVector3D(0.0, 0.0, 0.0);
+             A = ab_Global::ProjectPointByMatrix(Matrix, pas::ConstRef<EC_Struct::TVector3D>(&A));
+             CenterDepth = A.Z;
++            auto project_endpoint = [&](const TabStopPoint* point) {
++                return ab_Global::ProjectPointByMatrix(Matrix, pas::ConstRef<EC_Struct::TVector3D>(&point->Position));
++            };
++            srhd_awa::platform::StopProjectionMemo<TabStopPoint,EC_Struct::TVector3D,decltype(project_endpoint)> endpoint_memo(project_endpoint);
+             Line = FirstCollisionLine;
+             while (Line != nullptr) {
+-                A = ab_Global::ProjectPointByMatrix(Matrix, pas::ConstRef<EC_Struct::TVector3D>(&Line->First->Position));
+-                B = ab_Global::ProjectPointByMatrix(Matrix, pas::ConstRef<EC_Struct::TVector3D>(&Line->Last->Position));
++                A = endpoint_memo.Get(Line->First);
++                B = endpoint_memo.Get(Line->Last);
+                 if (!(A.Z < CenterDepth && B.Z < CenterDepth)) {
+                     Line = Line->NextCollision;
+                     continue;
+@@ -447,10 +452,14 @@
              A = EC_Struct::MakeVector3D(0.0, 0.0, 0.0);
              A = ab_Global::ProjectPointByMatrix(Matrix, pas::ConstRef<EC_Struct::TVector3D>(&A));
              CenterDepth = A.Z;
@@ -5536,3 +5600,22 @@
  
      extern aPlayer::TStorageHeaderColumnTable StorageHeaderColumns;
  
+--- a/ab_Zone.cpp
++++ b/ab_Zone.cpp
+@@ -459,7 +459,6 @@
+ 
+     PabZone ab_Zone_FindNearestEnabled(double Longitude, double PolarAngle) {
+         PabZone Zone{};
+-        double Bearing{};
+         double Distance{};
+         double BestDistance{};
+         PabZone Result = nullptr;
+@@ -468,7 +467,7 @@
+             Zone = FirstZone;
+             while (Zone != nullptr) {
+                 if (Zone->GravityStrength != 0) {
+-                    ab_Global::ComputeSphericalBearingAndDistance(pas::Var<double>(&Bearing), pas::Var<double>(&Distance), Zone->Longitude, Zone->PolarAngle, 0.0, Longitude, PolarAngle, ab_Global::SphereRadius);
++                    ab_Global::ComputeSphericalDistance(Distance, Zone->Longitude, Zone->PolarAngle, 0.0, Longitude, PolarAngle, ab_Global::SphereRadius);
+                     if (Distance < Zone->Radius) {
+                         return Zone;
+                     }

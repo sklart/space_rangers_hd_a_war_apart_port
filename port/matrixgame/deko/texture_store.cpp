@@ -6,6 +6,7 @@
 namespace srhd_awa::matrixgame::native_texture {
 namespace {
 constexpr std::uint32_t MaxCachedCanvasStaging=4u*1024u*1024u;
+constexpr std::uint32_t MaxCachedSurfaceStaging=4u*1024u*1024u;
 std::uint32_t Align(std::uint64_t n){if(!n || n>std::numeric_limits<std::uint32_t>::max()-(DK_MEMBLOCK_ALIGNMENT-1))throw std::length_error("texture memory extent");return (n+DK_MEMBLOCK_ALIGNMENT-1)&~std::uint64_t(DK_MEMBLOCK_ALIGNMENT-1);}
 DkImageFormat Format(std::uint32_t f){switch(f){
 case 75:return DkImageFormat_Z24S8;case 77:return DkImageFormat_Z24X8;case 80:return DkImageFormat_Z16;
@@ -54,6 +55,7 @@ std::shared_ptr<Image> DekoTextureStore::Upload(const Texture& texture,
     const bool cache_staging=texture.streaming_canvas && texture.levels.size()==1 &&
         Align(std::size_t(top.pitch)*top.rows)<=MaxCachedCanvasStaging;
     if(!cache_staging || direct)canvas_staging_=nullptr;
+    if(!streamed)surface_staging_=nullptr;
     std::shared_ptr<ResidentImage> image;
     // Recorded and submitted packets own the exact image they reference.
     // The full-frame canvas can update its allocation after they retire.
@@ -112,24 +114,35 @@ std::shared_ptr<DekoTextureStore::ResidentImage> DekoTextureStore::AllocateTarge
     auto image=std::make_shared<ResidentImage>();image->arena=arena_;image->range=arena_->residency.Allocate(std::uint32_t(layout.getSize()),layout.getAlignment());
     image->image.initialize(layout,arena_->memory,image->range.offset);dk::ImageView sampled{image->image};image->descriptor.initialize(sampled);return image;
 }
+dk::UniqueMemBlock DekoTextureStore::AcquireSurfaceStaging(std::uint64_t bytes){
+    const auto size=Align(bytes);
+    if(surface_staging_ && surface_staging_.getSize()>=size)return std::move(surface_staging_);
+    surface_staging_=nullptr;
+    auto staging=dk::MemBlockMaker{device_,size}.setFlags(DkMemBlockFlags_CpuUncached|DkMemBlockFlags_GpuCached).create();
+    if(!staging)throw std::bad_alloc();
+    return staging;
+}
+void DekoTextureStore::CacheSurfaceStaging(dk::UniqueMemBlock& staging){
+    if(staging && staging.getSize()<=MaxCachedSurfaceStaging)surface_staging_=std::move(staging);
+}
 std::vector<std::byte> DekoTextureStore::ReadImage(const dk::Image& image,std::uint32_t w,std::uint32_t h,std::uint32_t pixel_bytes,std::uint32_t level){
     const std::uint64_t bytes=std::uint64_t(w)*h*pixel_bytes;if(!w || !h || w>8192 || h>8192 || (pixel_bytes!=1 && pixel_bytes!=2 && pixel_bytes!=4) || bytes>64*1024*1024)throw std::invalid_argument("offscreen readback extent");
     if(dkQueueIsInErrorState(queue_))throw std::runtime_error("offscreen readback queue lost");
     canvas_staging_=nullptr;
-    dk::UniqueMemBlock staging=dk::MemBlockMaker{device_,Align(bytes)}.setFlags(DkMemBlockFlags_CpuUncached|DkMemBlockFlags_GpuCached).create();if(!staging)throw std::bad_alloc();
+    auto staging=AcquireSurfaceStaging(bytes);
     std::vector<std::byte> result(bytes);commands_.clear();commands_.addMemory(command_memory_,0,DK_MEMBLOCK_ALIGNMENT);
     dk::ImageView source{image};source.setMipLevels(level,1);DkCopyBuf destination{staging.getGpuAddr(),0,0};DkImageRect rect{0,0,0,w,h,1};
     commands_.barrier(DkBarrier_Full,DkInvalidateFlags_Image|DkInvalidateFlags_L2Cache);commands_.copyImageToBuffer(source,rect,destination);
-    commands_.barrier(DkBarrier_Full,DkInvalidateFlags_L2Cache);SubmitAndWait(staging,"offscreen readback queue lost","offscreen readback queue error");std::memcpy(result.data(),staging.getCpuAddr(),bytes);return result;
+    commands_.barrier(DkBarrier_Full,DkInvalidateFlags_L2Cache);SubmitAndWait(staging,"offscreen readback queue lost","offscreen readback queue error");std::memcpy(result.data(),staging.getCpuAddr(),bytes);CacheSurfaceStaging(staging);return result;
 }
 void DekoTextureStore::WriteImage(const dk::Image& image,std::uint32_t w,std::uint32_t h,std::uint32_t pixel_bytes,std::span<const std::byte> bytes,std::uint32_t level){
     const std::uint64_t size=std::uint64_t(w)*h*pixel_bytes;if(!w || !h || w>8192 || h>8192 || (pixel_bytes!=1 && pixel_bytes!=2 && pixel_bytes!=4) || size>64*1024*1024 || size!=bytes.size())throw std::invalid_argument("offscreen writeback extent");
     if(dkQueueIsInErrorState(queue_))throw std::runtime_error("offscreen writeback queue lost");
     canvas_staging_=nullptr;
-    dk::UniqueMemBlock staging=dk::MemBlockMaker{device_,Align(size)}.setFlags(DkMemBlockFlags_CpuUncached|DkMemBlockFlags_GpuCached).create();if(!staging)throw std::bad_alloc();std::memcpy(staging.getCpuAddr(),bytes.data(),size);
+    auto staging=AcquireSurfaceStaging(size);std::memcpy(staging.getCpuAddr(),bytes.data(),size);
     commands_.clear();commands_.addMemory(command_memory_,0,DK_MEMBLOCK_ALIGNMENT);dk::ImageView destination{image};destination.setMipLevels(level,1);DkCopyBuf source{staging.getGpuAddr(),0,0};DkImageRect rect{0,0,0,w,h,1};
     commands_.barrier(DkBarrier_Full,DkInvalidateFlags_Image|DkInvalidateFlags_L2Cache);commands_.copyBufferToImage(source,destination,rect);
-    commands_.barrier(DkBarrier_Full,DkInvalidateFlags_Image|DkInvalidateFlags_L2Cache);SubmitAndWait(staging,"offscreen writeback queue lost","offscreen writeback queue error");
+    commands_.barrier(DkBarrier_Full,DkInvalidateFlags_Image|DkInvalidateFlags_L2Cache);SubmitAndWait(staging,"offscreen writeback queue lost","offscreen writeback queue error");CacheSurfaceStaging(staging);
 }
 void DekoTextureStore::SubmitAndWait(dk::UniqueMemBlock& staging,const char* lost,const char* failed,
                                     const std::shared_ptr<ResidentImage>& destination){

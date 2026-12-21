@@ -59,6 +59,8 @@ inline constexpr OptimizationBits ReuseGeometryCacheSlot=OptimizationBits{1}<<49
 inline constexpr OptimizationBits CompactImageDescriptors=OptimizationBits{1}<<50;
 inline constexpr OptimizationBits SplitStencilCommands=OptimizationBits{1}<<51;
 inline constexpr OptimizationBits ReusePreparedFog=OptimizationBits{1}<<52;
+inline constexpr OptimizationBits AssociativeDecodedGeometry=OptimizationBits{1}<<53;
+inline constexpr OptimizationBits EarlierSubmissionOnGpuWait=OptimizationBits{1}<<54;
 inline constexpr OptimizationBits BattleCoreOptions =
     ContiguousVertexProof | ReuseTargetImages | ReserveCommandOwners | DrawLimitSdkFlush |
     InvalidateOnlyDirtyUploads | ReuseFragmentBindings | CacheIndexedGeometry | ReuseIndexedValidation |
@@ -75,7 +77,8 @@ inline constexpr OptimizationBits BenchmarkControlOptions = BattleCoreOptions |
     PackedUploadSections | EmptyImageSet | BlockIndexValidation | PreparedFillMode | PreparedVertexPacking |
     CompactResidentGeometry | ReuseGeometryCacheSlot;
 inline constexpr OptimizationBits ReleaseBattleOptions = BenchmarkControlOptions |
-    CompactImageDescriptors | SplitStencilCommands | ReusePreparedFog;
+    CompactImageDescriptors | SplitStencilCommands | ReusePreparedFog |
+    AssociativeDecodedGeometry | EarlierSubmissionOnGpuWait;
 // Older device builds masked requests to the lowest 24 bits on entry to a battle.
 inline constexpr OptimizationBits BenchmarkReferenceOptions = BattleCoreOptions;
 
