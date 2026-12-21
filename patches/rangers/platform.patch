@@ -1071,8 +1071,9 @@
              }
 --- a/GR_Main.cpp
 +++ b/GR_Main.cpp
-@@ -1,3 +1,23 @@
+@@ -1,3 +1,24 @@
 +#include "rgb565_presentation.hpp"
++#include "campaign_alpha_request.hpp"
 +#include "rangers_ui_input.hpp"
 +#include "runtime_platform.hpp"
 +#include "renderer_platform.hpp"
@@ -1095,7 +1096,7 @@
  #include "layout/GR_Main.hpp"
  #include "types/Classes.hpp"
  #include "types/EC_File.hpp"
-@@ -44,6 +64,13 @@
+@@ -44,6 +65,13 @@
  #include "units/aMyFunction.hpp"
  #include "units/aPacket.hpp"
  
@@ -1109,7 +1110,7 @@
  namespace GR_Main {
      using TGetNativeSystemInfo = pas::StdcallProc<void(WindowsSdk::TSystemInfo&)>;
  
-@@ -508,6 +535,13 @@
+@@ -508,6 +536,13 @@
  
      // Returns a trailing directory separator.
      pas::WideString GetGameUserDirectory() {
@@ -1123,7 +1124,7 @@
          std::uint8_t* PathBuffer{};
          ShlObj::PItemIDList ItemIdList{};
          pas::WideString DocumentsPath{};
-@@ -532,7 +566,13 @@
+@@ -532,7 +567,13 @@
      void CreateStartupLogFile() {
          pas::WideString FileName{};
          FileName = pas::concat_wide({GR_Main::GetGameUserDirectory(), u"########.log"});
@@ -1137,7 +1138,7 @@
          pas::text_open(SessionLog, 3, false);
          pas::text_writeln(SessionLog, "Start"_a, false);
          pas::text_close(SessionLog, false);
-@@ -616,54 +656,36 @@
+@@ -616,54 +657,36 @@
      }
  
      void InitializePlatformRuntimeAndMainWindow() {
@@ -1218,7 +1219,7 @@
          MessageText::QuestMessages = pas::construct_call<MessageText::TQuestMessages>(MessageText::TQuestMessages_Create);
      }
  
-@@ -789,9 +811,10 @@
+@@ -789,9 +812,10 @@
              LanguageInstallConfig = nullptr;
          }
          aPacket::FinalizePackageCollection();
@@ -1231,7 +1232,7 @@
      }
  
      // Requires a WOW64 process and the filesystem-redirection and extended registry APIs.
-@@ -826,55 +849,25 @@
+@@ -826,55 +850,25 @@
      }
  
      void ApplyMainWindowGeometry() {
@@ -1303,7 +1304,7 @@
      }
  
      void LoadDatConfigAndModOverrides() {
-@@ -1022,6 +1015,7 @@
+@@ -1022,6 +1016,7 @@
          }
      }
  
@@ -1311,7 +1312,7 @@
      void InitializeRuntimeAndSettings() {
          pas::WideString ModuleName{};
          pas::WideString Text{};
-@@ -1047,80 +1041,44 @@
+@@ -1047,80 +1042,44 @@
          };
          StartupState = 0u;
          GR_Main::FinalizeRuntimeAndSettings();
@@ -1428,7 +1429,7 @@
              UserSettingsConfig->LoadFromTextFileWithEncodingProbe(Text.pchar(), true);
              UserSettingsConfig->AddParam(u"CurrentVersion"_wref.get(), GameVersionText);
              UserSettingsConfig->AddParam(u"VideoMemSizeLimit"_wref.get(), u"256"_wref.get());
-@@ -1178,7 +1136,7 @@
+@@ -1178,7 +1137,7 @@
          if (UserSettingsConfig->CountParamsByPath(u"MultiThread"_wref.get()) > 0) {
              GlobalsV::MultiThreadEnabled = GI_Main::ParseEnabledNameGI(pas::view(UserSettingsConfig->GetParamByPathOrMarker(u"MultiThread"_wref.get())));
          }
@@ -1437,7 +1438,7 @@
          PathGrowEnabled = true;
          if (UserSettingsConfig->CountParams(u"PathGrow"_wref.get()) > 0) {
              PathGrowEnabled = GI_Main::ParseEnabledNameGI(pas::view(EC_Str::TrimWideString(UserSettingsConfig->GetParamByPathOrMarker(u"PathGrow"_wref.get()))));
-@@ -1272,6 +1230,28 @@
+@@ -1272,6 +1231,28 @@
          if (GlobalsV::RobotSoundVolume < 0.0L) {
              GlobalsV::RobotSoundVolume = 0.0f;
          }
@@ -1466,7 +1467,7 @@
          if (!GR_Main::IsInstallFeatureEnabled(u"Sound"_wref.get())) {
              GlobalsV::SoundEnabled = false;
          }
-@@ -1307,6 +1287,14 @@
+@@ -1307,6 +1288,14 @@
          }
          if (GlobalsV::RobotMusicVolume < 0.0L) {
              GlobalsV::RobotMusicVolume = 0.0f;
@@ -1481,7 +1482,7 @@
          }
          if (!GR_Main::IsInstallFeatureEnabled(u"Music"_wref.get())) {
              GlobalsV::MusicEnabled = false;
-@@ -1352,7 +1340,7 @@
+@@ -1352,7 +1341,7 @@
          ScreenCenterY = static_cast<std::uint32_t>(GameScreenHeight) >> 1;
          GR_Main::ShowAndFocusMainWindow();
          if (!ShowSystemMouse) {
@@ -1490,7 +1491,7 @@
          }
          GR_Main::AppendLogLineThreadSafe(static_cast<pas::AnsiString>(pas::concat_wide({u"Sound=", EC_Str::BoolToWideString(GlobalsV::SoundEnabled)})));
          GR_Main::AppendLogLineThreadSafe(static_cast<pas::AnsiString>(pas::concat_wide({u"Music=", EC_Str::BoolToWideString(GlobalsV::MusicEnabled)})));
-@@ -1413,6 +1401,7 @@
+@@ -1413,6 +1402,7 @@
              BuildVersionMismatch = true;
          }
          std::uint8_t SavedChecksumFailed = CCInterface->GetResourceChecksumFailed();
@@ -1498,7 +1499,7 @@
          Text = u"ll"_w;
          Text = pas::concat_wide({u".d", Text});
          ModuleName = pas::concat_wide({EC_Str::DecodeTextW(u"sotoenalm^_^aucah"_w), Text});
-@@ -1439,6 +1428,7 @@
+@@ -1439,6 +1429,7 @@
          VerifyStartupModuleChecksum();
          ModuleName = pas::concat_wide({ExtraText, EC_Str::DecodeTextW(u"veohrablissufainlae"_w), Text});
          VerifyStartupModuleChecksum();
@@ -1506,7 +1507,7 @@
          CCInterface->SetResourceChecksumFailed(SavedChecksumFailed);
      }
  
-@@ -1477,7 +1467,11 @@
+@@ -1477,7 +1468,11 @@
              pas::free(UserSettingsConfig);
              UserSettingsConfig = nullptr;
          }
@@ -1518,7 +1519,7 @@
          WideCaseTable = nullptr;
      }
  
-@@ -1795,6 +1789,12 @@
+@@ -1795,6 +1790,12 @@
      }
  
      void GR_DXInit() {
@@ -1531,7 +1532,7 @@
          Direct3D9::IDirect3D9 cpp_result{};
          std::int32_t Code{};
          Direct3D9::IDirect3DSurface9 Surface{};
-@@ -2159,7 +2159,18 @@
+@@ -2159,7 +2160,18 @@
      }
  
      // Hardware mode ends/presents/restarts the scene; software mode draws the buffer texture unless OffscreenTexture is assigned.
@@ -1550,7 +1551,7 @@
          Direct3D9::IDirect3DTexture9 cpp_result{};
          Direct3D9::IDirect3DTexture9 cpp_result_2{};
          Direct3D9::IDirect3DTexture9 cpp_result_3{};
-@@ -2189,6 +2200,12 @@
+@@ -2189,6 +2201,12 @@
  
      // Method callback receives Context/EAX, Message/EDX, WParam/ECX and LParam on stack. Returns zero when exiting.
      std::int32_t GR_WinMessage(TWindowMessageCallbackGR Callback) {
@@ -1563,7 +1564,7 @@
          std::int32_t Result{};
          std::int32_t ContinueLoop{};
          Windows::TMsg Msg{};
-@@ -2252,7 +2269,37 @@
+@@ -2252,7 +2270,37 @@
                      Stage = 9;
                      WindowsSdk::DispatchMessageW(Msg);
                      Stage = 10;
@@ -1602,7 +1603,7 @@
                          Callback(Msg.message, Msg.wParam, Msg.lParam);
                      }
                  }
-@@ -2330,6 +2377,9 @@
+@@ -2330,6 +2378,9 @@
                  AuxRenderBuffer->ConvertToGrayscale();
              }
          }
@@ -1612,7 +1613,7 @@
      }
  
      void CopyBgraToRgb24(void* Dest, std::int32_t DestPitch, void* Source, std::int32_t SourcePitch, std::int32_t Width, std::int32_t Height) {
-@@ -2421,6 +2471,8 @@
+@@ -2421,6 +2472,8 @@
          }
      }
  
@@ -1621,7 +1622,7 @@
      // Tests bit 15 of GetAsyncKeyState.
      std::uint8_t IsVirtualKeyDown(std::int32_t Key) {
          return (WindowsSdk::GetAsyncKeyState(Key) & 0x00008000) == 0x00008000;
-@@ -2456,23 +2508,28 @@
+@@ -2456,23 +2509,28 @@
  
      // Appends a line to the session log and closes the file. The lock is not released if a write raises.
      void AppendLogLineThreadSafe(const pas::AnsiString& Text) {
@@ -1651,7 +1652,7 @@
          pas::text_assign(Log, "#####add.log"_a, false);
          if (!SysUtilsImports::FileExists("#####add.log"_a)) {
              pas::text_open(Log, 3, false);
-@@ -2481,7 +2538,6 @@
+@@ -2481,7 +2539,6 @@
          }
          pas::text_writeln(Log, Text, false);
          pas::text_close(Log, false);
@@ -1659,7 +1660,7 @@
      }
  
      // Appends only when #####add.log already exists; shares SessionLogLock and native unchecked TextFile I/O.
-@@ -2502,16 +2558,19 @@
+@@ -2502,16 +2559,19 @@
  
      // Appends without a newline, flushes and closes the file.
      void AppendLogTextThreadSafe(const pas::AnsiString& Text) {
@@ -1682,7 +1683,72 @@
      void LogMemoryUsage() {
          TMemoryStatusEx Status{};
          Status.Length = static_cast<std::int32_t>(sizeof(TMemoryStatusEx));
-@@ -3255,10 +3314,22 @@
+@@ -2730,8 +2790,64 @@
+         return Result;
+     }
+ 
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++    namespace {
++        namespace alpha_renderer = srhd_awa::platform::renderer_platform;
++        void CampaignAlphaReference(const alpha_renderer::CampaignAlphaRequest& r,void* dest,int pitch) {
++            using Mode=alpha_renderer::CampaignAlphaMode;
++            if(r.mode==Mode::Bgra) {
++                GR_Main::OKGR_AlphaSimpleBuf_Draw_16(dest,pitch,0,0,const_cast<void*>(r.source),r.source_pitch,r.source_x,r.source_y,r.width,r.height);
++            } else if(r.mode==Mode::Indexed) {
++                GR_Main::Ex_OKGR_AlphaSimpleBufPalAlpha_Draw_16(dest,pitch,0,0,const_cast<void*>(r.source),r.source_pitch,r.source_x,r.source_y,r.width,r.height,static_cast<GR_GraphBuf::PColorRGBA>(const_cast<void*>(r.palette)));
++            } else {
++                const auto* source=static_cast<const std::uint8_t*>(r.source)+std::size_t(r.source_y)*r.source_pitch+r.source_x;
++                pas::blend_palette16(source,dest,r.width,r.height,r.source_pitch-r.width,pitch-r.width*2,r.palette,GR_Main::Ex_OKGF_MulTable256x256(),true);
++            }
++        }
++        template<class DrawCpu> void RunCampaignAlpha(alpha_renderer::CampaignAlphaRequest request,DrawCpu draw_cpu) {
++            if(GlobalsV::HardwareRenderingEnabled || !ScreenRenderBuffer || request.destination!=ScreenRenderBuffer->Pixels ||
++               request.dest_pitch!=ScreenRenderBuffer->PitchBytes || !CurrentPixelFormat || CurrentPixelFormat->BytesPerPixel!=2 ||
++               CurrentPixelFormat->RedMask!=0xf800 || CurrentPixelFormat->GreenMask!=0x07e0 || CurrentPixelFormat->BlueMask!=0x001f ||
++               alpha_renderer::CurrentRgb565Screen()==GlobalsV::screenArcadeBattle || !alpha_renderer::LargeCampaignAlpha(request)) {
++                draw_cpu();return;
++            }
++            request.dest_width=ScreenRenderBuffer->Width;request.dest_height=ScreenRenderBuffer->Height;
++            request.reference_draw=CampaignAlphaReference;
++            const auto start=srhd_awa::platform::clock::Microseconds();
++            auto* presenter=alpha_renderer::CurrentRgb565Presenter();
++            const bool gpu=presenter && presenter->CampaignAlphaEnabled() && presenter->DrawCampaignAlpha(request);
++            if(!gpu)draw_cpu();
++            const auto now=srhd_awa::platform::clock::Microseconds();
++            struct Totals {std::uint64_t cpu_calls{},gpu_calls{},cpu_us{},gpu_us{},cpu_pixels{},gpu_pixels{};};
++            static std::array<Totals,3> totals{};
++            static auto window=start;
++            auto& t=totals[unsigned(request.mode)];const auto pixels=std::uint64_t(request.width)*request.height;
++            if(gpu){++t.gpu_calls;t.gpu_us+=now-start;t.gpu_pixels+=pixels;}
++            else{++t.cpu_calls;t.cpu_us+=now-start;t.cpu_pixels+=pixels;}
++            if(now-window>=5000000){
++                for(unsigned i=0;i<totals.size();++i){const auto& m=totals[i];if(!m.cpu_calls && !m.gpu_calls)continue;
++                    std::fprintf(stderr,"[CAMPAIGN_ALPHA] mode=%u cpu_calls=%llu gpu_calls=%llu cpu_us=%llu gpu_us=%llu cpu_pixels=%llu gpu_pixels=%llu\n",i,
++                        (unsigned long long)m.cpu_calls,(unsigned long long)m.gpu_calls,(unsigned long long)m.cpu_us,(unsigned long long)m.gpu_us,
++                        (unsigned long long)m.cpu_pixels,(unsigned long long)m.gpu_pixels);
++                }
++                window=now;totals={};
++            }
++        }
++    }
++#endif
++
+     void Ex_OKGR_AlphaSimpleBuf_Draw_16(void* Dest, std::int32_t DestPitch, std::int32_t DestX, std::int32_t DestY, void* Source, std::int32_t SourcePitch, std::int32_t SourceX, std::int32_t SourceY, std::int32_t Width, std::int32_t Height) {
+         try {
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++            if(SourcePitch>0 && SourceY>=0 && Height>0 && SourceY<=INT32_MAX-Height) {
++                alpha_renderer::CampaignAlphaRequest r;
++                r.destination=Dest;r.dest_pitch=DestPitch;r.dest_x=DestX;r.dest_y=DestY;
++                r.source=Source;r.source_pitch=SourcePitch;r.source_width=SourcePitch/4;r.source_height=SourceY+Height;
++                r.source_x=SourceX;r.source_y=SourceY;r.width=Width;r.height=Height;r.mode=alpha_renderer::CampaignAlphaMode::Bgra;
++                RunCampaignAlpha(r,[&]{GR_Main::OKGR_AlphaSimpleBuf_Draw_16(Dest,DestPitch,DestX,DestY,Source,SourcePitch,SourceX,SourceY,Width,Height);});
++                return;
++            }
++#endif
+             GR_Main::OKGR_AlphaSimpleBuf_Draw_16(Dest, DestPitch, DestX, DestY, Source, SourcePitch, SourceX, SourceY, Width, Height);
+         } catch (...) {
+             pas::raise(pas::make_exception<pas::Exception>("Error in OKGR_AlphaSimpleBuf_Draw_16"_a));
+@@ -3255,10 +3371,22 @@
      }
  
      void Ex_OKGF_Rescale(void* Dest, std::int32_t Width, std::int32_t Height, std::int32_t DestPitch, void* Source, std::int32_t SourceWidth, std::int32_t SourceHeight, std::int32_t SourcePitch, std::int32_t BytesPerPixel, std::int32_t Filter) {
@@ -1707,7 +1773,45 @@
          }
      }
  
-@@ -3671,15 +3742,23 @@
+@@ -3553,6 +3681,16 @@
+             Height -= SourceY;
+             Y = Clip.Top;
+         }
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++        if(Source->BytesPerPixel==1 && Source->PaletteCount>=256){
++            alpha_renderer::CampaignAlphaRequest r;
++            r.destination=Dest;r.dest_pitch=DestPitch;r.dest_x=X;r.dest_y=Y;
++            r.source=Source->Pixels;r.source_pitch=Source->PitchBytes;r.source_width=Source->Width;r.source_height=Source->Height;
++            r.source_x=SourceX;r.source_y=SourceY;r.width=Width;r.height=Height;r.palette=Source->Palette;r.mode=alpha_renderer::CampaignAlphaMode::Indexed;
++            RunCampaignAlpha(r,[&]{GR_Main::Ex_OKGR_AlphaSimpleBufPalAlpha_Draw_16(Dest,DestPitch,X,Y,Source->Pixels,Source->PitchBytes,SourceX,SourceY,Width,Height,Source->Palette);});
++            return;
++        }
++#endif
+         GR_Main::Ex_OKGR_AlphaSimpleBufPalAlpha_Draw_16(Dest, DestPitch, X, Y, Source->Pixels, Source->PitchBytes, SourceX, SourceY, Width, Height, Source->Palette);
+     }
+ 
+@@ -3580,6 +3718,20 @@
+             Height -= SourceY;
+             Y = Clip.Top;
+         }
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++        if(CurrentPixelFormat->TotalChannelBits==16 && Source->BytesPerPixel==1 && Source->PaletteCount>=256){
++            alpha_renderer::CampaignAlphaRequest r;
++            r.destination=Dest;r.dest_pitch=DestPitch;r.dest_x=X;r.dest_y=Y;
++            r.source=Source->Pixels;r.source_pitch=Source->PitchBytes;r.source_width=Source->Width;r.source_height=Source->Height;
++            r.source_x=SourceX;r.source_y=SourceY;r.width=Width;r.height=Height;r.palette=Source->Palette;r.mode=alpha_renderer::CampaignAlphaMode::Atmosphere;
++            RunCampaignAlpha(r,[&]{
++                auto* source=static_cast<std::uint8_t*>(Source->Pixels)+SourceY*Source->PitchBytes+SourceX;
++                auto* dest=static_cast<std::uint8_t*>(Dest)+Y*DestPitch+X*2;
++                BitmapPorts::BlendPalette16(source,dest,Width,Height,Source->PitchBytes-Width,DestPitch-Width*2,Source->Palette,GR_Main::Ex_OKGF_MulTable256x256(),true);
++            });
++            return;
++        }
++#endif
+         void* SourcePixels = SourceY * Source->PitchBytes + static_cast<std::uint8_t*>(Source->Pixels) + SourceX;
+         Dest = Y * DestPitch + static_cast<std::uint8_t*>(Dest) + X * 2;
+         std::int32_t SourceSkip = Source->PitchBytes - Width;
+@@ -3671,15 +3823,23 @@
      }
  
      std::int32_t PAS_STDCALL OKGF_ZLib_Compress(void* Dest, void* Source, std::int32_t SourceSize, std::int32_t Mode) {
@@ -1731,7 +1835,7 @@
      }
  
      std::int32_t PAS_STDCALL GlobalMemoryStatusEx(TMemoryStatusEx& Status) {
-@@ -3701,15 +3780,23 @@
+@@ -3701,15 +3861,23 @@
      }
  
      EC_OKGF::POkgfReadContext OKGF_ReadStart_Buf(void* Source, std::int32_t SourceSize, std::int32_t& Width, std::int32_t& Height) {
@@ -1755,7 +1859,7 @@
      }
  
      EC_OKGF::POkgfReadContext OKGF_ReadStartPal_Buf(void* Source, std::int32_t SourceSize, std::int32_t& Width, std::int32_t& Height, std::int32_t& PaletteCount, std::int32_t& BytesPerPixel) {
-@@ -3996,9 +4083,13 @@
+@@ -3996,9 +4164,13 @@
      }
  
      void OKGR_Copy_XY_XY_WORD(void* Dest, std::int32_t DestPitch, std::int32_t DestX, std::int32_t DestY, void* Source, std::int32_t SourcePitch, std::int32_t SourceX, std::int32_t SourceY, std::int32_t Width, std::int32_t Height) {
@@ -1769,7 +1873,7 @@
      }
  
      void OKGR_PalCopy_XY_XY_WORD(void* Dest, std::int32_t DestPitch, std::int32_t DestX, std::int32_t DestY, void* Source, std::int32_t SourcePitch, std::int32_t SourceX, std::int32_t SourceY, void* Palette, std::int32_t Width, std::int32_t Height) {
-@@ -4032,9 +4123,13 @@
+@@ -4032,9 +4204,13 @@
      }
  
      void OKGR_Fill_WORD(void* Pixels, std::int32_t Pitch, std::int32_t Width, std::int32_t Height, std::uint16_t Color) {
@@ -1783,7 +1887,7 @@
      }
  
      void OKGF_ConvertRGBto565(void* Source, void* Dest, std::int32_t Pitch, std::int32_t Width, std::int32_t Height) {
-@@ -4056,9 +4151,13 @@
+@@ -4056,9 +4232,13 @@
      }
  
      void OKGF_Convert565toBGRA(void* Source, std::int32_t SourcePitch, void* Dest, std::int32_t DestPitch, std::int32_t Width, std::int32_t Height) {
@@ -1797,7 +1901,7 @@
      }
  
      void OKGF_Convert_8888to565(void* Dest, std::int32_t DestPitch, std::int32_t DestX, std::int32_t DestY, void* Source, std::int32_t SourcePitch, std::int32_t SourceX, std::int32_t SourceY, std::int32_t Width, std::int32_t Height) {
-@@ -4110,9 +4209,13 @@
+@@ -4110,9 +4290,13 @@
      }
  
      void OKGR_PixelAlpha_16(void* Pixel, std::uint16_t Color, std::uint8_t Alpha) {
@@ -1811,7 +1915,7 @@
      }
  
      std::int32_t OKGR_Line_Clip(pas::Var<std::int32_t> X1, pas::Var<std::int32_t> Y1, pas::Var<std::int32_t> X2, pas::Var<std::int32_t> Y2, const WindowsSdk::TRect& Clip) {
-@@ -4207,17 +4310,27 @@
+@@ -4207,17 +4391,27 @@
  
      // Cdecl triangle ABI verified at native caller.
      void OKGF_Triangle_16(void* Pixels, std::int32_t Pitch, std::int32_t X1, std::int32_t Y1, std::uint32_t Color1, std::int32_t X2, std::int32_t Y2, std::uint32_t Color2, std::int32_t X3, std::int32_t Y3, std::uint32_t Color3, WindowsSdk::PRect Clip) {

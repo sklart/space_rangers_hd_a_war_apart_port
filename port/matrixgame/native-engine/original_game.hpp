@@ -21,6 +21,7 @@ struct NativeGameOptions {
     output_paths::Layout output_layout = output_paths::Layout::Legacy;
     bool arcade_gpu_polygons{};
     bool campaign_gpu_planets{};
+    bool campaign_gpu_alpha{};
 };
 struct OriginalGameOptions {
     void* module{};void* window{};

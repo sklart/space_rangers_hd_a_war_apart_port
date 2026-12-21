@@ -25,7 +25,7 @@
 #include "material_shaders.hpp"
 #include "gamma_shaders.hpp"
 #include "../deko/gamma_program.hpp"
-#include "../deko/campaign_planet_compute.hpp"
+#include "../deko/campaign_compute.hpp"
 #include "staging_draw.hpp"
 #include "native_device_state.hpp"
 #include "native_presentation.hpp"
@@ -250,7 +250,7 @@ std::intptr_t SwitchWindow::DefaultMessage(std::uint32_t,std::uintptr_t,std::int
 struct DekoDevice::Impl: presentation::Driver {
     SwitchWindow& window;
     dk::UniqueDevice device;
-    std::unique_ptr<CampaignPlanetCompute> campaign_planet_compute;
+    std::unique_ptr<CampaignCompute> campaign_compute;
     dk::UniqueQueue queue;
     WindowRect extent,baseline_extent;
     std::uint32_t baseline_interval{};BqRect baseline_crop{};
@@ -1590,8 +1590,14 @@ bool DekoDevice::HasNativeFrame()const noexcept{return bool(impl_->frame);}
 void DekoDevice::DispatchCampaignPlanet(std::span<const std::uint32_t> input,std::span<std::uint32_t> output,unsigned pairs,unsigned height){
     auto& v=*impl_;
     if(v.frame || v.recording || !v.Healthy())throw Unsupported("campaign planet compute requires idle graphics device");
-    if(!v.campaign_planet_compute)v.campaign_planet_compute=std::make_unique<CampaignPlanetCompute>(v.device);
-    v.campaign_planet_compute->Dispatch(input,output,pairs,height);
+    if(!v.campaign_compute)v.campaign_compute=std::make_unique<CampaignCompute>(v.device);
+    v.campaign_compute->Dispatch(CampaignComputeProgram::Planet,input,output,pairs,height);
+}
+void DekoDevice::DispatchCampaignAlpha(std::span<const std::uint32_t> input,std::span<std::uint32_t> output,unsigned pairs,unsigned height){
+    auto& v=*impl_;
+    if(v.frame || v.recording || !v.Healthy())throw Unsupported("campaign alpha compute requires idle graphics device");
+    if(!v.campaign_compute)v.campaign_compute=std::make_unique<CampaignCompute>(v.device);
+    v.campaign_compute->Dispatch(CampaignComputeProgram::Alpha,input,output,pairs,height);
 }
 bool DekoDevice::PrepareLoadingProgress(){
     auto& v=*impl_;

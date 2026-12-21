@@ -40,7 +40,7 @@ struct NativeRangersInterface::State {
   caller=std::make_unique<RangersCallerPresentation>(*window,device,RangersCallerPresentation::AcquireWindow{},[window]{
    platform3g::CheckDeviceResult(static_cast<platform3g::DeviceResult>(window->LastVisibilityRestoreResult()),"Rangers caller window visibility restore");
   });
-  canvas=std::make_unique<NativeRangersCanvas>(*deko, input.arcade_gpu_polygons, input.campaign_gpu_planets);
+  canvas=std::make_unique<NativeRangersCanvas>(*deko, input.arcade_gpu_polygons, input.campaign_gpu_planets, input.campaign_gpu_alpha);
 #endif
   run=std::make_unique<NativeRangersRunBinding>(input);BuildTable();
  }

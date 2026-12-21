@@ -5,6 +5,8 @@
 #include <EGL/eglext.h>
 #include <GL/glcorearb.h>
 #include "campaign_planet_packet.hpp"
+#include "campaign_alpha_packet.hpp"
+#include "pixels.hpp"
 #include "okgf.h"
 #include <array>
 #include <cassert>
@@ -21,16 +23,52 @@ GLuint Compile(const char* path) {
     GLint ok=0;glGetShaderiv(shader,GL_COMPILE_STATUS,&ok);if(!ok){char msg[4096];glGetShaderInfoLog(shader,sizeof(msg),nullptr,msg);std::puts(msg);}assert(ok);
     const auto program=glCreateProgram();glAttachShader(program,shader);glLinkProgram(program);glGetProgramiv(program,GL_LINK_STATUS,&ok);assert(ok);glDeleteShader(shader);return program;
 }
-void Dispatch(GLuint program,matrixgame::campaign_planet::Packet& packet){
+template<class Packet> void Dispatch(GLuint program,Packet& packet){
     GLuint buffers[2];glGenBuffers(2,buffers);glUseProgram(program);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER,buffers[0]);glBufferData(GL_SHADER_STORAGE_BUFFER,packet.input.size()*4,packet.input.data(),GL_STATIC_DRAW);glBindBufferBase(GL_SHADER_STORAGE_BUFFER,0,buffers[0]);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER,buffers[1]);glBufferData(GL_SHADER_STORAGE_BUFFER,packet.output.size()*4,packet.output.data(),GL_DYNAMIC_COPY);glBindBufferBase(GL_SHADER_STORAGE_BUFFER,1,buffers[1]);
     glDispatchCompute((packet.pairs+7)/8,(packet.height+7)/8,1);glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT|GL_BUFFER_UPDATE_BARRIER_BIT);
     glGetBufferSubData(GL_SHADER_STORAGE_BUFFER,0,packet.output.size()*4,packet.output.data());assert(glGetError()==GL_NO_ERROR);glDeleteBuffers(2,buffers);
 }
+unsigned TestAlpha(GLuint program){
+    using namespace platform::renderer_platform;
+    constexpr int W=33,H=17,Pitch=40,S=29,SH=16,BgraPitch=124,IndexedPitch=32;
+    std::array<std::uint8_t,BgraPitch*SH> bgra{};
+    std::array<std::uint8_t,IndexedPitch*SH> indices{};
+    std::array<std::uint8_t,256*4> palette{};
+    for(unsigned i=0;i<256;++i){palette[i*4]=(i*73+17)&255;palette[i*4+1]=(i*23+31)&255;palette[i*4+2]=(i*131+3)&255;palette[i*4+3]=i;}
+    for(int y=0;y<SH;++y)for(int x=0;x<S;++x){const unsigned n=unsigned(y*S+x);indices[y*IndexedPitch+x]=std::uint8_t(n);for(unsigned c=0;c<3;++c)bgra[y*BgraPitch+4*x+c]=std::uint8_t(n*17+c*31);bgra[y*BgraPitch+4*x+3]=std::uint8_t(n);}
+    const auto* table=OKGF_MulTable256x256();
+    unsigned cases=0;
+    for(auto mode:{CampaignAlphaMode::Bgra,CampaignAlphaMode::Indexed,CampaignAlphaMode::Atmosphere})
+    for(int width:{1,3,17,28})for(int sourceOffset:{0,1}){
+        std::array<std::uint16_t,Pitch*H> actual{},expected{};
+        for(unsigned i=0;i<actual.size();++i)actual[i]=expected[i]=std::uint16_t(i*1237+123);
+        CampaignAlphaRequest r;
+        r.destination=actual.data();r.dest_width=W;r.dest_height=H;r.dest_pitch=Pitch*2;r.dest_x=3;r.dest_y=1;
+        r.source=mode==CampaignAlphaMode::Bgra?bgra.data():indices.data();r.source_width=S;r.source_height=SH;
+        r.source_pitch=mode==CampaignAlphaMode::Bgra?BgraPitch:IndexedPitch;r.source_x=sourceOffset;r.source_y=1;r.width=width;r.height=15;
+        r.palette=mode==CampaignAlphaMode::Bgra?nullptr:palette.data();r.mode=mode;
+        if(mode==CampaignAlphaMode::Bgra)OKGR_AlphaSimpleBuf_Draw_16(expected.data(),Pitch*2,3,1,bgra.data(),BgraPitch,sourceOffset,1,width,15);
+        else if(mode==CampaignAlphaMode::Indexed)OKGR_AlphaSimpleBufPalAlpha_Draw_16(expected.data(),Pitch*2,3,1,indices.data(),IndexedPitch,sourceOffset,1,width,15,palette.data());
+        else pas::blend_palette16(indices.data()+IndexedPitch+sourceOffset,expected.data()+Pitch+3,width,15,IndexedPitch-width,Pitch*2-width*2,palette.data(),table,true);
+        matrixgame::campaign_alpha::Packet packet;assert(packet.Build(r));
+        auto reference=packet.output;const int refPitch=packet.pairs*4;
+        if(mode==CampaignAlphaMode::Bgra)OKGR_AlphaSimpleBuf_Draw_16(reference.data(),refPitch,0,0,bgra.data(),BgraPitch,sourceOffset,1,width,15);
+        else if(mode==CampaignAlphaMode::Indexed)OKGR_AlphaSimpleBufPalAlpha_Draw_16(reference.data(),refPitch,0,0,indices.data(),IndexedPitch,sourceOffset,1,width,15,palette.data());
+        else pas::blend_palette16(indices.data()+IndexedPitch+sourceOffset,reference.data(),width,15,IndexedPitch-width,refPitch-width*2,palette.data(),table,true);
+        Dispatch(program,packet);assert(packet.output==reference);packet.Publish(r);
+        assert(actual==expected);
+        r.source=actual.data();r.source_width=W;r.source_height=H;r.source_pitch=Pitch*2;r.source_x=3;r.source_y=1;
+        assert(!packet.Build(r)); // Aliasing retains the original ordered CPU path.
+        ++cases;
+    }
+    CampaignAlphaRequest threshold;threshold.mode=CampaignAlphaMode::Bgra;threshold.width=255;threshold.height=256;assert(!LargeCampaignAlpha(threshold));threshold.width=256;assert(LargeCampaignAlpha(threshold));
+    return cases;
+}
 }
 int main(int argc,char** argv){
-    assert(argc==2);auto platformDisplay=reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(eglGetProcAddress("eglGetPlatformDisplayEXT"));assert(platformDisplay);
+    assert(argc==3);auto platformDisplay=reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(eglGetProcAddress("eglGetPlatformDisplayEXT"));assert(platformDisplay);
     const auto display=platformDisplay(EGL_PLATFORM_SURFACELESS_MESA,EGL_DEFAULT_DISPLAY,nullptr);EGLint major,minor;assert(eglInitialize(display,&major,&minor));assert(eglBindAPI(EGL_OPENGL_API));
     const EGLint attrs[]{EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_BIT,EGL_NONE};EGLConfig cfg;EGLint count;assert(eglChooseConfig(display,attrs,&cfg,1,&count)&&count);
     const EGLint ctxattrs[]{EGL_CONTEXT_MAJOR_VERSION,4,EGL_CONTEXT_MINOR_VERSION,5,EGL_CONTEXT_OPENGL_PROFILE_MASK,EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,EGL_NONE};
@@ -66,6 +104,8 @@ int main(int argc,char** argv){
         }
         if(actual!=expected){for(unsigned i=0;i<actual.size();++i)if(actual[i]!=expected[i]){std::fprintf(stderr,"mismatch case=%u pixel=%u actual=%04x expected=%04x\n",cases,i,actual[i],expected[i]);break;}return 1;}++cases;
     }
-    glDeleteProgram(program);eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);eglDestroyContext(display,context);eglTerminate(display);
+    glDeleteProgram(program);const auto alphaProgram=Compile(argv[2]);const auto alphaCases=TestAlpha(alphaProgram);glDeleteProgram(alphaProgram);
+    std::printf("PASS %u full framebuffer equality alpha cases: BGRA, indexed, atmosphere, pitch, clipping and alias fallback\n",alphaCases);
+    eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);eglDestroyContext(display,context);eglTerminate(display);
     std::printf("PASS %u full framebuffer equality cases: all three OKGF variants, clouds, clipping, pitch and odd widths\n",cases);
 }

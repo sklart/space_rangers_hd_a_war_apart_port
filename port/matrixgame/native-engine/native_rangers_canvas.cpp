@@ -7,6 +7,7 @@
 #include "native_texture.hpp"
 #include "native_surfaces.hpp"
 #include "campaign_planet_packet.hpp"
+#include "campaign_alpha_packet.hpp"
 #include "native_profile_clock.hpp"
 #include "native_diagnostic_journal.hpp"
 #include "transition_backend.hpp"
@@ -25,6 +26,10 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
  bool arcade_gpu_polygons;
  bool campaign_gpu_planets;
  campaign_planet::Packet planet_packet;
+ bool campaign_gpu_alpha;
+ campaign_alpha::Packet alpha_packet;
+ std::array<unsigned,3> alpha_validation_remaining{3,3,3};
+ std::array<bool,3> alpha_failed{};
  unsigned planet_validation_remaining=3;
  profile_clock::Timestamp perf_start{},perf_previous_frame{};
  std::uint64_t perf_frames{},perf_copy_us{},perf_present_us{},perf_total_us{};
@@ -44,9 +49,52 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   }
  } texture;
  renderer::Rgb565PresentationScope registration;
- explicit Impl(p::DekoDevice& d, bool arcade_gpu, bool campaign_gpu):device(d),arcade_gpu_polygons(arcade_gpu),campaign_gpu_planets(campaign_gpu),registration(*this){}
+ explicit Impl(p::DekoDevice& d, bool arcade_gpu, bool campaign_gpu, bool alpha_gpu):device(d),arcade_gpu_polygons(arcade_gpu),campaign_gpu_planets(campaign_gpu),campaign_gpu_alpha(alpha_gpu),registration(*this){}
  bool ArcadePolygonsEnabled() const noexcept override {return arcade_gpu_polygons;}
  bool CampaignPlanetsEnabled() const noexcept override {return campaign_gpu_planets;}
+ bool CampaignAlphaEnabled() const noexcept override {return campaign_gpu_alpha;}
+ bool DrawCampaignAlpha(const renderer::CampaignAlphaRequest& request) override {
+  const auto mode=unsigned(request.mode);
+  if(!campaign_gpu_alpha || mode>=alpha_failed.size() || alpha_failed[mode] || device.HasNativeFrame() || !renderer::LargeCampaignAlpha(request))return false;
+  try {
+   const auto start=profile_clock::Now();
+   if(!alpha_packet.Build(request))return false;
+   const bool verify=alpha_validation_remaining[mode]!=0 && request.reference_draw;
+   auto reference=verify?alpha_packet.output:std::vector<std::uint32_t>{};
+   const auto packed=profile_clock::Now();
+   device.DispatchCampaignAlpha(alpha_packet.input,alpha_packet.output,alpha_packet.pairs,alpha_packet.height);
+   const auto dispatched=profile_clock::Now();
+   if(verify){
+    request.reference_draw(request,reference.data(),alpha_packet.pairs*4);
+    if(reference!=alpha_packet.output)throw std::runtime_error("alpha compute RGB565 reference mismatch");
+    --alpha_validation_remaining[mode];
+    std::fprintf(stderr,"[CAMPAIGN_ALPHA_GPU] mode=%u reference_match remaining=%u\n",mode,alpha_validation_remaining[mode]);
+   }
+   const auto before_publish=profile_clock::Now();
+   alpha_packet.Publish(request);
+   const auto end=profile_clock::Now();
+   struct Totals {std::uint64_t calls{},pack_us{},dispatch_us{},publish_us{},input_bytes{},output_bytes{},pixels{};};
+   static std::array<Totals,3> totals{};
+   static auto window=start;
+   auto& t=totals[mode];++t.calls;
+   t.pack_us+=profile_clock::ElapsedMicroseconds(start,packed);t.dispatch_us+=profile_clock::ElapsedMicroseconds(packed,dispatched);
+   t.publish_us+=profile_clock::ElapsedMicroseconds(before_publish,end);t.input_bytes+=alpha_packet.input.size()*4ull;
+   t.output_bytes+=alpha_packet.output.size()*4ull;t.pixels+=std::uint64_t(request.width)*request.height;
+   if(profile_clock::HasElapsedMilliseconds(window,end,5000)){
+    for(unsigned i=0;i<totals.size();++i){const auto& m=totals[i];if(!m.calls)continue;
+     std::fprintf(stderr,"[CAMPAIGN_ALPHA_GPU] mode=%u calls=%llu pack_us=%llu dispatch_us=%llu publish_us=%llu input_bytes=%llu output_bytes=%llu pixels=%llu\n",
+        i,(unsigned long long)m.calls,(unsigned long long)m.pack_us,(unsigned long long)m.dispatch_us,(unsigned long long)m.publish_us,
+        (unsigned long long)m.input_bytes,(unsigned long long)m.output_bytes,(unsigned long long)m.pixels);
+    }
+    window=end;totals={};
+   }
+   return true;
+  }catch(const std::exception& error){
+   alpha_failed[mode]=true;
+   std::fprintf(stderr,"[CAMPAIGN_RENDERER] GPU alpha mode=%u disabled: %s\n",mode,error.what());
+   return false;
+  }
+ }
  bool DrawCampaignPlanet(const renderer::CampaignPlanetRequest& request) override {
   if(!campaign_gpu_planets || device.HasNativeFrame())return false;
   try {
@@ -236,6 +284,6 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   return {true,true,true,ow,oh,plan.x,plan.y,plan.draw_width,plan.draw_height};
  }
 };
-NativeRangersCanvas::NativeRangersCanvas(p::DekoDevice& device,bool arcade_gpu,bool campaign_gpu):impl_(std::make_unique<Impl>(device,arcade_gpu,campaign_gpu)){}
+NativeRangersCanvas::NativeRangersCanvas(p::DekoDevice& device,bool arcade_gpu,bool campaign_gpu,bool alpha_gpu):impl_(std::make_unique<Impl>(device,arcade_gpu,campaign_gpu,alpha_gpu)){}
 NativeRangersCanvas::~NativeRangersCanvas()=default;
 }

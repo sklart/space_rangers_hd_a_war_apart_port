@@ -39,16 +39,18 @@ if(MATRIXGAME_DEVKITPRO)
             "${PORT_ROOT}/tools/matrixgame_gamma_shader_build.py" VERBATIM)
     add_custom_target(matrixgame-gamma-shaders DEPENDS "${MATRIXGAME_MATERIAL_SHADER_DIR}/gamma_shaders.hpp")
     add_dependencies(matrixgame-material-combiner matrixgame-gamma-shaders)
-    target_sources(matrixgame-material-combiner PRIVATE "${MATRIXGAME_MATERIAL_DIR}/campaign_planet_compute.cpp")
-    add_custom_command(OUTPUT "${MATRIXGAME_MATERIAL_SHADER_DIR}/campaign_planet_shader.hpp"
-        "${MATRIXGAME_MATERIAL_SHADER_DIR}/campaign_planet.comp.dksh"
-        "${MATRIXGAME_MATERIAL_SHADER_DIR}/campaign-planet-shader-build.json"
-        COMMAND "${Python3_EXECUTABLE}" "${PORT_ROOT}/tools/campaign_planet_shader_build.py"
-            --sdk "${MATRIXGAME_DEVKITPRO}" --output "${MATRIXGAME_MATERIAL_SHADER_DIR}"
-        DEPENDS "${MATRIXGAME_MATERIAL_DIR}/campaign_planet.comp.glsl"
-            "${PORT_ROOT}/tools/campaign_planet_shader_build.py" VERBATIM)
-    add_custom_target(matrixgame-campaign-planet-shader DEPENDS "${MATRIXGAME_MATERIAL_SHADER_DIR}/campaign_planet_shader.hpp")
-    add_dependencies(matrixgame-material-combiner matrixgame-campaign-planet-shader)
+    target_sources(matrixgame-material-combiner PRIVATE "${MATRIXGAME_MATERIAL_DIR}/campaign_compute.cpp")
+    foreach(program planet alpha)
+        add_custom_command(OUTPUT "${MATRIXGAME_MATERIAL_SHADER_DIR}/campaign_${program}_shader.hpp"
+            "${MATRIXGAME_MATERIAL_SHADER_DIR}/campaign_${program}.comp.dksh"
+            "${MATRIXGAME_MATERIAL_SHADER_DIR}/campaign-${program}-shader-build.json"
+            COMMAND "${Python3_EXECUTABLE}" "${PORT_ROOT}/tools/campaign_compute_shader_build.py"
+                --program "${program}" --sdk "${MATRIXGAME_DEVKITPRO}" --output "${MATRIXGAME_MATERIAL_SHADER_DIR}"
+            DEPENDS "${MATRIXGAME_MATERIAL_DIR}/campaign_${program}.comp.glsl"
+                "${PORT_ROOT}/tools/campaign_compute_shader_build.py" VERBATIM)
+        add_custom_target(matrixgame-campaign-${program}-shader DEPENDS "${MATRIXGAME_MATERIAL_SHADER_DIR}/campaign_${program}_shader.hpp")
+        add_dependencies(matrixgame-material-combiner matrixgame-campaign-${program}-shader)
+    endforeach()
 endif()
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     set(MATRIXGAME_MATERIAL_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/material-callbacks")
