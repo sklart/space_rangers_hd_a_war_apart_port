@@ -2,8 +2,10 @@
 #include "campaign_compute.hpp"
 #include "campaign_planet_shader.hpp"
 #include "campaign_alpha_shader.hpp"
+#include "campaign_sprite_shader.hpp"
 #include <cstring>
 #include <stdexcept>
+#include <switch.h>
 namespace srhd_awa::matrixgame {
 namespace {
 constexpr std::uint32_t CommandBytes=DK_MEMBLOCK_ALIGNMENT*16;
@@ -20,11 +22,12 @@ CampaignCompute::CampaignCompute(dk::Device device):device_(device){
     if(!commands_ || !queue_)throw std::runtime_error("campaign compute queue unavailable");
 }
 dk::Shader& CampaignCompute::Shader(CampaignComputeProgram program){
-    auto& selected=program==CampaignComputeProgram::Planet?planet_:alpha_;
+    auto& selected=program==CampaignComputeProgram::Planet?planet_:program==CampaignComputeProgram::Alpha?alpha_:sprite_;
     if(!selected.code){
         const auto bytes=program==CampaignComputeProgram::Planet
             ?std::span<const std::uint8_t>(campaign_planet_compiled::shader)
-            :std::span<const std::uint8_t>(campaign_alpha_compiled::shader);
+            :program==CampaignComputeProgram::Alpha?std::span<const std::uint8_t>(campaign_alpha_compiled::shader)
+            :std::span<const std::uint8_t>(campaign_sprite_compiled::shader);
         auto code=dk::MemBlockMaker{device_,Align(bytes.size()+DK_SHADER_CODE_UNUSABLE_SIZE)}
             .setFlags(DkMemBlockFlags_CpuUncached|DkMemBlockFlags_GpuCached|DkMemBlockFlags_Code).create();
         if(!code)throw std::bad_alloc();
@@ -41,21 +44,82 @@ void CampaignCompute::Reserve(dk::UniqueMemBlock& memory,std::uint32_t& capacity
     auto next=dk::MemBlockMaker{device_,size}.setFlags(flags).create();
     if(!next)throw std::bad_alloc();memory=std::move(next);capacity=size;
 }
-void CampaignCompute::Dispatch(CampaignComputeProgram program,std::span<const std::uint32_t> input,std::span<std::uint32_t> output,unsigned pairs,unsigned height){
-    if(!pairs || !height || input.empty() || output.size()!=std::size_t(pairs)*height || queue_.isInErrorState())throw std::runtime_error("campaign compute dispatch unavailable");
-    Reserve(input_,input_capacity_,input.size_bytes(),DkMemBlockFlags_CpuUncached|DkMemBlockFlags_GpuCached);
-    Reserve(output_,output_capacity_,output.size_bytes(),DkMemBlockFlags_CpuUncached|DkMemBlockFlags_GpuUncached);
-    std::memcpy(input_.getCpuAddr(),input.data(),input.size_bytes());
-    std::memcpy(output_.getCpuAddr(),output.data(),output.size_bytes());
+std::span<std::uint32_t> CampaignCompute::PrepareInput(std::size_t words){
+    input_words_=0;
+    if(!words || words>UINT32_MAX/sizeof(std::uint32_t) || !queue_ || queue_.isInErrorState())throw std::runtime_error("campaign compute input unavailable");
+    Reserve(input_,input_capacity_,words*sizeof(std::uint32_t),DkMemBlockFlags_CpuCached|DkMemBlockFlags_GpuCached);
+    input_words_=words;
+    return {static_cast<std::uint32_t*>(input_.getCpuAddr()),words};
+}
+std::span<std::uint32_t> CampaignCompute::PrepareOutput(std::size_t words){
+    output_words_=0;
+    if(!words || words>UINT32_MAX/sizeof(std::uint32_t) || !queue_ || queue_.isInErrorState())throw std::runtime_error("campaign compute output unavailable");
+    Reserve(output_,output_capacity_,words*sizeof(std::uint32_t),DkMemBlockFlags_CpuUncached|DkMemBlockFlags_GpuUncached);
+    output_words_=words;
+    return {static_cast<std::uint32_t*>(output_.getCpuAddr()),words};
+}
+void CampaignCompute::Dispatch(CampaignComputeProgram program,std::span<const std::uint32_t> input,unsigned pairs,unsigned height){
+    if(output_words_!=std::size_t(pairs)*height || !output_)throw std::runtime_error("campaign compute output unavailable");
+    const auto output_bytes=std::uint32_t(output_words_*sizeof(std::uint32_t));
+    DispatchBuffer(program,input,pairs,height,output_.getGpuAddr(),output_bytes);
+}
+void CampaignCompute::DispatchBuffer(CampaignComputeProgram program,std::span<const std::uint32_t> input,unsigned pairs,unsigned height,DkGpuAddr output,std::uint32_t output_bytes){
+    if(!pairs || !height || input.empty() || input.size()!=input_words_ || !input_ || input.data()!=input_.getCpuAddr() ||
+       !queue_ || queue_.isInErrorState())throw std::runtime_error("campaign compute dispatch unavailable");
+    input_words_=output_words_=0;
+    // The CPU writes the packet through a cached mapping; publish it before
+    // invalidating GPU caches and starting the compute pass.
+    if(input_.flushCpuCache(0,std::uint32_t(input.size_bytes()))!=DkResult_Success)throw std::runtime_error("campaign compute input cache flush failed");
     commands_.clear();commands_.addMemory(command_memory_,0,CommandBytes);
     commands_.barrier(DkBarrier_Full,DkInvalidateFlags_L2Cache|DkInvalidateFlags_Shader);
     commands_.bindShaders(DkStageFlag_Compute,{&Shader(program)});
     commands_.bindStorageBuffer(DkStage_Compute,0,input_.getGpuAddr(),std::uint32_t(input.size_bytes()));
-    commands_.bindStorageBuffer(DkStage_Compute,1,output_.getGpuAddr(),std::uint32_t(output.size_bytes()));
-    commands_.dispatchCompute((pairs+7)/8,(height+7)/8,1);
+    commands_.bindStorageBuffer(DkStage_Compute,1,output,output_bytes);
+    const bool row_owned=program==CampaignComputeProgram::Sprite && (input[9]&0x80000000u);
+    commands_.dispatchCompute(row_owned?1:(pairs+7)/8,(height+7)/8,1);
     commands_.barrier(DkBarrier_Full,DkInvalidateFlags_L2Cache);
     queue_.submitCommands(commands_.finishList());queue_.flush();queue_.waitIdle();
-    if(queue_.isInErrorState())throw std::runtime_error("campaign compute queue failed");
-    std::memcpy(output.data(),output_.getCpuAddr(),output.size_bytes());
+    if(queue_.isInErrorState()){
+        // Close the failed channel before the CPU restores any in-place pixels.
+        queue_=nullptr;
+        throw std::runtime_error("campaign compute queue failed");
+    }
+}
+void* CampaignCompute::AllocateFrame(const void* owner,int width,int height,int pitch){
+    if(!owner || frame_owner_ || width<=0 || height<=0 || width>8192 || height>8192 ||
+       pitch!=width*2 || pitch%4 || std::uint64_t(pitch)*height>64*1024*1024)return nullptr;
+    // Keep CPU rasterization cached and GPU writes directly visible in RAM,
+    // as with the previous compute output buffer.
+    Reserve(frame_,frame_capacity_,std::size_t(pitch)*height,DkMemBlockFlags_CpuCached|DkMemBlockFlags_GpuUncached);
+    frame_owner_=owner;frame_width_=width;frame_height_=height;frame_pitch_=pitch;
+    return frame_.getCpuAddr();
+}
+bool CampaignCompute::ReleaseFrame(const void* owner,const void* pixels)noexcept{
+    if(!frame_owner_ || frame_owner_!=owner || !frame_ || frame_.getCpuAddr()!=pixels)return false;
+    // Keep the allocation until the graphics and compute queues have retired.
+    frame_owner_=nullptr;frame_width_=frame_height_=frame_pitch_=0;
+    return true;
+}
+bool CampaignCompute::MatchesFrame(const void* pixels,int width,int height,int pitch)noexcept{
+    return frame_owner_ && frame_ && frame_.getCpuAddr()==pixels && frame_width_==width && frame_height_==height && frame_pitch_==pitch;
+}
+DkGpuAddr CampaignCompute::FrameSource(const void* pixels,int width,int height,int pitch){
+    if(!MatchesFrame(pixels,width,height,pitch))return DK_GPU_ADDR_INVALID;
+    armDCacheFlush(frame_.getCpuAddr(),std::size_t(pitch)*height);
+    return frame_.getGpuAddr();
+}
+void CampaignCompute::DispatchFrame(CampaignComputeProgram program,std::span<const std::uint32_t> input,
+                                   const void* pixels,int width,int height,const CampaignFrameLayout& layout){
+    if(!MatchesFrame(pixels,width,height,layout.pitch) || layout.left<0 || layout.top<0 || layout.width<=0 || layout.height<=0 ||
+       std::int64_t(layout.left)+layout.width>width || std::int64_t(layout.top)+layout.height>height)
+        throw std::invalid_argument("campaign frame region unavailable");
+    auto* region=static_cast<std::byte*>(frame_.getCpuAddr())+layout.FirstByte();
+    const auto bytes=layout.LastByte()-layout.FirstByte();
+    // CPU writes are visible to the GPU and no dirty CPU lines remain while
+    // compute owns the words. No caller accesses this mapping until waitIdle.
+    armDCacheFlush(region,bytes);
+    try {DispatchBuffer(program,input,layout.Pairs(),layout.height,frame_.getGpuAddr(),std::uint32_t(layout.pitch*height));}
+    catch(...){armDCacheFlush(region,bytes);throw;}
+    armDCacheFlush(region,bytes);
 }
 }

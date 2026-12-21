@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Приёмка на Nintendo Switch · 0.1.3-campaign5</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0 auto; padding: 1.25rem; max-width: 52rem; line-height: 1.5; }
+  h1 { line-height: 1.15; }
+  code { overflow-wrap: anywhere; }
+  fieldset { margin: 0 0 1rem; border: 1px solid GrayText; border-radius: .6rem; padding: .8rem 1rem; }
+  legend { font-weight: 650; }
+  fieldset p { margin: .15rem 0 .65rem; }
+  .options, .fields, .actions { display: flex; flex-wrap: wrap; gap: .55rem 1rem; }
+  .options label { display: inline-flex; gap: .35rem; align-items: center; cursor: pointer; min-height: 2rem; }
+  .fields label { display: grid; flex: 1 1 11rem; gap: .2rem; }
+  details { margin-top: .65rem; }
+  summary { cursor: pointer; }
+  textarea, input, select, button { font: inherit; }
+  textarea { box-sizing: border-box; width: 100%; margin-top: .35rem; padding: .4rem; }
+  input[type=text], select { min-width: 0; padding: .35rem; }
+  button { padding: .45rem .8rem; cursor: pointer; }
+  #message { min-height: 1.5rem; }
+</style>
+</head>
+<body>
+<h1>Проверка кампании и боёв на GPU</h1>
+<p>Кандидат <strong>0.1.3-campaign5</strong> · Build ID <code>ab4a5d69b2a3782ed6fa56889c7c0119b2b354c3</code></p>
+<p>Выберите один вариант на шаг. Если всё прошло, пояснение можно оставить пустым. При сбое достаточно указать, на каком действии он возник. <a href="../../docs/CONTROLS.md">Управление</a></p>
+<p><strong>Файлы для Switch</strong> · <a href="../../dist/switch-0.1.3-campaign5/Space%20Rangers%20HD.nro">NRO</a> · <a href="arcade-polygon-renderer.txt" download>GPU аркады</a> · <a href="campaign-planet-renderer.txt" download>GPU планет</a> · <a href="campaign-alpha-renderer.txt" download>GPU изображений</a> · <a href="campaign-sprite-renderer.txt" download>GPU спрайтов и кораблей</a> · <a href="campaign-frame-renderer.txt" download>Общая поверхность кадра</a></p>
+<form id="form">
+  <fieldset>
+    <legend>Условия прогона</legend>
+    <div class="fields">
+      <label>Режим консоли
+        <select name="mode">
+          <option value="">Не указан</option><option>Портативный</option><option>Док-станция</option><option>Оба</option>
+        </select>
+      </label>
+      <label>Модель Switch <input name="console" type="text" placeholder="Например, OLED"></label>
+    </div>
+  </fieldset>
+  <div id="steps"></div>
+  <p id="progress"></p>
+  <div class="actions">
+    <button id="copy" type="button">Скопировать отчёт</button>
+    <button id="download" type="button">Скачать TXT</button>
+  </div>
+  <p id="message" role="status"></p>
+  <textarea id="preview" aria-label="Текст отчёта" rows="9" readonly hidden></textarea>
+</form>
+<p>К отчёту можно приложить <code>manifest.json</code>, <code>logs/stdout.log</code> и <code>logs/stderr.log</code>. Скопируйте журналы до следующего запуска игры.</p>
+<script>
+const build = 'ab4a5d69b2a3782ed6fa56889c7c0119b2b354c3';
+const steps = [
+  [
+    "0",
+    "Подготовка к единому прогону",
+    "До запуска замените NRO на 0.1.3-campaign5 и поместите пять файлов профилей GPU со значением gpu в config/ порта. Запустите приложение через homebrew menu в режиме Application. Остальные проверки выполните последовательно, прежде чем закрывать игру."
+  ],
+  [
+    "1",
+    "Имя персонажа",
+    "Откройте новую игру с русским языком. Проверьте сгенерированное имя. Введите кириллическое имя и вновь откройте настройки новой игры."
+  ],
+  [
+    "2",
+    "Настройки",
+    "В списке настроек двигайте фокус крестовиной вниз до конца и обратно. Проверьте, что выделение остаётся на экране. В кампании нажмите R3 и проверьте выбор Hybrid и Cursor."
+  ],
+  [
+    "2а",
+    "GPU в кампании",
+    "Загрузите существующее сохранение. В системе с несколькими видимыми планетами 2–3 минуты перемещайте камеру и меняйте масштаб. Проверьте вращение поверхности, облака, атмосферу, корабли, прозрачность, анимированные изображения и интерфейс после открытия и закрытия окон. Откройте галактическую карту и вернитесь к кораблю. Отметьте рывки и любые графические артефакты. Сохраните игру и проверьте загрузку. FPS, результаты сравнения GPU с CPU и объём исключённых промежуточных копий записываются автоматически. Если тестировали campaign4, повторите маршрут в той же системе и при том же масштабе.",
+    ["Система (если известно)", "Когда заметили просадку или артефакты"]
+  ],
+  [
+    "2а1",
+    "Общая поверхность игрового кадра",
+    "В кампании последовательно откройте карту, торговлю или станцию, настройки и журнал, вернитесь к кораблю, измените масштаб, сделайте снимок экрана и сохранение. Проверьте отсутствие следов предыдущего кадра, смещённых строк, мерцания и искажений на краях. Перейдите в HOME и возобновите игру. Затем продолжите проверки аркады и планетарных боёв. В stderr.log должны появиться CAMPAIGN_FRAME_GPU allocation=shared и direct_uploads, а при работе GPU-проходов — program и reference_match. Журналы приложите к отчёту.",
+    ["При каком действии обнаружены артефакты", "При каком действии появились тормоза"]
+  ],
+  [
+    "2б1",
+    "Пакетный рендеринг кораблей и эффектов",
+    "В населённой системе приблизьте несколько кораблей. Наблюдайте за поворотами, наложением изображений, хвостами и анимацией. Проверьте отсутствие мерцания, прямоугольников, неправильной прозрачности и нарушений глубины. При возможности начните космический бой и оцените плавность при множестве объектов. Приложите stdout.log и stderr.log. В них записываются активный режим, число обработанных GPU/CPU пакетов и число изображений кораблей.",
+    ["Система и приблизительное число кораблей", "Когда заметили просадку или артефакты"]
+  ],
+  [
+    "2б",
+    "FPS в аркадном бою",
+    "Запустите аркадный бой из главного меню до тяжёлого планетарного боя. Поиграйте 2–3 минуты: маневрируйте, стреляйте, переключайте оружие L/R и постарайтесь попасть в сцену с несколькими противниками, взрывами и эффектами. Проверьте автопилот по «−», возвращение к управлению стиком, оба курка, паузу и возобновление боя. Оцените плавность, задержку управления и отображение полигонов карты: границы, цвета, прозрачность, отсутствие мерцания и артефактов. Если возникнут сильные тормоза, по возможности продолжите в той же сцене ещё 30 секунд. FPS, режим GPU и время отрисовки полигонов записываются автоматически. Если появились артефакты, приложите снимок экрана. Укажите арену и момент просадки, если заметили её.",
+    [
+      "Название арены (если известно)",
+      "Когда заметили просадку"
+    ]
+  ],
+  [
+    "3",
+    "Управление боем",
+    "В режиме командования сведите и разведите два пальца. Проверьте, что после отпускания пальцев не появляется лишний приказ. Наведите указатель на своего робота и нажмите A. Для добавления второго удерживайте ZL при нажатии и отпускании A."
+  ],
+  [
+    "4",
+    "Тяжёлый бой из главного меню",
+    "Запустите ту же большую карту, если помните её название. В присланном кеше обнаружены карты Training и Desert1_3e. На протяжении 2–5 минут перемещайте камеру между участками карты и проверьте ручное управление роботом через X. Если FPS резко упадёт, по возможности оставьте игру в той же сцене ещё на 30 секунд.",
+    [
+      "Название карты (если известно)",
+      "Когда заметили просадку"
+    ]
+  ],
+  [
+    "5",
+    "Завершение и повторный бой",
+    "Выйдите из боя и запустите ещё один бой. Если из-за тормозов потребуется закрыть игру через HOME, укажите это."
+  ],
+  [
+    "6",
+    "Журналы и каталоги",
+    "Скопируйте logs/stdout.log и logs/stderr.log после завершения проверки. Память и FPS измеряются автоматически. Проверьте, что сохранения доступны из save, а кеш боёв появился в cache/matrixgame. Убедитесь, что в config/ остались пять файлов профилей GPU. При наличии config/Save или старого runtime/matrixgame отметьте это."
+  ]
+];
+const options = ['Прошло', 'Есть проблема', 'Пропущено', 'Неприменимо'];
+const form = document.querySelector('#form');
+const preview = document.querySelector('#preview');
+const message = document.querySelector('#message');
+const storageKey = 'srhd-switch-acceptance-' + build;
+
+function field(name, label) {
+  const wrapper = document.createElement('label');
+  wrapper.textContent = label;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.name = name;
+  wrapper.append(input);
+  return wrapper;
+}
+
+for (const [id, title, instruction, measurements = []] of steps) {
+  const block = document.createElement('fieldset');
+  const legend = document.createElement('legend');
+  legend.textContent = id + '. ' + title;
+  const hint = document.createElement('p');
+  hint.textContent = instruction;
+  const choices = document.createElement('div');
+  choices.className = 'options';
+  for (const option of options) {
+    const label = document.createElement('label');
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'step-' + id;
+    radio.value = option;
+    label.append(radio, option);
+    choices.append(label);
+  }
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = measurements.length ? 'Показания или пояснение' : 'Добавить пояснение';
+  const fields = document.createElement('div');
+  fields.className = 'fields';
+  measurements.forEach((label, index) => fields.append(field('measure-' + id + '-' + index, label)));
+  const note = document.createElement('textarea');
+  note.rows = 2;
+  note.name = 'note-' + id;
+  note.setAttribute('aria-label', 'Пояснение к шагу ' + id);
+  note.placeholder = 'Например, после HOME пропал звук';
+  details.append(summary, fields, note);
+  block.append(legend, hint, choices, details);
+  document.querySelector('#steps').append(block);
+}
+
+function answers() {
+  return Object.fromEntries(new FormData(form));
+}
+
+function report() {
+  const data = answers();
+  const lines = ['Проверка Nintendo Switch · 0.1.3-campaign5', 'Build ID ' + build];
+  if (data.mode || data.console.trim()) lines.push([data.mode, data.console.trim()].filter(Boolean).join(' · '));
+  lines.push('');
+  for (const [id, title, , measurements = []] of steps) {
+    lines.push(id + '. ' + title + ' — ' + (data['step-' + id] || 'Без отметки'));
+    measurements.forEach((label, index) => {
+      const value = data['measure-' + id + '-' + index].trim();
+      if (value) lines.push('   ' + label + ' — ' + value);
+    });
+    const note = data['note-' + id].trim();
+    if (note) lines.push('   ' + note.replaceAll('\n', '\n   '));
+  }
+  return lines.join('\n') + '\n';
+}
+
+function refresh() {
+  const data = answers();
+  const marked = steps.filter(([id]) => data['step-' + id]).length;
+  document.querySelector('#progress').textContent = 'Отмечено ' + marked + ' из ' + steps.length;
+  if (!preview.hidden) preview.value = report();
+  try { localStorage.setItem(storageKey, JSON.stringify(data)); } catch {}
+}
+
+try {
+  const stored = JSON.parse(localStorage.getItem(storageKey) || '{}');
+  for (const [name, value] of Object.entries(stored)) {
+    const control = form.elements.namedItem(name);
+    if (control) control.value = value;
+  }
+} catch {}
+form.addEventListener('input', refresh);
+form.addEventListener('submit', event => event.preventDefault());
+refresh();
+
+document.querySelector('#copy').addEventListener('click', async () => {
+  const value = report();
+  try {
+    await navigator.clipboard.writeText(value);
+    message.textContent = 'Отчёт скопирован.';
+  } catch {
+    preview.value = value;
+    preview.hidden = false;
+    preview.focus();
+    preview.select();
+    message.textContent = 'Текст выделен. Нажмите Ctrl+C или скачайте TXT.';
+  }
+});
+document.querySelector('#download').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob(['\ufeff', report()], { type: 'text/plain;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'Switch-0.1.3-campaign5.txt';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  message.textContent = 'Отчёт подготовлен к скачиванию.';
+});
+</script>
+</body>
+</html>

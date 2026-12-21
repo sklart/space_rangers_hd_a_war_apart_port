@@ -40,7 +40,7 @@ if(MATRIXGAME_DEVKITPRO)
     add_custom_target(matrixgame-gamma-shaders DEPENDS "${MATRIXGAME_MATERIAL_SHADER_DIR}/gamma_shaders.hpp")
     add_dependencies(matrixgame-material-combiner matrixgame-gamma-shaders)
     target_sources(matrixgame-material-combiner PRIVATE "${MATRIXGAME_MATERIAL_DIR}/campaign_compute.cpp")
-    foreach(program planet alpha)
+    foreach(program planet alpha sprite)
         add_custom_command(OUTPUT "${MATRIXGAME_MATERIAL_SHADER_DIR}/campaign_${program}_shader.hpp"
             "${MATRIXGAME_MATERIAL_SHADER_DIR}/campaign_${program}.comp.dksh"
             "${MATRIXGAME_MATERIAL_SHADER_DIR}/campaign-${program}-shader-build.json"

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "campaign_planet_packet.hpp"
+#include "campaign_destination.hpp"
 #include "okgf.h"
 #include <algorithm>
 #include <array>
@@ -9,21 +10,23 @@
 #include <stdexcept>
 namespace srhd_awa::matrixgame::campaign_planet {
 namespace {
-constexpr unsigned HeaderWords=32, RowWords=4, LayerWords=6;
+constexpr unsigned HeaderWords=36, RowWords=4, LayerWords=6;
 constexpr std::size_t MaxWords=8*1024*1024;
 constexpr std::uint8_t cosine_light[4096]={
 #include "../../../upstream/okgf/src/tables/planet_light_table.inc"
 };
-unsigned Append(std::vector<std::uint32_t>& data,const void* bytes,std::size_t size){
-    const auto count=(size+3)/4;
-    if(count>MaxWords-data.size())throw std::length_error("planet compute storage budget");
-    const auto offset=unsigned(data.size());data.resize(data.size()+count);
-    if(size)std::memcpy(data.data()+offset,bytes,size);
-    return offset;
+constexpr std::size_t PaletteBytes=256*64*sizeof(std::uint16_t);
+std::size_t WordCount(std::size_t bytes){return (bytes+3)/4;}
+unsigned Append(std::span<std::uint32_t> data,std::size_t& offset,const void* bytes,std::size_t size){
+    const auto start=offset;
+    if(size%4)data[start+WordCount(size)-1]=0;
+    std::memcpy(data.data()+start,bytes,size);
+    offset+=WordCount(size);
+    return unsigned(start)*4;
 }
 }
-bool Packet::Build(const platform::renderer_platform::CampaignPlanetRequest& r){
-    input.clear();output.clear();left=top=width=height=pairs=0;
+bool Packet::Plan(const platform::renderer_platform::CampaignPlanetRequest& r){
+    input_words=0;rows_.clear();left=top=width=height=pairs=0;
     if(!r.pixels || !r.geometry || !r.light || r.width<=0 || r.height<=0 || r.width>8192 || r.height>8192 || r.pitch<r.width*2 ||
        !r.layer_count || r.layer_count>r.layers.size() || r.width_mask>=8192 || (r.width_mask&(r.width_mask+1)))return false;
     const auto& g=*static_cast<const OkgfPlanetTemplate*>(r.geometry);
@@ -36,9 +39,9 @@ bool Packet::Build(const platform::renderer_platform::CampaignPlanetRequest& r){
     if(l>=rr || t>=bb)return true;
     left=int(l);top=int(t);width=int(rr-l);height=int(bb-t);pairs=(width+1)/2;
     if(std::size_t(pairs)*height>MaxWords)return false;
-    input.resize(HeaderWords+std::size_t(height)*RowWords);
-    input[0]=width;input[1]=height;input[2]=pairs;input[3]=r.layer_count;input[4]=HeaderWords;input[6]=r.width_mask;
-    int min_source=std::numeric_limits<int>::max(),max_source=-1;
+    rows_.resize(height);
+    input_words=HeaderWords+std::size_t(height)*RowWords;
+    min_source_=std::numeric_limits<int>::max();max_source_=-1;
     for(int y=0;y<height;++y){
         const auto row=int(t-miny)+y;const auto& line=g.scanlines[row];
         if(line.pixel_count<0 || line.pixel_count>g.width || line.left_alpha_count<0 || line.opaque_count<0 ||
@@ -49,39 +52,66 @@ bool Packet::Build(const platform::renderer_platform::CampaignPlanetRequest& r){
         const auto light_y=std::int64_t(light.origin_y)+g.origin_y+row;
         const auto light_x=std::int64_t(light.origin_x)+line.dest_x;
         if(!line.samples || line.source_y<0 || light_y<0 || light_y>=light.height || light_x+first<0 || light_x+end>light.width)return false;
-        if(std::size_t(end-first)>MaxWords-input.size())return false;
-        const auto at=HeaderWords+std::size_t(y)*RowWords;
-        input[at]=unsigned(x+first-l);input[at+1]=unsigned(end-first);input[at+2]=unsigned(input.size());input[at+3]=unsigned(line.source_y);
-        min_source=std::min(min_source,line.source_y);max_source=std::max(max_source,line.source_y);
-        const auto* light_row=light.pixels+std::size_t(light_y)*light.pitch_bytes;
-        for(int i=int(first);i<end;++i){
-            const auto& sample=line.samples[i];
-            if(sample.edge_alpha63>63)return false;
-            const bool edge=i<line.left_alpha_count || i>=line.left_alpha_count+line.opaque_count;
-            const unsigned bucket=light_row[light_x+i]>>2;
-            input.push_back(unsigned(sample.source_x)|(unsigned(sample.edge_alpha63)<<16)|(unsigned(edge)<<22)|(bucket<<23));
-        }
+        if(std::size_t(end-first)>MaxWords-input_words)return false;
+        rows_[y]={int(first),int(end-first),int(x+first-l),row,int(light_y),input_words};
+        input_words+=std::size_t(end-first);
+        min_source_=std::min(min_source_,line.source_y);max_source_=std::max(max_source_,line.source_y);
     }
-    if(max_source<0){input.clear();width=height=pairs=0;return true;}
-    input[5]=Append(input,cosine_light,sizeof(cosine_light))*4;
+    if(max_source_<0){input_words=0;width=height=pairs=0;return true;}
+    light_table_offset_=input_words;
+    if(WordCount(sizeof(cosine_light))>MaxWords-input_words)return false;
+    input_words+=WordCount(sizeof(cosine_light));
     for(unsigned i=0;i<r.layer_count;++i){
         const auto& layer=r.layers[i];const unsigned bytes=layer.variant==2?1:2;
         if(!layer.pixels || !layer.palette || layer.variant<2 || layer.variant>4 || layer.bytes_per_pixel!=int(bytes) ||
-           layer.width<=int(r.width_mask) || layer.height<=max_source || layer.pitch<int((r.width_mask+1)*bytes))return false;
-        const auto size=std::uint64_t(max_source-min_source+1)*layer.pitch;
+           layer.width<=int(r.width_mask) || layer.height<=max_source_ || layer.pitch<int((r.width_mask+1)*bytes))return false;
+        const auto size=std::uint64_t(max_source_-min_source_+1)*layer.pitch;
         if(size>4*MaxWords)return false;
-        const auto at=8+i*LayerWords;
-        input[at]=Append(input,static_cast<const std::uint8_t*>(layer.pixels)+std::size_t(min_source)*layer.pitch,size)*4;
-        input[at+1]=layer.pitch;input[at+2]=min_source;input[at+3]=std::uint32_t(layer.map_offset);input[at+4]=layer.variant;
-        input[at+5]=Append(input,layer.palette,256*64*sizeof(std::uint16_t))*4;
+        const auto words=WordCount(size)+WordCount(PaletteBytes);
+        if(words>MaxWords-input_words)return false;
+        input_words+=words;
     }
-    output.resize(std::size_t(pairs)*height);
-    const auto* pixels=static_cast<const std::byte*>(r.pixels);
-    for(int y=0;y<height;++y)std::memcpy(output.data()+std::size_t(y)*pairs,pixels+std::size_t(top+y)*r.pitch+std::size_t(left)*2,std::size_t(width)*2);
     return true;
 }
-void Packet::Publish(const platform::renderer_platform::CampaignPlanetRequest& r)const{
-    auto* pixels=static_cast<std::byte*>(r.pixels);
-    for(int y=0;y<height;++y)std::memcpy(pixels+std::size_t(top+y)*r.pitch+std::size_t(left)*2,output.data()+std::size_t(y)*pairs,std::size_t(width)*2);
+bool Packet::Pack(const platform::renderer_platform::CampaignPlanetRequest& r,std::span<std::uint32_t> input)const{
+    if(input.size()!=input_words || !input_words)return false;
+    const auto& g=*static_cast<const OkgfPlanetTemplate*>(r.geometry);
+    const auto& light=*static_cast<const OkgfLightBuffer*>(r.light);
+    std::fill_n(input.begin(),HeaderWords+std::size_t(height)*RowWords,0);
+    input[0]=width;input[1]=height;input[2]=pairs;input[3]=r.layer_count;input[4]=HeaderWords;input[6]=r.width_mask;
+    for(int y=0;y<height;++y){
+        const auto& row=rows_[y];
+        if(!row.count)continue;
+        const auto& line=g.scanlines[row.geometry_y];
+        const auto at=HeaderWords+std::size_t(y)*RowWords;
+        input[at]=row.dest_x;input[at+1]=row.count;input[at+2]=unsigned(row.offset);input[at+3]=line.source_y;
+        const auto* light_row=light.pixels+std::size_t(row.light_y)*light.pitch_bytes;
+        const auto light_x=std::int64_t(light.origin_x)+line.dest_x;
+        for(int i=0;i<row.count;++i){
+            const auto index=row.first+i;
+            const auto& sample=line.samples[index];
+            if(sample.edge_alpha63>63)return false;
+            const bool edge=index<line.left_alpha_count || index>=line.left_alpha_count+line.opaque_count;
+            const unsigned bucket=light_row[light_x+index]>>2;
+            input[row.offset+i]=unsigned(sample.source_x)|(unsigned(sample.edge_alpha63)<<16)|(unsigned(edge)<<22)|(bucket<<23);
+        }
+    }
+    auto offset=light_table_offset_;
+    input[5]=Append(input,offset,cosine_light,sizeof(cosine_light));
+    for(unsigned i=0;i<r.layer_count;++i){
+        const auto& layer=r.layers[i];
+        const auto size=std::size_t(max_source_-min_source_+1)*layer.pitch;
+        const auto at=8+i*LayerWords;
+        input[at]=Append(input,offset,static_cast<const std::uint8_t*>(layer.pixels)+std::size_t(min_source_)*layer.pitch,size);
+        input[at+1]=layer.pitch;input[at+2]=min_source_;input[at+3]=std::uint32_t(layer.map_offset);input[at+4]=layer.variant;
+        input[at+5]=Append(input,offset,layer.palette,PaletteBytes);
+    }
+    return offset==input.size();
+}
+void Packet::ReadDestination(const platform::renderer_platform::CampaignPlanetRequest& r,std::span<std::uint32_t> output)const{
+    campaign_destination::Read(output,r.pixels,r.pitch,left,top,width,height);
+}
+void Packet::Publish(const platform::renderer_platform::CampaignPlanetRequest& r,std::span<const std::uint32_t> output)const{
+    campaign_destination::Publish(output,r.pixels,r.pitch,left,top,width,height);
 }
 }

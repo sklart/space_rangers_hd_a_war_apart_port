@@ -22,6 +22,9 @@ struct NativeGameOptions {
     bool arcade_gpu_polygons{};
     bool campaign_gpu_planets{};
     bool campaign_gpu_alpha{};
+    bool campaign_gpu_sprites{};
+    bool campaign_gpu_frame{};
+    bool campaign_gpu_ui{};
 };
 struct OriginalGameOptions {
     void* module{};void* window{};

@@ -737,7 +737,15 @@ struct DekoDevice::Impl: presentation::Driver {
         texture_store=std::make_unique<native_texture::DekoTextureStore>(device,queue,texture_bytes);
         texture_session=std::make_shared<native_texture::Session>();
         const auto transfer=[this](const native_texture::Texture& t,std::span<const std::byte> pixels,int pitch){
-            try{auto image=texture_store->Upload(t,pixels,pitch);++diagnostics.session_uploads;return image;}
+            try{
+                auto direct_source=DK_GPU_ADDR_INVALID;
+                if(campaign_compute && t.external_canvas_pixels && !pixels.empty()){
+                    const auto& level=t.levels.front();
+                    if(pixels.size()>=std::size_t(pitch)*level.height)
+                        direct_source=campaign_compute->FrameSource(pixels.data(),level.width,level.height,pitch);
+                }
+                auto image=texture_store->Upload(t,pixels,pitch,direct_source);++diagnostics.session_uploads;return image;
+            }
             catch(const native_texture::ResidencyExhausted&){
                 if(SamplePressure(++diagnostics.texture_pressure_events)){
                 diagnostic::Record("pressure","texture.arena_exhausted","managed residency may reclaim unpinned images",native_texture::OutOfVideoMemory);
@@ -1587,17 +1595,52 @@ DeviceResult DekoDevice::NativeDrawIndexed(std::uint32_t kind,int base,std::uint
 void DekoDevice::SetVertexLayout(std::uint32_t fvf){(void)SetFixedVertexLayout(fvf);}
 void DekoDevice::Emit(const MeshRange& range){if(range.index_count%3)throw std::invalid_argument("original VO triangle count");(void)NativeDrawIndexed(4,range.base_vertex,range.minimum_vertex,range.vertex_count,range.first_index,range.index_count/3);}
 bool DekoDevice::HasNativeFrame()const noexcept{return bool(impl_->frame);}
-void DekoDevice::DispatchCampaignPlanet(std::span<const std::uint32_t> input,std::span<std::uint32_t> output,unsigned pairs,unsigned height){
+std::span<std::uint32_t> DekoDevice::PrepareCampaignInput(std::size_t words){
+    auto& v=*impl_;
+    if(v.frame || v.recording || !v.Healthy())throw Unsupported("campaign compute requires idle graphics device");
+    if(!v.campaign_compute)v.campaign_compute=std::make_unique<CampaignCompute>(v.device);
+    return v.campaign_compute->PrepareInput(words);
+}
+std::span<std::uint32_t> DekoDevice::PrepareCampaignOutput(std::size_t words){
+    auto& v=*impl_;
+    if(v.frame || v.recording || !v.Healthy())throw Unsupported("campaign compute requires idle graphics device");
+    if(!v.campaign_compute)v.campaign_compute=std::make_unique<CampaignCompute>(v.device);
+    return v.campaign_compute->PrepareOutput(words);
+}
+void DekoDevice::DispatchCampaignPlanet(std::span<const std::uint32_t> input,unsigned pairs,unsigned height){
     auto& v=*impl_;
     if(v.frame || v.recording || !v.Healthy())throw Unsupported("campaign planet compute requires idle graphics device");
-    if(!v.campaign_compute)v.campaign_compute=std::make_unique<CampaignCompute>(v.device);
-    v.campaign_compute->Dispatch(CampaignComputeProgram::Planet,input,output,pairs,height);
+    if(!v.campaign_compute)throw Unsupported("campaign compute output has not been prepared");
+    v.campaign_compute->Dispatch(CampaignComputeProgram::Planet,input,pairs,height);
 }
-void DekoDevice::DispatchCampaignAlpha(std::span<const std::uint32_t> input,std::span<std::uint32_t> output,unsigned pairs,unsigned height){
+void DekoDevice::DispatchCampaignAlpha(std::span<const std::uint32_t> input,unsigned pairs,unsigned height){
     auto& v=*impl_;
     if(v.frame || v.recording || !v.Healthy())throw Unsupported("campaign alpha compute requires idle graphics device");
+    if(!v.campaign_compute)throw Unsupported("campaign compute output has not been prepared");
+    v.campaign_compute->Dispatch(CampaignComputeProgram::Alpha,input,pairs,height);
+}
+void DekoDevice::DispatchCampaignSprites(std::span<const std::uint32_t> input,unsigned pairs,unsigned height){
+    auto& v=*impl_;
+    if(v.frame || v.recording || !v.Healthy() || !v.campaign_compute)throw Unsupported("campaign sprite compute requires prepared buffers and idle graphics device");
+    v.campaign_compute->Dispatch(CampaignComputeProgram::Sprite,input,pairs,height);
+}
+void* DekoDevice::AllocateCampaignFrame(const void* owner,int width,int height,int pitch){
+    auto& v=*impl_;
+    if(v.frame || v.recording || !v.Healthy())return nullptr;
     if(!v.campaign_compute)v.campaign_compute=std::make_unique<CampaignCompute>(v.device);
-    v.campaign_compute->Dispatch(CampaignComputeProgram::Alpha,input,output,pairs,height);
+    return v.campaign_compute->AllocateFrame(owner,width,height,pitch);
+}
+bool DekoDevice::ReleaseCampaignFrame(const void* owner,const void* pixels)noexcept{
+    auto& v=*impl_;return v.campaign_compute && v.campaign_compute->ReleaseFrame(owner,pixels);
+}
+bool DekoDevice::MatchesCampaignFrame(const void* pixels,int width,int height,int pitch)const noexcept{
+    auto& v=*impl_;return v.campaign_compute && v.campaign_compute->MatchesFrame(pixels,width,height,pitch);
+}
+void DekoDevice::DispatchCampaignFrame(CampaignComputeProgram program,std::span<const std::uint32_t> input,
+                                      const void* pixels,int width,int height,const CampaignFrameLayout& layout){
+    auto& v=*impl_;
+    if(v.frame || v.recording || !v.Healthy() || !v.campaign_compute)throw Unsupported("campaign frame compute requires idle graphics device");
+    v.campaign_compute->DispatchFrame(program,input,pixels,width,height,layout);
 }
 bool DekoDevice::PrepareLoadingProgress(){
     auto& v=*impl_;

@@ -37,11 +37,13 @@ std::uint64_t DekoTextureStore::Available()const noexcept{return arena_->residen
 std::uint64_t DekoTextureStore::Free()const noexcept{return arena_->residency.Free();}
 std::uint64_t DekoTextureStore::Capacity()const noexcept{return arena_->residency.Capacity();}
 std::shared_ptr<Image> DekoTextureStore::Upload(const Texture& texture,
-                                              std::span<const std::byte> canvas_pixels,int canvas_pitch){
+                                              std::span<const std::byte> canvas_pixels,int canvas_pitch,DkGpuAddr direct_source){
     const bool streamed=texture.external_canvas_pixels;
     ValidateUpload(texture,streamed);
     if(dkQueueIsInErrorState(queue_))throw std::runtime_error("native texture upload queue lost");
     const auto& top=texture.levels.front();
+    const bool direct=direct_source!=DK_GPU_ADDR_INVALID;
+    if(direct && (!streamed || texture.levels.size()!=1 || canvas_pitch!=int(top.pitch)))throw std::invalid_argument("native direct canvas layout");
     rangers_canvas::Plan canvas_plan{};
     if(streamed){
         canvas_plan=rangers_canvas::Layout(canvas_pitch,int(top.width),int(top.height),
@@ -51,7 +53,7 @@ std::shared_ptr<Image> DekoTextureStore::Upload(const Texture& texture,
     }else if(!canvas_pixels.empty())throw std::invalid_argument("native canvas pixels for an ordinary texture");
     const bool cache_staging=texture.streaming_canvas && texture.levels.size()==1 &&
         Align(std::size_t(top.pitch)*top.rows)<=MaxCachedCanvasStaging;
-    if(!cache_staging)canvas_staging_=nullptr;
+    if(!cache_staging || direct)canvas_staging_=nullptr;
     std::shared_ptr<ResidentImage> image;
     // Recorded and submitted packets own the exact image they reference.
     // The full-frame canvas can update its allocation after they retire.
@@ -79,22 +81,25 @@ std::shared_ptr<Image> DekoTextureStore::Upload(const Texture& texture,
     for(unsigned i=0;i<texture.levels.size();++i){const auto& level=texture.levels[i];
         const auto byte_count=std::size_t(level.pitch)*level.rows;
         const auto size=Align(byte_count);
-        if(canvas_staging_ && canvas_staging_.getSize()<size)canvas_staging_=nullptr;
-        auto staging=std::move(canvas_staging_);
-        if(!staging)staging=dk::MemBlockMaker{device_,size}.setFlags(DkMemBlockFlags_CpuUncached|DkMemBlockFlags_GpuCached).create();
-        if(!staging)throw std::bad_alloc();
-        if(streamed)
-            rangers_canvas::CopyRows(canvas_plan,canvas_pixels,canvas_pitch,
-                {static_cast<std::byte*>(staging.getCpuAddr()),byte_count},int(level.pitch));
-        else std::memcpy(staging.getCpuAddr(),level.bytes.data(),byte_count);
+        dk::UniqueMemBlock staging;
+        if(!direct){
+            if(canvas_staging_ && canvas_staging_.getSize()<size)canvas_staging_=nullptr;
+            staging=std::move(canvas_staging_);
+            if(!staging)staging=dk::MemBlockMaker{device_,size}.setFlags(DkMemBlockFlags_CpuUncached|DkMemBlockFlags_GpuCached).create();
+            if(!staging)throw std::bad_alloc();
+            if(streamed)
+                rangers_canvas::CopyRows(canvas_plan,canvas_pixels,canvas_pitch,
+                    {static_cast<std::byte*>(staging.getCpuAddr()),byte_count},int(level.pitch));
+            else std::memcpy(staging.getCpuAddr(),level.bytes.data(),byte_count);
+        }
         commands_.clear();commands_.addMemory(command_memory_,0,DK_MEMBLOCK_ALIGNMENT);
         dk::ImageView destination{image->image};destination.setMipLevels(i,1);
-        DkCopyBuf source{staging.getGpuAddr(),0,0};DkImageRect rect{0,0,0,level.width,level.height,1};
+        DkCopyBuf source{direct?direct_source:staging.getGpuAddr(),0,0};DkImageRect rect{0,0,0,level.width,level.height,1};
         commands_.barrier(DkBarrier_None,DkInvalidateFlags_L2Cache);
         commands_.copyBufferToImage(source,destination,rect);
         commands_.barrier(DkBarrier_Full,DkInvalidateFlags_Image|DkInvalidateFlags_L2Cache);
         SubmitAndWait(staging,"native texture upload queue lost","native texture upload queue error",image);
-        if(cache_staging)canvas_staging_=std::move(staging);
+        if(cache_staging && !direct)canvas_staging_=std::move(staging);
     }
     return image;
 }

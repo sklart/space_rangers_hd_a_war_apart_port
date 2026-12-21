@@ -1071,9 +1071,10 @@
              }
 --- a/GR_Main.cpp
 +++ b/GR_Main.cpp
-@@ -1,3 +1,24 @@
+@@ -1,3 +1,25 @@
 +#include "rgb565_presentation.hpp"
 +#include "campaign_alpha_request.hpp"
++#include "campaign_sprite_batch.hpp"
 +#include "rangers_ui_input.hpp"
 +#include "runtime_platform.hpp"
 +#include "renderer_platform.hpp"
@@ -1096,7 +1097,7 @@
  #include "layout/GR_Main.hpp"
  #include "types/Classes.hpp"
  #include "types/EC_File.hpp"
-@@ -44,6 +65,13 @@
+@@ -44,6 +66,13 @@
  #include "units/aMyFunction.hpp"
  #include "units/aPacket.hpp"
  
@@ -1110,7 +1111,7 @@
  namespace GR_Main {
      using TGetNativeSystemInfo = pas::StdcallProc<void(WindowsSdk::TSystemInfo&)>;
  
-@@ -508,6 +536,13 @@
+@@ -508,6 +537,13 @@
  
      // Returns a trailing directory separator.
      pas::WideString GetGameUserDirectory() {
@@ -1124,7 +1125,7 @@
          std::uint8_t* PathBuffer{};
          ShlObj::PItemIDList ItemIdList{};
          pas::WideString DocumentsPath{};
-@@ -532,7 +567,13 @@
+@@ -532,7 +568,13 @@
      void CreateStartupLogFile() {
          pas::WideString FileName{};
          FileName = pas::concat_wide({GR_Main::GetGameUserDirectory(), u"########.log"});
@@ -1138,7 +1139,7 @@
          pas::text_open(SessionLog, 3, false);
          pas::text_writeln(SessionLog, "Start"_a, false);
          pas::text_close(SessionLog, false);
-@@ -616,54 +657,36 @@
+@@ -616,54 +658,36 @@
      }
  
      void InitializePlatformRuntimeAndMainWindow() {
@@ -1219,7 +1220,7 @@
          MessageText::QuestMessages = pas::construct_call<MessageText::TQuestMessages>(MessageText::TQuestMessages_Create);
      }
  
-@@ -789,9 +812,10 @@
+@@ -789,9 +813,10 @@
              LanguageInstallConfig = nullptr;
          }
          aPacket::FinalizePackageCollection();
@@ -1232,7 +1233,7 @@
      }
  
      // Requires a WOW64 process and the filesystem-redirection and extended registry APIs.
-@@ -826,55 +850,25 @@
+@@ -826,55 +851,25 @@
      }
  
      void ApplyMainWindowGeometry() {
@@ -1304,7 +1305,7 @@
      }
  
      void LoadDatConfigAndModOverrides() {
-@@ -1022,6 +1016,7 @@
+@@ -1022,6 +1017,7 @@
          }
      }
  
@@ -1312,7 +1313,7 @@
      void InitializeRuntimeAndSettings() {
          pas::WideString ModuleName{};
          pas::WideString Text{};
-@@ -1047,80 +1042,44 @@
+@@ -1047,80 +1043,44 @@
          };
          StartupState = 0u;
          GR_Main::FinalizeRuntimeAndSettings();
@@ -1429,7 +1430,7 @@
              UserSettingsConfig->LoadFromTextFileWithEncodingProbe(Text.pchar(), true);
              UserSettingsConfig->AddParam(u"CurrentVersion"_wref.get(), GameVersionText);
              UserSettingsConfig->AddParam(u"VideoMemSizeLimit"_wref.get(), u"256"_wref.get());
-@@ -1178,7 +1137,7 @@
+@@ -1178,7 +1138,7 @@
          if (UserSettingsConfig->CountParamsByPath(u"MultiThread"_wref.get()) > 0) {
              GlobalsV::MultiThreadEnabled = GI_Main::ParseEnabledNameGI(pas::view(UserSettingsConfig->GetParamByPathOrMarker(u"MultiThread"_wref.get())));
          }
@@ -1438,7 +1439,7 @@
          PathGrowEnabled = true;
          if (UserSettingsConfig->CountParams(u"PathGrow"_wref.get()) > 0) {
              PathGrowEnabled = GI_Main::ParseEnabledNameGI(pas::view(EC_Str::TrimWideString(UserSettingsConfig->GetParamByPathOrMarker(u"PathGrow"_wref.get()))));
-@@ -1272,6 +1231,28 @@
+@@ -1272,6 +1232,28 @@
          if (GlobalsV::RobotSoundVolume < 0.0L) {
              GlobalsV::RobotSoundVolume = 0.0f;
          }
@@ -1467,7 +1468,7 @@
          if (!GR_Main::IsInstallFeatureEnabled(u"Sound"_wref.get())) {
              GlobalsV::SoundEnabled = false;
          }
-@@ -1307,6 +1288,14 @@
+@@ -1307,6 +1289,14 @@
          }
          if (GlobalsV::RobotMusicVolume < 0.0L) {
              GlobalsV::RobotMusicVolume = 0.0f;
@@ -1482,7 +1483,7 @@
          }
          if (!GR_Main::IsInstallFeatureEnabled(u"Music"_wref.get())) {
              GlobalsV::MusicEnabled = false;
-@@ -1352,7 +1341,7 @@
+@@ -1352,7 +1342,7 @@
          ScreenCenterY = static_cast<std::uint32_t>(GameScreenHeight) >> 1;
          GR_Main::ShowAndFocusMainWindow();
          if (!ShowSystemMouse) {
@@ -1491,7 +1492,7 @@
          }
          GR_Main::AppendLogLineThreadSafe(static_cast<pas::AnsiString>(pas::concat_wide({u"Sound=", EC_Str::BoolToWideString(GlobalsV::SoundEnabled)})));
          GR_Main::AppendLogLineThreadSafe(static_cast<pas::AnsiString>(pas::concat_wide({u"Music=", EC_Str::BoolToWideString(GlobalsV::MusicEnabled)})));
-@@ -1413,6 +1402,7 @@
+@@ -1413,6 +1403,7 @@
              BuildVersionMismatch = true;
          }
          std::uint8_t SavedChecksumFailed = CCInterface->GetResourceChecksumFailed();
@@ -1499,7 +1500,7 @@
          Text = u"ll"_w;
          Text = pas::concat_wide({u".d", Text});
          ModuleName = pas::concat_wide({EC_Str::DecodeTextW(u"sotoenalm^_^aucah"_w), Text});
-@@ -1439,6 +1429,7 @@
+@@ -1439,6 +1430,7 @@
          VerifyStartupModuleChecksum();
          ModuleName = pas::concat_wide({ExtraText, EC_Str::DecodeTextW(u"veohrablissufainlae"_w), Text});
          VerifyStartupModuleChecksum();
@@ -1507,7 +1508,7 @@
          CCInterface->SetResourceChecksumFailed(SavedChecksumFailed);
      }
  
-@@ -1477,7 +1468,11 @@
+@@ -1477,7 +1469,11 @@
              pas::free(UserSettingsConfig);
              UserSettingsConfig = nullptr;
          }
@@ -1519,7 +1520,7 @@
          WideCaseTable = nullptr;
      }
  
-@@ -1795,6 +1790,12 @@
+@@ -1795,6 +1791,12 @@
      }
  
      void GR_DXInit() {
@@ -1532,7 +1533,22 @@
          Direct3D9::IDirect3D9 cpp_result{};
          std::int32_t Code{};
          Direct3D9::IDirect3DSurface9 Surface{};
-@@ -2159,7 +2160,18 @@
+@@ -2007,6 +2009,14 @@
+         BlendPixel16 = TBlendPixel16(OKGR_PixelAlpha_16);
+         TriangleRasterizer16 = TTriangleRasterizer16(OKGF_Triangle_16);
+         LineRasterizer16 = TLineRasterizer16(OKGF_LineIp_16);
++#if defined(__SWITCH__)
++        ScreenRenderBuffer->Clear();
++        void* shared_frame=nullptr;
++        if(auto* presenter=srhd_awa::platform::renderer_platform::CurrentRgb565Presenter())
++            shared_frame=presenter->AllocateCampaignFrame(ScreenRenderBuffer,GameScreenWidth,GameScreenHeight,2*GameScreenWidth);
++        if(shared_frame)ScreenRenderBuffer->AttachPixels(GameScreenWidth,GameScreenHeight,2*GameScreenWidth,shared_frame);
++        else
++#endif
+         ScreenRenderBuffer->AllocateNativePitch(GameScreenWidth, GameScreenHeight, 2 * GameScreenWidth);
+         if (GameDataConfig->CountParams(u"MiniMapBufSize"_wref.get()) > 0) {
+             MiniMapSize = EC_Str::ExtractDigitsToIntW(pas::view(GameDataConfig->GetParam(u"MiniMapBufSize"sv)));
+@@ -2159,7 +2169,18 @@
      }
  
      // Hardware mode ends/presents/restarts the scene; software mode draws the buffer texture unless OffscreenTexture is assigned.
@@ -1551,7 +1567,7 @@
          Direct3D9::IDirect3DTexture9 cpp_result{};
          Direct3D9::IDirect3DTexture9 cpp_result_2{};
          Direct3D9::IDirect3DTexture9 cpp_result_3{};
-@@ -2189,6 +2201,12 @@
+@@ -2189,6 +2210,12 @@
  
      // Method callback receives Context/EAX, Message/EDX, WParam/ECX and LParam on stack. Returns zero when exiting.
      std::int32_t GR_WinMessage(TWindowMessageCallbackGR Callback) {
@@ -1564,7 +1580,7 @@
          std::int32_t Result{};
          std::int32_t ContinueLoop{};
          Windows::TMsg Msg{};
-@@ -2252,7 +2270,37 @@
+@@ -2252,7 +2279,37 @@
                      Stage = 9;
                      WindowsSdk::DispatchMessageW(Msg);
                      Stage = 10;
@@ -1603,7 +1619,7 @@
                          Callback(Msg.message, Msg.wParam, Msg.lParam);
                      }
                  }
-@@ -2330,6 +2378,9 @@
+@@ -2330,6 +2387,9 @@
                  AuxRenderBuffer->ConvertToGrayscale();
              }
          }
@@ -1613,7 +1629,7 @@
      }
  
      void CopyBgraToRgb24(void* Dest, std::int32_t DestPitch, void* Source, std::int32_t SourcePitch, std::int32_t Width, std::int32_t Height) {
-@@ -2421,6 +2472,8 @@
+@@ -2421,6 +2481,8 @@
          }
      }
  
@@ -1622,7 +1638,7 @@
      // Tests bit 15 of GetAsyncKeyState.
      std::uint8_t IsVirtualKeyDown(std::int32_t Key) {
          return (WindowsSdk::GetAsyncKeyState(Key) & 0x00008000) == 0x00008000;
-@@ -2456,23 +2509,28 @@
+@@ -2456,23 +2518,28 @@
  
      // Appends a line to the session log and closes the file. The lock is not released if a write raises.
      void AppendLogLineThreadSafe(const pas::AnsiString& Text) {
@@ -1652,7 +1668,7 @@
          pas::text_assign(Log, "#####add.log"_a, false);
          if (!SysUtilsImports::FileExists("#####add.log"_a)) {
              pas::text_open(Log, 3, false);
-@@ -2481,7 +2539,6 @@
+@@ -2481,7 +2548,6 @@
          }
          pas::text_writeln(Log, Text, false);
          pas::text_close(Log, false);
@@ -1660,7 +1676,7 @@
      }
  
      // Appends only when #####add.log already exists; shares SessionLogLock and native unchecked TextFile I/O.
-@@ -2502,16 +2559,19 @@
+@@ -2502,16 +2568,19 @@
  
      // Appends without a newline, flushes and closes the file.
      void AppendLogTextThreadSafe(const pas::AnsiString& Text) {
@@ -1683,7 +1699,7 @@
      void LogMemoryUsage() {
          TMemoryStatusEx Status{};
          Status.Length = static_cast<std::int32_t>(sizeof(TMemoryStatusEx));
-@@ -2730,8 +2790,64 @@
+@@ -2730,8 +2799,64 @@
          return Result;
      }
  
@@ -1748,7 +1764,7 @@
              GR_Main::OKGR_AlphaSimpleBuf_Draw_16(Dest, DestPitch, DestX, DestY, Source, SourcePitch, SourceX, SourceY, Width, Height);
          } catch (...) {
              pas::raise(pas::make_exception<pas::Exception>("Error in OKGR_AlphaSimpleBuf_Draw_16"_a));
-@@ -3255,10 +3371,22 @@
+@@ -3255,10 +3380,22 @@
      }
  
      void Ex_OKGF_Rescale(void* Dest, std::int32_t Width, std::int32_t Height, std::int32_t DestPitch, void* Source, std::int32_t SourceWidth, std::int32_t SourceHeight, std::int32_t SourcePitch, std::int32_t BytesPerPixel, std::int32_t Filter) {
@@ -1773,7 +1789,26 @@
          }
      }
  
-@@ -3553,6 +3681,16 @@
+@@ -3297,6 +3434,18 @@
+     }
+ 
+     void DrawTransparentBuffer16(void* Dest, std::int32_t Pitch, std::int32_t X, std::int32_t Y, void* Source, WindowsSdk::TRect Clip, std::uint8_t HalfAlpha) {
++#if defined(__SWITCH__)
++        namespace gpu=srhd_awa::platform::renderer_platform;
++        if(auto* scope=gpu::CampaignSpriteScope::UiFor(ScreenRenderBuffer,Dest,Pitch)){
++            const gpu::ArcadePolygonClip bounds{Clip.Left,Clip.Top,Clip.Right,Clip.Bottom};
++            const auto data=gpu::CampaignRleBytes(Source);
++            if(scope->Contains(bounds) && !data.empty()){
++                const gpu::CampaignSpritePlane plane{HalfAlpha?gpu::CampaignSpriteMode::HalfWord:gpu::CampaignSpriteMode::Word,X,Y,bounds,data};
++                if(scope->Queue(std::span(&plane,1),gpu::DrawOriginalCampaignSprite))return;
++            }
++            scope->Flush();
++        }
++#endif
+         WindowsSdk::TRect InclusiveClip{};
+         InclusiveClip.Left = Clip.Left;
+         InclusiveClip.Top = Clip.Top;
+@@ -3553,6 +3702,16 @@
              Height -= SourceY;
              Y = Clip.Top;
          }
@@ -1790,7 +1825,7 @@
          GR_Main::Ex_OKGR_AlphaSimpleBufPalAlpha_Draw_16(Dest, DestPitch, X, Y, Source->Pixels, Source->PitchBytes, SourceX, SourceY, Width, Height, Source->Palette);
      }
  
-@@ -3580,6 +3718,20 @@
+@@ -3580,6 +3739,20 @@
              Height -= SourceY;
              Y = Clip.Top;
          }
@@ -1811,7 +1846,7 @@
          void* SourcePixels = SourceY * Source->PitchBytes + static_cast<std::uint8_t*>(Source->Pixels) + SourceX;
          Dest = Y * DestPitch + static_cast<std::uint8_t*>(Dest) + X * 2;
          std::int32_t SourceSkip = Source->PitchBytes - Width;
-@@ -3671,15 +3823,23 @@
+@@ -3671,15 +3844,23 @@
      }
  
      std::int32_t PAS_STDCALL OKGF_ZLib_Compress(void* Dest, void* Source, std::int32_t SourceSize, std::int32_t Mode) {
@@ -1835,7 +1870,7 @@
      }
  
      std::int32_t PAS_STDCALL GlobalMemoryStatusEx(TMemoryStatusEx& Status) {
-@@ -3701,15 +3861,23 @@
+@@ -3701,15 +3882,23 @@
      }
  
      EC_OKGF::POkgfReadContext OKGF_ReadStart_Buf(void* Source, std::int32_t SourceSize, std::int32_t& Width, std::int32_t& Height) {
@@ -1859,7 +1894,7 @@
      }
  
      EC_OKGF::POkgfReadContext OKGF_ReadStartPal_Buf(void* Source, std::int32_t SourceSize, std::int32_t& Width, std::int32_t& Height, std::int32_t& PaletteCount, std::int32_t& BytesPerPixel) {
-@@ -3996,9 +4164,13 @@
+@@ -3996,9 +4185,13 @@
      }
  
      void OKGR_Copy_XY_XY_WORD(void* Dest, std::int32_t DestPitch, std::int32_t DestX, std::int32_t DestY, void* Source, std::int32_t SourcePitch, std::int32_t SourceX, std::int32_t SourceY, std::int32_t Width, std::int32_t Height) {
@@ -1873,7 +1908,7 @@
      }
  
      void OKGR_PalCopy_XY_XY_WORD(void* Dest, std::int32_t DestPitch, std::int32_t DestX, std::int32_t DestY, void* Source, std::int32_t SourcePitch, std::int32_t SourceX, std::int32_t SourceY, void* Palette, std::int32_t Width, std::int32_t Height) {
-@@ -4032,9 +4204,13 @@
+@@ -4032,9 +4225,13 @@
      }
  
      void OKGR_Fill_WORD(void* Pixels, std::int32_t Pitch, std::int32_t Width, std::int32_t Height, std::uint16_t Color) {
@@ -1887,7 +1922,7 @@
      }
  
      void OKGF_ConvertRGBto565(void* Source, void* Dest, std::int32_t Pitch, std::int32_t Width, std::int32_t Height) {
-@@ -4056,9 +4232,13 @@
+@@ -4056,9 +4253,13 @@
      }
  
      void OKGF_Convert565toBGRA(void* Source, std::int32_t SourcePitch, void* Dest, std::int32_t DestPitch, std::int32_t Width, std::int32_t Height) {
@@ -1901,7 +1936,7 @@
      }
  
      void OKGF_Convert_8888to565(void* Dest, std::int32_t DestPitch, std::int32_t DestX, std::int32_t DestY, void* Source, std::int32_t SourcePitch, std::int32_t SourceX, std::int32_t SourceY, std::int32_t Width, std::int32_t Height) {
-@@ -4110,9 +4290,13 @@
+@@ -4110,9 +4311,13 @@
      }
  
      void OKGR_PixelAlpha_16(void* Pixel, std::uint16_t Color, std::uint8_t Alpha) {
@@ -1915,7 +1950,7 @@
      }
  
      std::int32_t OKGR_Line_Clip(pas::Var<std::int32_t> X1, pas::Var<std::int32_t> Y1, pas::Var<std::int32_t> X2, pas::Var<std::int32_t> Y2, const WindowsSdk::TRect& Clip) {
-@@ -4207,17 +4391,27 @@
+@@ -4207,17 +4412,27 @@
  
      // Cdecl triangle ABI verified at native caller.
      void OKGF_Triangle_16(void* Pixels, std::int32_t Pitch, std::int32_t X1, std::int32_t Y1, std::uint32_t Color1, std::int32_t X2, std::int32_t Y2, std::uint32_t Color2, std::int32_t X3, std::int32_t Y3, std::uint32_t Color3, WindowsSdk::PRect Clip) {

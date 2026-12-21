@@ -48,8 +48,10 @@ uint shadePixel(uint x,uint y,uint destination) {
 }
 void main() {
     uint pairX=gl_GlobalInvocationID.x,y=gl_GlobalInvocationID.y;
-    if(pairX>=data[2] || y>=data[1])return;
-    uint at=y*data[2]+pairX;
-    uint value=pixels[at];
-    pixels[at]=shadePixel(pairX*2u,y,value&65535u)|(shadePixel(pairX*2u+1u,y,value>>16)<<16);
+    uint stride=data[32],originX=data[33],originY=data[34];
+    uint pairs=stride==0u?data[2]:data[35];
+    if(pairX>=pairs || y>=data[1])return;
+    uint at=stride==0u?y*data[2]+pairX:(originY+y)*stride+(originX>>1)+pairX;
+    uint value=pixels[at],x=pairX*2u-(originX&1u);
+    pixels[at]=shadePixel(x,y,value&65535u)|(shadePixel(x+1u,y,value>>16)<<16);
 }

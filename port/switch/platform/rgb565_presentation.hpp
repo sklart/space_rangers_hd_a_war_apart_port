@@ -9,6 +9,7 @@ namespace srhd_awa::platform::renderer_platform {
 // after an installed native backend fails to upload, draw or present.
 struct CampaignPlanetRequest;
 struct CampaignAlphaRequest;
+struct CampaignSpriteBatchRequest;
 struct ArcadePolygonVertex { std::int32_t x, y; std::uint32_t argb; };
 struct ArcadePolygonClip { std::int32_t left, top, right, bottom; };
 class Rgb565Presenter {
@@ -20,6 +21,11 @@ public:
  virtual bool DrawCampaignPlanet(const CampaignPlanetRequest&) { return false; }
  virtual bool CampaignAlphaEnabled() const noexcept { return false; }
  virtual bool DrawCampaignAlpha(const CampaignAlphaRequest&) { return false; }
+ virtual bool CampaignSpritesEnabled() const noexcept { return false; }
+ virtual bool CampaignUiEnabled() const noexcept { return false; }
+ virtual bool DrawCampaignSprites(const CampaignSpriteBatchRequest&) { return false; }
+ virtual void* AllocateCampaignFrame(const void*,int,int,int) { return nullptr; }
+ virtual bool ReleaseCampaignFrame(const void*,const void*) noexcept { return false; }
  virtual bool DrawArcadePolygons(void*,int,int,int,ArcadePolygonClip,
                                  std::span<const ArcadePolygonVertex>) { return false; }
  virtual bool PrepareLoadingProgress() { return true; }

@@ -236,7 +236,7 @@
         },
         "GI_MessageLoop.cpp": {
           "before": "cebf9a4b7cde335a7735c033281b0471e3acf3de7ec519d68a7728021a509987",
-          "after": "6717577ef4f1ecf1172b10cee6962b6d17286009db4a88f859260468e877b5e2"
+          "after": "779737c3e26a2e87d4738b79476110f2ba1a8c1cf9bc6de005eb768e51021243"
         },
         "GI_PDTurretWeapon.cpp": {
           "before": "096a7283891c5b77ba42cad8cca5a91e3c0b395b99dba65a33a93489f85d275f",
@@ -336,7 +336,7 @@
         },
         "GR_GraphBuf.cpp": {
           "before": "98020d770e7dce4c2aa3f37508b8373534c4472d0ca1edfce6f6a70f5851a799",
-          "after": "e974a2e29304cb75ba610317bb108950d9622c967c4eba62a195fd5d10287550"
+          "after": "1e409bcb3fc5d3fd40aae7a70353dba4e94d94be4375130994215b853b834e74"
         },
         "SE_Angel.cpp": {
           "before": "b3bb30c69cbe312a9db1c6bcccf70e3a3e4843d253142492802c3fb662185b25",
@@ -565,6 +565,22 @@
         "GI_Planet.cpp": {
           "before": "e418816a48f2b7d6581ab5024da938f02a3347bc77dd67418bed89a453eb3c85",
           "after": "3abc9b7eb9354f06c4acc29ceed63ca298cb1ced47bf55049781e48326931b3f"
+        },
+        "GR_gi.cpp": {
+          "before": "d6afff5dbc634a1cb14361ee5eac15b1f22f7fc743e74023928c95581edebe59",
+          "after": "915fe10b07cad378ad8feeee0dbc71f7dccdaee743b46efd2d10127361319eb4"
+        },
+        "GI_RotateImage5.cpp": {
+          "before": "b48cc9ca9a9e840a78da0369cc2bc27c38186376a53a24c48d6259e265c4c2dd",
+          "after": "672927d3c0de646e4e6bbe8f0a89caa2a0e60d30b7e2e05888bd801c4f222c6c"
+        },
+        "EC_CacheFont.cpp": {
+          "before": "8c4c70ec08bd8b9cd374a310fca03a2906637f7979c93c9ab37f86d02f5c546a",
+          "after": "cce5bc5d37030e54825e8bc83fa4b4cc338cc840ed62cd95b9ba5e369f6d2137"
+        },
+        "EC_CacheAlphaBitmap.cpp": {
+          "before": "e37692ccb6b1e62c1978987c008b7c376a824a16e35c9e4f3ee2e0369c2ca633",
+          "after": "1619e137abc4c7bfb2f02ffc37dc436132cebd962a839499b0ce3a12a787a87a"
         }
       }
     },
@@ -613,7 +629,7 @@
         },
         "GR_Main.cpp": {
           "before": "09c01f359bde7174e1715fd3bb448f3371b379ee3cf686275d24c40053fa9b85",
-          "after": "6a6509f43f9c3b31bfa91cd770f1c6a0275cf874aa9801d0afe4ef337b8ea63a"
+          "after": "2fbdac4267d14f6cb034ba47fc1a882a5878a28d93e7c7ae2371dac0dcb8be53"
         },
         "Rangers.cpp": {
           "before": "5aaf22b9a2a55c04e6e3c5cbe43dca584824b340a1a8f238c43c258af17260fb",

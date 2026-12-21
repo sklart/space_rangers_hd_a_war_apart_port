@@ -562,9 +562,21 @@
                  }
 --- a/GI_MessageLoop.cpp
 +++ b/GI_MessageLoop.cpp
-@@ -1,3 +1,19 @@
+@@ -1,3 +1,31 @@
 +#include "rangers_frame_work.hpp"
 +#include "rgb565_presentation.hpp"
++#include "campaign_sprite_batch.hpp"
++#if defined(__SWITCH__)
++#include "types/GI_GAI.hpp"
++#include "types/GI_GI.hpp"
++#include "types/GI_MultiImage.hpp"
++#include "types/GI_RotateImage5.hpp"
++#include "types/GI_SpaceImg.hpp"
++#include "types/GI_StarField.hpp"
++#include "types/GI_StarFieldImg.hpp"
++#include "types/GI_Tail.hpp"
++#include "types/GI_TransImage.hpp"
++#endif
 +#if defined(E2E5_HOST_SDL_WINDOW)
 +#include "e2e516_map_probe.hpp"
 +#endif
@@ -582,7 +594,7 @@
  #include "layout/GI_MessageLoop.hpp"
  #include "types/BreakMessageGIException.hpp"
  #include "types/Direct3D9.hpp"
-@@ -29,6 +45,16 @@
+@@ -29,6 +57,16 @@
  #include "units/WindowsSdk.hpp"
  #include "units/aMyFunction.hpp"
  
@@ -599,12 +611,27 @@
  namespace GI_MessageLoop {
      // Nested helper of TObjectGI.LoadFromBlock; creates recognized controls and descends through other blocks.
      void LoadConfiguredChildren(EC_BlockPar::TBlockParEC* Block, TObjectGI* Self);
-@@ -806,13 +832,40 @@
+@@ -806,13 +844,58 @@
          Child = FirstChild;
          while (Child != nullptr) {
              if (Child->Active && EC_Struct::IntersectRects(Intersection, ClipRect, Child->HitTestBounds)) {
 +                const auto e2e_child_start = std::chrono::steady_clock::now();
++#if defined(__SWITCH__)
++                auto* sprite_scope=srhd_awa::platform::renderer_platform::CampaignSpriteScope::For(GR_Main::ScreenRenderBuffer);
++                bool sprite_control=false,sprite_previous=false;
++                if(sprite_scope){
++                    const auto* type=Child->p_class_type();
++                    sprite_control=type==&pas::class_info<GI_GAI::TgaiGI>() || type==&pas::class_info<GI_GI::TgiGI>() ||
++                        type==&pas::class_info<GI_MultiImage::TMultiImageGI>() || type==&pas::class_info<GI_RotateImage5::TRotateImage5GI>() ||
++                        type==&pas::class_info<GI_SpaceImg::TSpaceImgGI>() || type==&pas::class_info<GI_StarField::TStarFieldGI>() ||
++                        type==&pas::class_info<GI_StarFieldImg::TStarFieldImgGI>() || type==&pas::class_info<GI_Tail::TTailGI>() || type==&pas::class_info<GI_TransImage::TTransImageGI>();
++                    sprite_previous=sprite_scope->BeginControl(sprite_control);
++                }
++#endif
                  Child->Draw(Intersection);
++#if defined(__SWITCH__)
++                if(sprite_scope)sprite_scope->EndControl(sprite_control,sprite_previous);
++#endif
 +                const auto e2e_child_us = std::chrono::duration_cast<std::chrono::microseconds>(
 +                    std::chrono::steady_clock::now() - e2e_child_start).count();
 +                static std::int32_t e2e_slow_child_screen = -1;
@@ -633,6 +660,9 @@
              }
              Child = Child->NextSibling;
          }
++#if defined(__SWITCH__)
++        srhd_awa::platform::renderer_platform::CampaignSpriteScope::FlushFor(GR_Main::ScreenRenderBuffer);
++#endif
      }
  
      void TObjectGI::DrawUpdateRects(WindowsSdk::TRect ClipRect) {
@@ -640,7 +670,7 @@
          GR_Rect::TRectGR* RectNode{};
          std::int32_t Stage{};
          WindowsSdk::TRect DrawRect{};
-@@ -837,6 +890,9 @@
+@@ -837,6 +920,9 @@
                      while (RectNode != nullptr) {
                          Stage = 5;
                          if (EC_Struct::IntersectRects(DrawRect, RectNode->Bounds, Intersection)) {
@@ -650,7 +680,7 @@
                              Draw(DrawRect);
                          }
                          RectNode = RectNode->Next;
-@@ -1234,15 +1290,35 @@
+@@ -1234,28 +1320,73 @@
  
      // Leaves queued rectangles in place.
      void TMessageLoopGI::DrawQueuedUpdateRects() {
@@ -683,7 +713,19 @@
 +                e2e_rect.Left, e2e_rect.Top,
 +                e2e_rect.Right, e2e_rect.Bottom);
 +            srhd_awa::platform::legacy_stage_profiler::RootDraw();
++#if defined(__SWITCH__)
++            auto* sprite_buffer=GR_Main::ScreenRenderBuffer;
++            const bool sprite_enabled=!GlobalsV::HardwareRenderingEnabled && sprite_buffer && sprite_buffer->Pixels &&
++                GR_Main::CurrentPixelFormat && GR_Main::CurrentPixelFormat->RedMask==0xf800 &&
++                GR_Main::CurrentPixelFormat->GreenMask==0x07e0 && GR_Main::CurrentPixelFormat->BlueMask==0x001f;
++            srhd_awa::platform::renderer_platform::CampaignSpriteScope sprite_scope(sprite_buffer,
++                sprite_enabled?sprite_buffer->Pixels:nullptr,sprite_enabled?sprite_buffer->Width:0,
++                sprite_enabled?sprite_buffer->Height:0,sprite_enabled?sprite_buffer->PitchBytes:0,sprite_enabled,GlobalsV::CurrentScreenId==GlobalsV::screenStarMap);
++#endif
 +            RootUiObject->Draw(e2e_rect);
++#if defined(__SWITCH__)
++            sprite_scope.Flush();
++#endif
 +
 +        }
 +        e2e_dirty_profile.Stop();
@@ -691,7 +733,25 @@
      }
  
      // Sets PendingRedraw and traverses queued drawing through the root tree.
-@@ -1256,6 +1332,7 @@
+     void TMessageLoopGI::DrawQueuedControlRects() {
+         if (UpdateRects->FirstRect != nullptr) {
+             PendingRedraw = true;
++#if defined(__SWITCH__)
++            auto* buffer=GR_Main::ScreenRenderBuffer;
++            const bool enabled=!GlobalsV::HardwareRenderingEnabled && buffer && buffer->Pixels &&
++                GR_Main::CurrentPixelFormat && GR_Main::CurrentPixelFormat->RedMask==0xf800 &&
++                GR_Main::CurrentPixelFormat->GreenMask==0x07e0 && GR_Main::CurrentPixelFormat->BlueMask==0x001f;
++            srhd_awa::platform::renderer_platform::CampaignSpriteScope scope(buffer,
++                enabled?buffer->Pixels:nullptr,enabled?buffer->Width:0,enabled?buffer->Height:0,
++                enabled?buffer->PitchBytes:0,enabled,false);
++#endif
+             RootUiObject->DrawUpdateRects(ClassesImports::Rect(0, 0, GR_Main::GameScreenWidth, GR_Main::GameScreenHeight));
++#if defined(__SWITCH__)
++            scope.Flush();
++#endif
+         }
+     }
+ 
      // Clears RegionDrawPending.
      void TMessageLoopGI::FinishQueuedDraw() {
          RegionDrawPending = false;
@@ -699,7 +759,7 @@
      }
  
      void TMessageLoopGI::CommitFrameDraw() {
-@@ -1271,6 +1348,41 @@
+@@ -1271,6 +1402,41 @@
      }
  
      std::int32_t TMessageLoopGI::Run() {
@@ -741,7 +801,7 @@
          std::int32_t Result{};
          std::uint32_t LastCaretTick{};
          std::uint32_t Tick{};
-@@ -1279,17 +1391,31 @@
+@@ -1279,17 +1445,31 @@
          std::uint32_t RecordingTime{};
          GI_GraphBuf::TGraphBufGI* Background{};
          std::int32_t Stage = 0;
@@ -773,7 +833,7 @@
              WindowsSdk::GetCursorPos(Point);
              if (GR_Main::Direct3DPresentParameters.Windowed) {
                  WindowsSdk::ScreenToClient(GR_Main::MainWindowHandle, Point);
-@@ -1299,41 +1425,104 @@
+@@ -1299,41 +1479,104 @@
                  SetCursorActive(true);
              }
              TimerTick = MMSystem::timeGetTime();
@@ -879,7 +939,7 @@
                      LastCaretTick = Tick;
                      if (CaretBlinkOn == true) {
                          CaretBlinkOn = false;
-@@ -1345,12 +1534,19 @@
+@@ -1345,12 +1588,19 @@
                      }
                  }
                  if (!GlobalsV::MemorySnapshotActive) {
@@ -899,7 +959,7 @@
                          if (PopUp::PopupController == nullptr) {
                              DrawQueuedUpdateRects();
                          } else {
-@@ -1364,12 +1560,50 @@
+@@ -1364,12 +1614,50 @@
                          GlobalsV::PostLoadScreenId = GlobalsV::FormToId(this);
                          break;
                      }
@@ -950,7 +1010,7 @@
                          RecordingTime = MMSystem::timeGetTime();
                          GR_Main::CaptureRecordingFrame();
                          RecordingTime = MMSystem::timeGetTime() - RecordingTime;
-@@ -1380,18 +1614,26 @@
+@@ -1380,18 +1668,26 @@
                              NextTimerToProcess = NextTimerToProcess->Next;
                          }
                      }
@@ -977,7 +1037,7 @@
                      for (auto cpp_range_2 = pas::for_to<std::int32_t>(0, pas::list_count(SoundGroupList) - 1); cpp_range_2.next(Index); ) {
                          if (pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->Section == 0 || pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->Section == SoundSection) {
                              pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->PlayIfDue();
-@@ -1399,7 +1641,9 @@
+@@ -1399,7 +1695,9 @@
                      }
                  }
              }
@@ -987,7 +1047,7 @@
              try {
                  RootUiObject->OnMouseLeave();
                  RefreshMouseAfterCode = false;
-@@ -1418,22 +1662,46 @@
+@@ -1418,22 +1716,46 @@
              if (GR_Main::CustomCursorEnabled) {
                  SetCursorActive(false);
              }
@@ -1034,7 +1094,7 @@
              auto cpp_exception_2 = pas::caught_object();
              if (pas::Exception* E_2 = pas::class_cast_if<pas::Exception*>(cpp_exception_2)) {
                  GR_Main::AppendLogLineThreadSafe(pas::concat_ansi({static_cast<pas::AnsiString>(pas::class_name(pas::class_type(E_2))), " ", E_2->message}));
-@@ -1446,6 +1714,41 @@
+@@ -1446,6 +1768,41 @@
      }
  
      std::int32_t TMessageLoopGI::RunContinuous() {
@@ -1076,7 +1136,7 @@
          std::int32_t Result{};
          WindowsSdk::TPoint Point{};
          std::uint32_t FrameTime{};
-@@ -1456,87 +1759,182 @@
+@@ -1456,87 +1813,182 @@
          std::uint32_t RecordingTime{};
          std::int32_t Index{};
          std::int32_t Stage = 0;
@@ -1264,7 +1324,7 @@
                          FramesPerSecond = FrameCount * 2;
                          LastFpsTick = MMSystem::timeGetTime();
                          FrameCount = 0;
-@@ -1546,14 +1944,44 @@
+@@ -1546,14 +1998,44 @@
                              cpp_arg_2->SetText(cpp_arg);
                          }
                      }
@@ -1314,7 +1374,7 @@
                      for (auto cpp_range_3 = pas::for_to<std::int32_t>(0, pas::list_count(SoundGroupList) - 1); cpp_range_3.next(Index); ) {
                          if (pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->Section == 0 || pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->Section == SoundSection) {
                              pas::list_at<TFormSoundGroup>(SoundGroupList, Index)->PlayIfDue();
-@@ -1561,18 +1989,21 @@
+@@ -1561,18 +2043,21 @@
                      }
                      if (GlobalsV::MusicEnabled && static_cast<std::uint8_t>(GR_Main::MusicManager->HasSelectedMusic() ^ 1)) {
                          Stage = 25;
@@ -1340,7 +1400,7 @@
              try {
                  RootUiObject->OnMouseLeave();
                  RefreshMouseAfterCode = false;
-@@ -1592,21 +2023,31 @@
+@@ -1592,21 +2077,31 @@
                  SetCursorActive(false);
              }
              Stage = 28;
@@ -1372,7 +1432,7 @@
              GI_MessageLoop::PopMessageLoop(this);
          } catch (...) {
              auto cpp_exception_2 = pas::caught_object();
-@@ -1680,6 +2121,50 @@
+@@ -1680,6 +2175,50 @@
  
      // Dispatches mouse/keyboard messages, deferred UI code and layout-inspector keys. Button coordinates are unsigned words; move and wheel coordinates are signed.
      void TMessageLoopGI::ProcessWindowMessage(std::uint32_t Message, std::uint32_t WParam, std::int32_t LParam) {
@@ -1423,7 +1483,7 @@
          WindowsSdk::TPoint Point{};
          std::int32_t MoveStep{};
          std::uint8_t BreakAfterDoubleClick{};
-@@ -1704,7 +2189,9 @@
+@@ -1704,7 +2243,9 @@
              return;
          }
          std::int32_t Stage = 0;
@@ -1433,7 +1493,7 @@
              if (Message == MessagesSdk::WM_MOUSEMOVE) {
                  Point.X = static_cast<std::int16_t>(LParam);
                  Point.Y = static_cast<std::int16_t>(pas::shr(LParam, 16));
-@@ -1716,6 +2203,7 @@
+@@ -1716,6 +2257,7 @@
                  }
                  if (!GlobalsV::ScaleViewportToWindow) {
                      Stage = 1;
@@ -1441,7 +1501,7 @@
                      NewOffset.X = GR_Main::ViewportOffset.X + (pas::shr(GR_Main::PresentationWidth, 1) - Point.X);
                      NewOffset.Y = GR_Main::ViewportOffset.Y + (pas::shr(GR_Main::PresentationHeight, 1) - Point.Y);
                      if (NewOffset.X > 0) {
-@@ -1737,6 +2225,7 @@
+@@ -1737,6 +2279,7 @@
                          Point.Y = pas::shr(GR_Main::PresentationHeight, 1);
                      }
                      Stage = 2;
@@ -1449,7 +1509,7 @@
                      if (GR_Main::ViewportOffset.X != NewOffset.X || GR_Main::ViewportOffset.Y != NewOffset.Y) {
                          IgnoreWarpMouseMove = true;
                          WindowsSdk::ClientToScreen(GR_Main::MainWindowHandle, Point);
-@@ -1746,75 +2235,96 @@
+@@ -1746,75 +2289,96 @@
                      GR_Main::ViewportOffset = NewOffset;
                  }
                  Stage = 3;
@@ -1546,7 +1606,7 @@
                      {
                          const pas::WideString& cpp_arg = pas::concat_wide({DebugControl->ControlName, u" (", static_cast<pas::WideString>(pas::class_name(pas::class_type(DebugControl))), u") Pos=", pas::wide_int_to_str(DebugControl->LocalPosition.X), u",", pas::wide_int_to_str(DebugControl->LocalPosition.Y)});
                          GI_Label::TLabelGI* cpp_arg_2 = pas::checked_cast<GI_Label::TLabelGI*>(StatusLabel);
-@@ -1823,18 +2333,22 @@
+@@ -1823,18 +2387,22 @@
                  }
              } else if (Message == MessagesSdk::WM_RBUTTONUP) {
                  Stage = 21;
@@ -1569,7 +1629,7 @@
                      BreakAfterDoubleClick = true;
                      try {
                          RootUiObject->ProcessLeftButtonDown(WParam, Point);
-@@ -1847,6 +2361,7 @@
+@@ -1847,6 +2415,7 @@
                          }
                      }
                      Stage = 25;
@@ -1577,7 +1637,7 @@
                      RootUiObject->ProcessLeftButtonDoubleClick(WParam, Point);
                      if (BreakAfterDoubleClick) {
                          GI_Main::BreakUiMessage();
-@@ -1854,10 +2369,12 @@
+@@ -1854,10 +2423,12 @@
                  }
              } else if (Message == MessagesSdk::WM_RBUTTONDBLCLK) {
                  Stage = 26;
@@ -1590,7 +1650,7 @@
                      BreakAfterDoubleClick = true;
                      try {
                          RootUiObject->ProcessRightButtonDown(WParam, Point);
-@@ -1870,6 +2387,7 @@
+@@ -1870,6 +2441,7 @@
                          }
                      }
                      Stage = 28;
@@ -1598,7 +1658,7 @@
                      RootUiObject->ProcessRightButtonDoubleClick(WParam, Point);
                      if (BreakAfterDoubleClick) {
                          GI_Main::BreakUiMessage();
-@@ -1877,38 +2395,48 @@
+@@ -1877,38 +2449,48 @@
                  }
              } else if (Message == MessagesSdk::WM_CHAR) {
                  Stage = 29;
@@ -1647,7 +1707,7 @@
                      if (WParam == WindowsSdk::VK_UP) {
                          DebugControl->SetPosition(ClassesImports::Point(DebugControl->LocalPosition.X, DebugControl->LocalPosition.Y - MoveStep));
                      } else if (WParam == WindowsSdk::VK_DOWN) {
-@@ -1919,6 +2447,7 @@
+@@ -1919,6 +2501,7 @@
                          DebugControl->SetPosition(ClassesImports::Point(DebugControl->LocalPosition.X + MoveStep, DebugControl->LocalPosition.Y));
                      }
                      Stage = 39;
@@ -1655,7 +1715,7 @@
                      {
                          const pas::WideString& cpp_arg_3 = pas::concat_wide({DebugControl->ControlName, u" (", static_cast<pas::WideString>(pas::class_name(pas::class_type(DebugControl))), u") Pos=", pas::wide_int_to_str(DebugControl->LocalPosition.X), u",", pas::wide_int_to_str(DebugControl->LocalPosition.Y)});
                          GI_Label::TLabelGI* cpp_arg_4 = pas::checked_cast<GI_Label::TLabelGI*>(StatusLabel);
-@@ -1926,16 +2455,20 @@
+@@ -1926,16 +2509,20 @@
                      }
                  } else if (StatusLabel->Active && DebugControl == nullptr) {
                      Stage = 40;
@@ -1676,7 +1736,7 @@
              for (auto cpp_range = pas::for_to<std::int32_t>(0, pas::list_count(DeferredCodeBlocks) - 1); cpp_range.next(Index); ) {
                  ExecuteUiCode(pas::list_at<EC_BlockPar::TBlockParEC>(DeferredCodeBlocks, Index), 0u);
              }
-@@ -2109,6 +2642,8 @@
+@@ -2109,6 +2696,8 @@
  
      // May wait for a timer or Windows message; zero RepeatMs still repeats.
      void TMessageLoopGI::ProcessCallbackTimers() {
@@ -1685,7 +1745,7 @@
          PCallbackTimerGI Timer{};
          std::int32_t WaitMs{};
          WindowsImports::THandle Handle{};
-@@ -2130,6 +2665,7 @@
+@@ -2130,6 +2719,7 @@
              NextTimerToProcess = NextTimerToProcess->Next;
              Timer->DueTick = NowTick + static_cast<std::uint32_t>(Timer->RepeatMs);
              ReinsertCallbackTimer(Timer);
@@ -1693,7 +1753,7 @@
              Timer->Callback(Timer, Timer->UserData);
          }
          NextTimerToProcess = nullptr;
-@@ -2140,7 +2676,7 @@
+@@ -2140,7 +2730,7 @@
      }
  
      // Computes DueTick from the stored TimerTick, not a new clock sample.
@@ -2013,15 +2073,79 @@
          Position.Y = SegmentVelocity.Y * 1.0L + EmitterPosition.Y;
 --- a/GR_GraphBuf.cpp
 +++ b/GR_GraphBuf.cpp
-@@ -1,3 +0,7 @@
+@@ -1,3 +1,9 @@
 +#include "performance_diagnostics.hpp"
++#include "campaign_sprite_batch.hpp"
++#include <array>
 +#include "stage_log.hpp"
 +#include <cstdio>
 +#include <cstdint>
  #include "layout/GR_GraphBuf.hpp"
  #include "types/EC_OKGF.hpp"
  #include "types/SysUtilsImports.hpp"
-@@ -144,7 +147,12 @@
+@@ -19,6 +25,61 @@
+ #include "units/Windows.hpp"
+ 
+ namespace GR_GraphBuf {
++#if defined(__SWITCH__)
++    namespace {
++        bool QueueSolid16(TGraphBufGR& target,int x,int y,int width,int height,std::uint16_t color,bool blend=false,std::uint8_t alpha=255){
++            namespace gpu=srhd_awa::platform::renderer_platform;
++            auto* scope=gpu::CampaignSpriteScope::UiFor(&target,target.Pixels,target.PitchBytes);
++            if(!scope || width<=0 || height<=0 || x<0 || y<0 || std::int64_t(x)+width>target.Width || std::int64_t(y)+height>target.Height)return false;
++            const gpu::CampaignSpritePlane request{blend?gpu::CampaignSpriteMode::PixelAlpha:gpu::CampaignSpriteMode::SolidWord,
++                x,y,{x,y,x+width,y+height},{},width,height,0,{},color,alpha};
++            return scope->Queue(std::span(&request,1),gpu::DrawOriginalCampaignSprite);
++        }
++        bool QueueLine16(TGraphBufGR& target,int x,int y,int x2,int y2,std::uint16_t color,bool blend,std::uint8_t alpha,const WindowsSdk::TRect* clip){
++            namespace gpu=srhd_awa::platform::renderer_platform;
++            auto* scope=gpu::CampaignSpriteScope::UiFor(&target,target.Pixels,target.PitchBytes);
++            if(!scope)return false;
++            if(clip){
++                if(!scope->Contains({clip->Left,clip->Top,clip->Right,clip->Bottom}))return false;
++                if(!GR_Main::Ex_OKGR_Line_Clip(pas::Var<std::int32_t>(&x),pas::Var<std::int32_t>(&y),pas::Var<std::int32_t>(&x2),pas::Var<std::int32_t>(&y2),*clip))return true;
++            }
++            if(x<0 || y<0 || x2<0 || y2<0 || x>=target.Width || x2>=target.Width || y>=target.Height || y2>=target.Height)return false;
++            std::array<gpu::CampaignSpritePlane,256> planes{};
++            const auto count=gpu::CampaignLinePlanes(planes,x,y,x2,y2,color,blend,alpha);
++            return count && scope->Queue(std::span(planes).first(count),gpu::DrawOriginalCampaignSprite);
++        }
++        bool QueueAnimatedLine16(TGraphBufGR& target,WindowsSdk::TPoint first,WindowsSdk::TPoint last,std::uint16_t color,int phase,const WindowsSdk::TRect& clip,const void* shadow=nullptr,int shadow_pitch=0){
++            namespace gpu=srhd_awa::platform::renderer_platform;
++            auto* scope=gpu::CampaignSpriteScope::UiFor(&target,target.Pixels,target.PitchBytes);
++            if(!scope || !scope->Contains({clip.Left,clip.Top,clip.Right,clip.Bottom}) || phase<0 || phase>=360 || (shadow && shadow_pitch<=0))return false;
++            if(first.X==INT32_MAX || first.Y==INT32_MAX || last.X==INT32_MAX || last.Y==INT32_MAX)return false;
++            std::array<gpu::CampaignSpritePlane,256> planes{};
++            const auto count=gpu::CampaignLinePlanes(planes,first.X,first.Y,last.X,last.Y,color,true,0,phase);
++            if(!count)return false;
++            std::size_t visible=0;
++            for(std::size_t i=0;i<count;++i){
++                auto plane=planes[i];
++                if(plane.x<clip.Left || plane.y<clip.Top || plane.x>=clip.Right || plane.y>=clip.Bottom)continue;
++                if(shadow){plane.mode=gpu::CampaignSpriteMode::ShadowPixel;plane.shadow_shift=static_cast<const std::uint8_t*>(shadow)[std::ptrdiff_t(plane.y)*shadow_pitch+plane.x];}
++                planes[visible++]=plane;
++            }
++            return scope->Queue(std::span(planes).first(visible),gpu::DrawOriginalCampaignSprite);
++        }
++        bool QueueAlphaRectangle16(TGraphBufGR& target,int x1,int x2,int top,int bottom,std::uint16_t color,std::uint8_t alpha,const WindowsSdk::TRect& clip){
++            namespace gpu=srhd_awa::platform::renderer_platform;
++            auto* scope=gpu::CampaignSpriteScope::UiFor(&target,target.Pixels,target.PitchBytes);
++            if(!scope || (alpha!=64 && alpha!=128))return false;
++            const int left=std::max(x1,clip.Left),y=std::max(top,clip.Top);
++            const auto right=std::min<std::int64_t>(std::int64_t(x2)+1,clip.Right),b=std::min<std::int64_t>(std::int64_t(bottom)+1,clip.Bottom);
++            if(left>=right || y>=b)return true;
++            const gpu::ArcadePolygonClip bounds{left,y,int(right),int(b)};
++            if(!scope->Contains(bounds))return false;
++            const gpu::CampaignSpritePlane plane{alpha==64?gpu::CampaignSpriteMode::AlphaSolid64:gpu::CampaignSpriteMode::AlphaSolid128,
++                left,y,bounds,{},int(right)-left,int(b)-y,0,{},color};
++            return scope->Queue(std::span(&plane,1),gpu::DrawOriginalCampaignSprite);
++        }
++    }
++#endif
+     // Ignores disjoint bits after each mask's first contiguous run; BytesPerPixel is unchanged.
+     void TPixelFormatGR::RebuildChannelMetrics() {
+         std::uint32_t Mask{};
+@@ -144,7 +205,12 @@
          Self->StorageKind = 0;
          Self->BitsPerPixel = 0;
          Self->BytesPerPixel = 0;
@@ -2034,7 +2158,25 @@
          Self->UsesTextureStorage = false;
          Self->KeepTextureUntilReplacement = false;
          Self->Texture = nullptr;
-@@ -246,6 +254,18 @@
+@@ -158,7 +224,17 @@
+     }
+ 
+     void TGraphBufGR::Clear() {
++#if defined(__SWITCH__)
++        srhd_awa::platform::renderer_platform::CampaignSpriteScope::InvalidateFor(this);
++#endif
+         UnlockTexture();
++#if defined(__SWITCH__)
++        if(this==GR_Main::ScreenRenderBuffer && StorageKind==1 && Pixels){
++            if(auto* presenter=srhd_awa::platform::renderer_platform::CurrentRgb565Presenter()){
++                if(presenter->ReleaseCampaignFrame(this,Pixels))Pixels=nullptr;
++            }
++        }
++#endif
+         if (StorageKind == 0) {
+             if (static_cast<std::uint8_t>(UsesTextureStorage ^ 1) && Pixels != nullptr) {
+                 EC_Mem::FreeEC(Pixels);
+@@ -246,6 +322,18 @@
  
      // Software storage uses Width*4 pitch; texture storage uses the returned surface pitch.
      void TGraphBufGR::AllocateRgbaTight(std::int32_t Width, std::int32_t Height) {
@@ -2053,7 +2195,100 @@
          Direct3D9::IDirect3DTexture9 cpp_result{};
          Direct3D9::TD3DLockedRect Locked{};
          Clear();
-@@ -1338,6 +1358,21 @@
+@@ -413,6 +501,9 @@
+     }
+ 
+     void TGraphBufGR::SetPixel16(std::int32_t X, std::int32_t Y, std::uint32_t Color) {
++#if defined(__SWITCH__)
++        if(QueueSolid16(*this,X,Y,1,1,Color))return;
++#endif
+         SysUtilsImports::PByteArray Data{};
+         LockTexture(false);
+         Data = static_cast<SysUtilsImports::PByteArray>(Pixels);
+@@ -437,11 +528,17 @@
+     }
+ 
+     void TGraphBufGR::BlendPixel16(std::int32_t X, std::int32_t Y, std::uint32_t Color, std::uint8_t Alpha) {
++#if defined(__SWITCH__)
++        if(QueueSolid16(*this,X,Y,1,1,Color,true,Alpha))return;
++#endif
+         LockTexture(false);
+         GR_Main::BlendPixel16(EC_Mem::AddPointerOffset(Pixels, Y * PitchBytes + X * static_cast<std::int32_t>(sizeof(std::uint16_t))), Color, Alpha);
+     }
+ 
+     void TGraphBufGR::DrawAlphaLine16(std::int32_t X1, std::int32_t Y1, std::int32_t X2, std::int32_t Y2, std::uint16_t Color, std::uint8_t Alpha, WindowsSdk::TRect Clip) {
++#if defined(__SWITCH__)
++        if(QueueLine16(*this,X1,Y1,X2,Y2,Color,true,Alpha,&Clip))return;
++#endif
+         LockTexture(false);
+         GR_Main::Ex_OKGR_Line_DrawClip_Alpha_16(Pixels, PitchBytes, X1, Y1, X2, Y2, Color, Alpha, Clip);
+     }
+@@ -459,6 +556,9 @@
+             X = X + Count + 1;
+             Count = -Count;
+         }
++#if defined(__SWITCH__)
++        if(QueueSolid16(*Self,X,Y,Count,1,Color))return;
++#endif
+         Self->LockTexture(false);
+         X = Y * Self->PitchBytes + X * static_cast<std::int32_t>(sizeof(std::uint16_t));
+         void* Data = Self->Pixels;
+@@ -478,6 +578,9 @@
+             Y = Y + Count + 1;
+             Count = -Count;
+         }
++#if defined(__SWITCH__)
++        if(QueueSolid16(*Self,X,Y,1,Count,Color))return;
++#endif
+         Self->LockTexture(false);
+         X = Y * Self->PitchBytes + X * static_cast<std::int32_t>(sizeof(std::uint16_t));
+         void* Data = Self->Pixels;
+@@ -539,22 +642,34 @@
+         } else if (First.X == Last.X) {
+             GR_GraphBuf::TGraphBufGR_DrawVerticalLine16(this, First.X, First.Y, Last.Y - First.Y + 1, Color);
+         } else {
++#if defined(__SWITCH__)
++            if(QueueLine16(*this,First.X,First.Y,Last.X,Last.Y,Color,false,255,nullptr))return;
++#endif
+             LockTexture(false);
+             GR_Main::Ex_OKGR_Line_Draw_WORD(Pixels, PitchBytes, First.X, First.Y, Last.X, Last.Y, Color);
+         }
+     }
+ 
+     void TGraphBufGR::DrawAnimatedLine16(WindowsSdk::TPoint First, WindowsSdk::TPoint Last, std::uint32_t Color, std::int32_t Phase, WindowsSdk::TRect Clip) {
++#if defined(__SWITCH__)
++        if(QueueAnimatedLine16(*this,First,Last,Color,Phase,Clip))return;
++#endif
+         LockTexture(false);
+         GR_Main::Ex_OKGR_AnimLine_Draw_16(Pixels, PitchBytes, First.X, First.Y, Last.X, Last.Y, Color, Phase, Clip);
+     }
+ 
+     void TGraphBufGR::DrawShadowLine16(WindowsSdk::TPoint First, WindowsSdk::TPoint Last, std::uint32_t Color, std::int32_t Phase, WindowsSdk::TRect Clip, void* ShadowPixels, std::int32_t ShadowPitch) {
++#if defined(__SWITCH__)
++        if(ShadowPixels && QueueAnimatedLine16(*this,First,Last,Color,Phase,Clip,ShadowPixels,ShadowPitch))return;
++#endif
+         LockTexture(false);
+         GR_Main::Ex_OKGR_AnimShadowLine_Draw_16(Pixels, PitchBytes, First.X, First.Y, Last.X, Last.Y, Color, Phase, Clip, ShadowPixels, ShadowPitch);
+     }
+ 
+     void TGraphBufGR::DrawAlphaTrapezium16(std::int32_t X1, std::int32_t Y1, std::int32_t X2, std::int32_t Y2, std::int32_t X3, std::int32_t X4, std::uint16_t Color, std::uint8_t Alpha, WindowsSdk::TRect Clip) {
++#if defined(__SWITCH__)
++        if(X1==Y2 && Y1==X3 && QueueAlphaRectangle16(*this,X1,Y1,X2,X4,Color,Alpha,Clip))return;
++#endif
+         LockTexture(false);
+         if (Alpha == 64) {
+             GR_Main::Ex_OKGR_Alpha64Trapezium_16(Pixels, PitchBytes, X1, Y1, X2, Y2, X3, X4, Color, Clip);
+@@ -576,6 +691,9 @@
+             InclusiveClip.Top = Clip.Top;
+             InclusiveClip.Right = Clip.Right - 1;
+             InclusiveClip.Bottom = Clip.Bottom - 1;
++#if defined(__SWITCH__)
++            if(QueueLine16(*this,First.X,First.Y,Last.X,Last.Y,Color,false,255,&InclusiveClip))return;
++#endif
+             LockTexture(false);
+             GR_Main::Ex_OKGR_Line_DrawClip_WORD(Pixels, PitchBytes, First.X, First.Y, Last.X, Last.Y, Color, InclusiveClip);
+         }
+@@ -1338,6 +1456,21 @@
      }
  
      void TGraphBufGR::RescaleWithAspect(std::uint32_t Width, std::uint32_t Height, std::uint8_t CropToAspect, std::int32_t HorizontalAlign, std::int32_t VerticalAlign, std::int32_t Filter) {
@@ -2075,7 +2310,7 @@
          Direct3D9::IDirect3DTexture9 cpp_result{};
          std::uint32_t CropWidth{};
          std::uint32_t CropHeight{};
-@@ -1398,7 +1433,19 @@
+@@ -1398,7 +1531,19 @@
              Source = Pixels;
              SourcePitch = PitchBytes;
          }
@@ -2096,7 +2331,7 @@
          if (UseTexture && BitsPerPixel == 32) {
              if (!KeepTextureUntilReplacement) {
                  Texture = nullptr;
-@@ -1423,142 +1470,12 @@
+@@ -1423,142 +1568,12 @@
  
      // Alignment values: 0=start, 1=center, 2=end.
      void TGraphBufGR::RescaleRGBA_HW(std::uint32_t Width, std::uint32_t Height, std::uint8_t CropToAspect, std::int32_t HorizontalAlign, std::int32_t VerticalAlign) {
@@ -2245,7 +2480,7 @@
      }
  
      void TGraphBufGR::Crop(WindowsSdk::TRect Rect) {
-@@ -1850,6 +1767,7 @@
+@@ -1850,12 +1865,16 @@
                  }
              }
          } catch (...) {
@@ -2253,6 +2488,25 @@
              Clear();
              AllocateNative(GR_Main::GameScreenWidth, GR_Main::GameScreenHeight);
          }
+     }
+ 
+     void TGraphBufGR::LockTexture(std::uint8_t ReadOnly) {
++#if defined(__SWITCH__)
++        srhd_awa::platform::renderer_platform::CampaignSpriteScope::FlushFor(this);
++#endif
+         Direct3D9::TD3DLockedRect Locked{};
+         if (TextureLockedReadOnly && static_cast<std::uint8_t>(ReadOnly ^ 1)) {
+             UnlockTexture();
+@@ -1878,6 +1897,9 @@
+     }
+ 
+     void TGraphBufGR::UnlockTexture() {
++#if defined(__SWITCH__)
++        srhd_awa::platform::renderer_platform::CampaignSpriteScope::FlushFor(this);
++#endif
+         if (TextureLocked) {
+             TextureLocked = false;
+             TextureLockedReadOnly = false;
 --- a/SE_Angel.cpp
 +++ b/SE_Angel.cpp
 @@ -104,7 +103,7 @@
@@ -3082,3 +3336,289 @@
                      if (static_cast<std::uint8_t>(AtmosphereImageCache->HasEmptyCacheKey() ^ 1) && AtmosphereDirty && AtmosphereColor != 0) {
                          AtmosphereDirty = false;
                          GI_Planet::TPlanetGI_RebuildAtmosphereImage(this);
+--- a/GR_gi.cpp
++++ b/GR_gi.cpp
+@@ -1,4 +1,6 @@
+ #include "layout/GR_gi.hpp"
++#include "campaign_sprite_batch.hpp"
++#include <array>
+ #include "types/EC_Buf.hpp"
+ #include "types/GR_GraphBuf.hpp"
+ #include "types/Types.hpp"
+@@ -12,6 +14,60 @@
+ #include "units/GlobalsV.hpp"
+ #include "units/Windows.hpp"
+ 
++#if defined(__SWITCH__)
++namespace srhd_awa::platform::renderer_platform {
++    void DrawOriginalCampaignSprite(const CampaignSpritePlane& plane,void* pixels,int pitch,int left,int top) {
++        WindowsSdk::TRect clip{plane.clip.left-left,plane.clip.top-top,plane.clip.right-1-left,plane.clip.bottom-1-top};
++        auto* data=const_cast<std::uint8_t*>(plane.data.data());
++        const int x=plane.x-left,y=plane.y-top;
++        switch(plane.mode){
++            case CampaignSpriteMode::Word: GR_Main::Ex_OKGR_TransBuf_DrawClip_WORD(pixels,pitch,x,y,data,clip);break;
++            case CampaignSpriteMode::IndexedWord: GR_Main::Ex_OKGR_AlphaIndexed_CopyDrawClip_WORD(pixels,pitch,x,y,data,clip);break;
++            case CampaignSpriteMode::IndexedPremultiplied: GR_Main::Ex_OKGR_AlphaIndexed_AlphaDrawClip_16(pixels,pitch,x,y,data,clip);break;
++            case CampaignSpriteMode::IndexedOpacityWord: GR_Main::Ex_OKGR_AlphaIndexed_CopyDrawClip_Alpha_16(pixels,pitch,x,y,data,clip,plane.alpha);break;
++            case CampaignSpriteMode::IndexedOpacityPremultiplied: GR_Main::Ex_OKGR_AlphaIndexed_AlphaDrawClip_Alpha_16(pixels,pitch,x,y,data,clip,plane.alpha);break;
++            case CampaignSpriteMode::MaskWord: GR_Main::Ex_OKGR_MaskBuf_DrawClip_WORD(pixels,pitch,x,y,data,plane.color,clip);break;
++            case CampaignSpriteMode::MaskAlpha: GR_Main::Ex_OKGR_TransBuf_FillAlphaClip_16(pixels,pitch,x,y,data,clip,plane.color);break;
++            case CampaignSpriteMode::ScaleWord: GR_Main::Ex_OKGR_AlphaBuf_DrawClip_16(pixels,pitch,x,y,data,clip);break;
++            case CampaignSpriteMode::AddWord: GR_Main::Ex_OKGR_TransAlphaBuf_DrawClip_WORD(pixels,pitch,x,y,data,clip);break;
++            case CampaignSpriteMode::HalfWord: GR_Main::Ex_OKGR_TransBuf_HADrawClip_16(pixels,pitch,x,y,data,clip);break;
++            default: {
++                const int l=std::max(plane.x,plane.clip.left),t=std::max(plane.y,plane.clip.top);
++                const int r=std::min(plane.x+plane.source_width,plane.clip.right),b=std::min(plane.y+plane.source_height,plane.clip.bottom);
++                if(l>=r || t>=b)break;
++                auto* palette=const_cast<std::uint8_t*>(plane.palette.data());
++                const int dx=l-left,dy=t-top,sx=l-plane.x,sy=t-plane.y,w=r-l,h=b-t;
++                switch(plane.mode){
++                    case CampaignSpriteMode::PaletteAlpha: GR_Main::Ex_OKGR_AlphaSimpleBufPalAlpha_Draw_16(pixels,pitch,dx,dy,data,plane.source_pitch,sx,sy,w,h,reinterpret_cast<GR_GraphBuf::PColorRGBA>(palette));break;
++                    case CampaignSpriteMode::BgraAlpha: GR_Main::OKGR_AlphaSimpleBuf_Draw_16(pixels,pitch,dx,dy,data,plane.source_pitch,sx,sy,w,h);break;
++                    case CampaignSpriteMode::RawWord: GR_Main::Ex_OKGR_Copy_XY_XY_WORD(pixels,pitch,dx,dy,data,plane.source_pitch,sx,sy,w,h);break;
++                    case CampaignSpriteMode::PaletteWord: GR_Main::Ex_OKGR_PalCopy_XY_XY_WORD(pixels,pitch,dx,dy,data,plane.source_pitch,sx,sy,palette,w,h);break;
++                    case CampaignSpriteMode::PixelAlpha: GR_Main::BlendPixel16(static_cast<std::uint8_t*>(pixels)+std::size_t(dy)*pitch+std::size_t(dx)*2,plane.color,plane.alpha);break;
++                    case CampaignSpriteMode::ShadowPixel: {
++                        auto* pixel=static_cast<std::uint8_t*>(pixels)+std::size_t(dy)*pitch+std::size_t(dx)*2;
++                        GR_Main::BlendPixel16(pixel,plane.color,plane.alpha);
++                        const unsigned shift=std::min<unsigned>(plane.shadow_shift,6);
++                        constexpr std::uint16_t masks[]{0xffff,0x7bef,0x39e7,0x18e3,0x0861,0x0020,0};
++                        const auto value=pas::load_unaligned<std::uint16_t>(pixel);
++                        pas::store_unaligned<std::uint16_t>(pixel,std::uint16_t((value>>shift)&masks[shift]));break;
++                    }
++                    case CampaignSpriteMode::SolidWord: GR_Main::Ex_OKGR_Fill_WORD(static_cast<std::uint8_t*>(pixels)+std::size_t(dy)*pitch+std::size_t(dx)*2,pitch,w,h,plane.color);break;
++                    case CampaignSpriteMode::AlphaSolid64: {
++                        WindowsSdk::TRect bounds{dx,dy,dx+w,dy+h};
++                        GR_Main::Ex_OKGR_Alpha64Trapezium_16(pixels,pitch,dx,dx+w-1,dy,dx,dx+w-1,dy+h-1,plane.color,bounds);break;
++                    }
++                    case CampaignSpriteMode::AlphaSolid128: {
++                        WindowsSdk::TRect bounds{dx,dy,dx+w,dy+h};
++                        GR_Main::Ex_OKGR_Alpha128Trapezium_16(pixels,pitch,dx,dx+w-1,dy,dx,dx+w-1,dy+h-1,plane.color,bounds);break;
++                    }
++                    default: break;
++                }
++                break;
++            }
++        }
++    }
++}
++#endif
+ namespace GR_gi {
+     void SwapGiSourceRedBlue(GR_GraphBuf::TGraphBufGR*& GraphBuf);
+ 
+@@ -156,7 +212,58 @@
+         }
+     }
+ 
++#if defined(__SWITCH__)
++    namespace {
++        namespace sprite=srhd_awa::platform::renderer_platform;
++        bool QueueSprite(sprite::CampaignSpriteScope& scope,TgiGR& image,GR_GraphBuf::TGraphBufGR& target,
++                         int x,int y,const WindowsSdk::TRect& clip,std::uint8_t blend,std::uint8_t alpha) {
++            const bool ui=sprite::CampaignSpriteScope::UiFor(&target,target.Pixels,target.PitchBytes)!=nullptr;
++            using Mode=sprite::CampaignSpriteMode;
++            if(blend || target.BytesPerPixel!=2 || !image.Data || !image.Header ||
++               image.DataSize<int(sizeof(TgiHeaderGR)) || clip.Left<0 || clip.Top<0 ||
++               clip.Right>target.Width || clip.Bottom>target.Height || clip.Left>=clip.Right || clip.Top>=clip.Bottom)return false;
++            const int format=image.Header->Format;
++            const int count=format==1?1:format==3?2:ui && alpha==255 && format==2?3:ui && alpha==255 && format==0?1:ui && alpha==255 && format==4?2:0;
++            if(!count || (alpha!=255 && (!ui || format!=3 || alpha<4)) || image.Header->PlaneCount<count || image.DataSize<int(sizeof(TgiHeaderGR)+count*sizeof(TgiPlaneGR)))return false;
++            std::array<sprite::CampaignSpritePlane,3> planes{};std::size_t used=0;
++            const auto payload=[&](const TgiPlaneGR* plane)->std::span<const std::uint8_t>{
++                if(plane->DataOffset<=0 || plane->DataSize<=0 || plane->DataOffset>image.DataSize || plane->DataSize>image.DataSize-plane->DataOffset)return {};
++                return {static_cast<const std::uint8_t*>(image.Data)+plane->DataOffset,std::size_t(plane->DataSize)};
++            };
++            if(format==0 || format==4){
++                const auto* plane=image.GetPlane(0);if(format==0 && !plane->DataOffset)return true;
++                const auto data=payload(plane);if(data.empty())return false;
++                const int w=image.Header->Bounds.Right-image.Header->Bounds.Left,h=image.Header->Bounds.Bottom-image.Header->Bounds.Top;
++                const bool bgra=format==0 && image.Header->RedMask==0x00ff0000 && image.Header->GreenMask==0x0000ff00 && image.Header->BlueMask==0x000000ff && image.Header->AlphaMask==0xff000000u;
++                const auto mode=format==4?Mode::PaletteWord:bgra?Mode::BgraAlpha:Mode::RawWord;
++                const int pitch=format==4?w:w*2;
++                auto palette=format==4?payload(image.GetPlane(1)):std::span<const std::uint8_t>{};
++                if(format==4){if(palette.size()<512)return false;palette=palette.first(512);}
++                const int bpp=format==4?1:bgra?4:2;
++                if(w<=0 || h<=0 || std::uint64_t(pitch)*(h-1)+std::uint64_t(w)*bpp>data.size())return false;
++                planes[used++]={mode,x+plane->Bounds.Left-image.Header->Bounds.Left,y+plane->Bounds.Top-image.Header->Bounds.Top,
++                    {clip.Left,clip.Top,clip.Right,clip.Bottom},data,w,h,pitch,palette};
++            }else for(int order=0;order<count;++order){
++                const int i=format==2?2-order:order;
++                const auto* plane=image.GetPlane(i);
++                if(!plane->DataOffset)continue;
++                auto data=payload(plane);if(data.size()<16)return false;
++                const auto mode=format==1?Mode::Word:format==2?(i==2?Mode::ScaleWord:i==1?Mode::AddWord:Mode::Word):
++                    alpha==255?(i==0?Mode::IndexedWord:Mode::IndexedPremultiplied):(i==0?Mode::IndexedOpacityWord:Mode::IndexedOpacityPremultiplied);
++                planes[used++]={mode,x+plane->Bounds.Left-image.Header->Bounds.Left,y+plane->Bounds.Top-image.Header->Bounds.Top,
++                    {clip.Left,clip.Top,clip.Right,clip.Bottom},data,0,0,0,{},0,alpha};
++            }
++            return scope.Queue(std::span(planes).first(used),sprite::DrawOriginalCampaignSprite);
++        }
++    }
++#endif
+     void TgiGR::DrawToGraphBuf(GR_GraphBuf::TGraphBufGR* GraphBuf, std::int32_t X, std::int32_t Y, WindowsSdk::TRect DrawRect, std::uint8_t BlendMode, std::uint8_t Alpha) {
++#if defined(__SWITCH__)
++        if(auto* scope=srhd_awa::platform::renderer_platform::CampaignSpriteScope::QueueFor(GraphBuf)){
++            if(QueueSprite(*scope,*this,*GraphBuf,X,Y,DrawRect,BlendMode,Alpha))return;
++            scope->Flush();
++        }
++#endif
+         PgiPlaneGR Plane{};
+         PgiPlaneGR PalettePlane{};
+         WindowsSdk::TRect InclusiveClip{};
+--- a/GI_RotateImage5.cpp
++++ b/GI_RotateImage5.cpp
+@@ -1,3 +1,4 @@
++#include "campaign_sprite_batch.hpp"
+ #include "layout/GI_RotateImage5.hpp"
+ #include "types/EC_BlockPar.hpp"
+ #include "types/GR_DX.hpp"
+@@ -397,8 +398,25 @@
+                 std::int32_t top = HitTestBounds.Top;
+                 GR_GraphBufPal::TGraphBufPalGR* rotatedImage = RotatedImage;
+                 WindowsSdk::TRect clipRect = ClipRect;
++                std::int32_t left = HitTestBounds.Left;
++#if defined(__SWITCH__)
++                namespace sprite=srhd_awa::platform::renderer_platform;
++                if(auto* scope=sprite::CampaignSpriteScope::ShipFor(GR_Main::ScreenRenderBuffer)){
++                    if(rotatedImage && rotatedImage->Pixels && rotatedImage->Palette && rotatedImage->BytesPerPixel==1 &&
++                       rotatedImage->PaletteCount>=256 && rotatedImage->Width>0 && rotatedImage->Height>0 &&
++                       rotatedImage->PitchBytes>=rotatedImage->Width && clipRect.Left>=0 && clipRect.Top>=0 &&
++                       clipRect.Right<=GR_Main::ScreenRenderBuffer->Width && clipRect.Bottom<=GR_Main::ScreenRenderBuffer->Height){
++                        sprite::CampaignSpritePlane plane{sprite::CampaignSpriteMode::PaletteAlpha,left,top,
++                            {clipRect.Left,clipRect.Top,clipRect.Right,clipRect.Bottom},
++                            {static_cast<const std::uint8_t*>(rotatedImage->Pixels),std::size_t(rotatedImage->PitchBytes)*rotatedImage->Height},
++                            rotatedImage->Width,rotatedImage->Height,rotatedImage->PitchBytes,
++                            {reinterpret_cast<const std::uint8_t*>(rotatedImage->Palette),1024}};
++                        if(scope->Queue(std::span(&plane,1),sprite::DrawOriginalCampaignSprite))return;
++                    }
++                    scope->Flush();
++                }
++#endif
+                 void* pixels = GR_Main::ScreenRenderBuffer->GetPixels();
+-                std::int32_t left = HitTestBounds.Left;
+                 std::int32_t pitchBytes = GR_Main::ScreenRenderBuffer->PitchBytes;
+                 GR_Main::DrawPaletteAlphaBuffer16Clipped(pixels, pitchBytes, left, top, rotatedImage, clipRect);
+             }
+--- a/EC_CacheFont.cpp
++++ b/EC_CacheFont.cpp
+@@ -1,3 +1,4 @@
++#include "campaign_sprite_batch.hpp"
+ #include "layout/EC_CacheFont.hpp"
+ #include "types/EC_Buf.hpp"
+ #include "types/GR_GraphBuf.hpp"
+@@ -15,6 +16,33 @@
+ #include "units/WindowsSdk.hpp"
+ 
+ namespace EC_CacheFont {
++    namespace {
++        void DrawGlyphMask16(void* dest,int pitch,int x,int y,const TAftGlyphPlaneEC& plane,const void* font,std::uint16_t color,const WindowsSdk::TRect& clip,bool alpha){
++            auto* data=const_cast<std::uint8_t*>(static_cast<const std::uint8_t*>(font)+plane.DataOffset);
++#if defined(__SWITCH__)
++            namespace gpu=srhd_awa::platform::renderer_platform;
++            if(auto* scope=gpu::CampaignSpriteScope::UiFor(GR_Main::ScreenRenderBuffer,dest,pitch)){
++                const gpu::ArcadePolygonClip bounds{clip.Left,clip.Top,clip.Right+1,clip.Bottom+1};
++                if(plane.DataSize>=16 && scope->Contains(bounds)){
++                    const gpu::CampaignSpritePlane request{alpha?gpu::CampaignSpriteMode::MaskAlpha:gpu::CampaignSpriteMode::MaskWord,
++                        x,y,bounds,{data,std::size_t(plane.DataSize)},0,0,0,{},color};
++                    if(scope->Queue(std::span(&request,1),gpu::DrawOriginalCampaignSprite))return;
++                }
++                scope->Flush();
++            }
++#endif
++            if(alpha)GR_Main::Ex_OKGR_TransBuf_FillAlphaClip_16(dest,pitch,x,y,data,clip,color);
++            else GR_Main::Ex_OKGR_MaskBuf_DrawClip_WORD(dest,pitch,x,y,data,color,clip);
++        }
++        void FlushGlyphMasks16(void* dest,int pitch){
++#if defined(__SWITCH__)
++            if(auto* scope=srhd_awa::platform::renderer_platform::CampaignSpriteScope::UiFor(GR_Main::ScreenRenderBuffer,dest,pitch))scope->Flush();
++#else
++            (void)dest;(void)pitch;
++#endif
++        }
++    }
++
+     // Also clears the shared font's color stack, disables ARGB colors and enables color tags.
+     TCFontEC* AcquireCachedFont(EC_Cache::TCacheControlEC* Control) {
+         TCFontEC* Result = pas::checked_cast<TCFontEC*>(Control->AcquireDataFromConfig(pas::class_ref<TCFontEC>()));
+@@ -481,7 +509,7 @@
+                 if (Y + Glyph->OpaqueMaskPlane.Top + Glyph->OpaqueMaskPlane.Height > Bottom) {
+                     Bottom = Y + Glyph->OpaqueMaskPlane.Top + Glyph->OpaqueMaskPlane.Height;
+                 }
+-                GR_Main::Ex_OKGR_MaskBuf_DrawClip_WORD(Destination, PitchBytes, X + PosX + Glyph->OpaqueMaskPlane.Left, Y + Glyph->OpaqueMaskPlane.Top, EC_Mem::AddPointerOffset(FontData, Glyph->OpaqueMaskPlane.DataOffset), GetCurrentColor(), Clip);
++                DrawGlyphMask16(Destination,PitchBytes,X + PosX+Glyph->OpaqueMaskPlane.Left,Y+Glyph->OpaqueMaskPlane.Top,Glyph->OpaqueMaskPlane,FontData,GetCurrentColor(),Clip,false);
+             }
+             if (Glyph->AlphaMaskPlane.DataOffset != 0) {
+                 if (Y + Glyph->AlphaMaskPlane.Top < Top) {
+@@ -490,7 +518,7 @@
+                 if (Y + Glyph->AlphaMaskPlane.Top + Glyph->AlphaMaskPlane.Height > Bottom) {
+                     Bottom = Y + Glyph->AlphaMaskPlane.Top + Glyph->AlphaMaskPlane.Height;
+                 }
+-                GR_Main::Ex_OKGR_TransBuf_FillAlphaClip_16(Destination, PitchBytes, X + PosX + Glyph->AlphaMaskPlane.Left, Y + Glyph->AlphaMaskPlane.Top, EC_Mem::AddPointerOffset(FontData, Glyph->AlphaMaskPlane.DataOffset), Clip, GetCurrentColor());
++                DrawGlyphMask16(Destination,PitchBytes,X + PosX+Glyph->AlphaMaskPlane.Left,Y+Glyph->AlphaMaskPlane.Top,Glyph->AlphaMaskPlane,FontData,GetCurrentColor(),Clip,true);
+             }
+             if (FixedWidthDepth > 0) {
+                 PosX += MaxGlyphAdvance;
+@@ -506,6 +534,7 @@
+                 }
+             }
+         }
++        FlushGlyphMasks16(Destination,PitchBytes);
+     }
+ 
+     void TCFontEC::DrawTaggedText32(void* Destination, std::int32_t PitchBytes, std::int32_t X, std::int32_t Y, const pas::WideString& Text, WindowsSdk::TRect ClipRect) {
+@@ -757,7 +786,7 @@
+                         if (Y + Glyph->OpaqueMaskPlane.Top + Glyph->OpaqueMaskPlane.Height > Bottom) {
+                             Bottom = Y + Glyph->OpaqueMaskPlane.Top + Glyph->OpaqueMaskPlane.Height;
+                         }
+-                        GR_Main::Ex_OKGR_MaskBuf_DrawClip_WORD(Destination, PitchBytes, static_cast<std::int32_t>(System::Trunc(PosX)) + Glyph->OpaqueMaskPlane.Left, Y + Glyph->OpaqueMaskPlane.Top, EC_Mem::AddPointerOffset(Self->FontData, Glyph->OpaqueMaskPlane.DataOffset), Self->GetCurrentColor(), Clip);
++                        DrawGlyphMask16(Destination,PitchBytes,static_cast<std::int32_t>(System::Trunc(PosX))+Glyph->OpaqueMaskPlane.Left,Y+Glyph->OpaqueMaskPlane.Top,Glyph->OpaqueMaskPlane,Self->FontData,Self->GetCurrentColor(),Clip,false);
+                     }
+                     if (Glyph->AlphaMaskPlane.DataOffset != 0) {
+                         if (Y + Glyph->AlphaMaskPlane.Top < Top) {
+@@ -766,7 +795,7 @@
+                         if (Y + Glyph->AlphaMaskPlane.Top + Glyph->AlphaMaskPlane.Height > Bottom) {
+                             Bottom = Y + Glyph->AlphaMaskPlane.Top + Glyph->AlphaMaskPlane.Height;
+                         }
+-                        GR_Main::Ex_OKGR_TransBuf_FillAlphaClip_16(Destination, PitchBytes, static_cast<std::int32_t>(System::Trunc(PosX)) + Glyph->AlphaMaskPlane.Left, Y + Glyph->AlphaMaskPlane.Top, EC_Mem::AddPointerOffset(Self->FontData, Glyph->AlphaMaskPlane.DataOffset), Clip, Self->GetCurrentColor());
++                        DrawGlyphMask16(Destination,PitchBytes,static_cast<std::int32_t>(System::Trunc(PosX))+Glyph->AlphaMaskPlane.Left,Y+Glyph->AlphaMaskPlane.Top,Glyph->AlphaMaskPlane,Self->FontData,Self->GetCurrentColor(),Clip,true);
+                     }
+                     if (Character != u' ' || FieldWidth > 0 || Self->FixedWidthDepth > 0) {
+                         if (Self->FixedWidthDepth > 0) {
+@@ -791,6 +820,7 @@
+                 }
+             }
+         }
++        FlushGlyphMasks16(Destination,PitchBytes);
+     }
+ 
+     void TCFontEC_DrawJustifiedTaggedText32(TCFontEC* Self, void* Destination, std::int32_t PitchBytes, std::int32_t X, std::int32_t Y, const pas::WideString& Text, std::int32_t Width, WindowsSdk::TRect ClipRect) {
+--- a/EC_CacheAlphaBitmap.cpp
++++ b/EC_CacheAlphaBitmap.cpp
+@@ -1,3 +1,5 @@
++#include "campaign_sprite_batch.hpp"
++#include <array>
+ #include "layout/EC_CacheAlphaBitmap.hpp"
+ #include "types/Direct3D9.hpp"
+ #include "types/EC_Buf.hpp"
+@@ -135,6 +137,21 @@
+     }
+ 
+     void TCAlphaBitmapEC::Draw16(void* Dest, std::int32_t Pitch, std::int32_t X, std::int32_t Y, WindowsSdk::TRect Clip) {
++#if defined(__SWITCH__)
++        namespace gpu=srhd_awa::platform::renderer_platform;
++        if(auto* scope=gpu::CampaignSpriteScope::UiFor(GR_Main::ScreenRenderBuffer,Dest,Pitch)){
++            const gpu::ArcadePolygonClip bounds{Clip.Left,Clip.Top,Clip.Right,Clip.Bottom};
++            const auto alpha=gpu::CampaignRleBytes(AlphaBuf),add=gpu::CampaignRleBytes(TransAlphaBuf16),word=gpu::CampaignRleBytes(TransBuf16);
++            if(scope->Contains(bounds) && !alpha.empty() && !add.empty() && !word.empty()){
++                const std::array<gpu::CampaignSpritePlane,3> planes{{
++                    {gpu::CampaignSpriteMode::ScaleWord,X,Y,bounds,alpha},
++                    {gpu::CampaignSpriteMode::AddWord,X,Y,bounds,add},
++                    {gpu::CampaignSpriteMode::Word,X,Y,bounds,word}}};
++                if(scope->Queue(planes,gpu::DrawOriginalCampaignSprite))return;
++            }
++            scope->Flush();
++        }
++#endif
+         WindowsSdk::TRect InclusiveClip{};
+         InclusiveClip.Left = Clip.Left;
+         InclusiveClip.Top = Clip.Top;

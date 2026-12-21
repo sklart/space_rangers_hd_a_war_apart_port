@@ -404,7 +404,7 @@ if(MATRIXGAME_DEVKITPRO)
                 MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET=${MATRIXGAME_INTEGRATED_OPTIMIZATION_PRESET})
         endif()
     endif()
-    target_sources(matrixgame-native-cache PRIVATE platform_switch.cpp native_rangers_canvas.cpp campaign_planet_packet.cpp campaign_alpha_packet.cpp native_diagnostic_smoke.cpp applet_window_lifecycle.cpp applet_engine_events.cpp
+    target_sources(matrixgame-native-cache PRIVATE platform_switch.cpp native_rangers_canvas.cpp campaign_planet_packet.cpp campaign_alpha_packet.cpp campaign_sprite_packet.cpp native_diagnostic_smoke.cpp applet_window_lifecycle.cpp applet_engine_events.cpp
         native_input_switch.cpp native_input_engine.cpp native_input.cpp native_form_backend.cpp native_form_session.cpp
         native_loop.cpp native_loop_switch.cpp
         "${ENGINE_SOURCE}/MatrixLib/3G/OriginalNativeLoop.cpp"

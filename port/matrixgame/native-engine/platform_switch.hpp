@@ -13,6 +13,7 @@
 #include "native_surfaces.hpp"
 #include "native_stored_state.hpp"
 #include "native_form_backend.hpp"
+#include "campaign_frame_layout.hpp"
 #include <array>
 #include <functional>
 struct NWindow;
@@ -130,8 +131,15 @@ public:
     // Bind the real primary drawable; original form owns all clear operations.
     void AcquireNativeFrame();
     bool HasNativeFrame()const noexcept;
-    void DispatchCampaignPlanet(std::span<const std::uint32_t>,std::span<std::uint32_t>,unsigned pairs,unsigned height);
-    void DispatchCampaignAlpha(std::span<const std::uint32_t>,std::span<std::uint32_t>,unsigned pairs,unsigned height);
+    std::span<std::uint32_t> PrepareCampaignInput(std::size_t words);
+    std::span<std::uint32_t> PrepareCampaignOutput(std::size_t words);
+    void DispatchCampaignPlanet(std::span<const std::uint32_t>,unsigned pairs,unsigned height);
+    void DispatchCampaignAlpha(std::span<const std::uint32_t>,unsigned pairs,unsigned height);
+    void DispatchCampaignSprites(std::span<const std::uint32_t>,unsigned pairs,unsigned height);
+    void* AllocateCampaignFrame(const void* owner,int width,int height,int pitch);
+    bool ReleaseCampaignFrame(const void* owner,const void* pixels) noexcept;
+    bool MatchesCampaignFrame(const void* pixels,int width,int height,int pitch) const noexcept;
+    void DispatchCampaignFrame(CampaignComputeProgram,std::span<const std::uint32_t>,const void* pixels,int width,int height,const CampaignFrameLayout&);
     bool PrepareLoadingProgress();
     void BeginNativeFrame(std::uint32_t clear_argb);
     void BeginNativeCanvasFrame(void* texture,std::span<const std::byte> pixels,int pitch,std::uint32_t clear_argb);

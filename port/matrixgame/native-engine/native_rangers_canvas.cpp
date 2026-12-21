@@ -8,6 +8,8 @@
 #include "native_surfaces.hpp"
 #include "campaign_planet_packet.hpp"
 #include "campaign_alpha_packet.hpp"
+#include "campaign_sprite_packet.hpp"
+#include "campaign_destination.hpp"
 #include "native_profile_clock.hpp"
 #include "native_diagnostic_journal.hpp"
 #include "transition_backend.hpp"
@@ -28,6 +30,14 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
  campaign_planet::Packet planet_packet;
  bool campaign_gpu_alpha;
  campaign_alpha::Packet alpha_packet;
+ campaign_sprite::Packet sprite_packet;
+ bool campaign_gpu_sprites;
+ bool campaign_gpu_frame;
+ bool campaign_gpu_ui;
+ std::vector<std::uint32_t> frame_rollback,frame_reference,frame_expected;
+ std::uint64_t frame_direct_uploads{},frame_direct_upload_bytes{};
+ bool sprite_failed{};
+ std::array<unsigned,unsigned(renderer::CampaignSpriteMode::ShadowPixel)+1> sprite_validation_remaining{};
  std::array<unsigned,3> alpha_validation_remaining{3,3,3};
  std::array<bool,3> alpha_failed{};
  unsigned planet_validation_remaining=3;
@@ -49,42 +59,162 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   }
  } texture;
  renderer::Rgb565PresentationScope registration;
- explicit Impl(p::DekoDevice& d, bool arcade_gpu, bool campaign_gpu, bool alpha_gpu):device(d),arcade_gpu_polygons(arcade_gpu),campaign_gpu_planets(campaign_gpu),campaign_gpu_alpha(alpha_gpu),registration(*this){}
+ explicit Impl(p::DekoDevice& d, bool arcade_gpu, bool campaign_gpu, bool alpha_gpu,bool sprites_gpu,bool frame_gpu,bool ui_gpu):device(d),arcade_gpu_polygons(arcade_gpu),campaign_gpu_planets(campaign_gpu),campaign_gpu_alpha(alpha_gpu),campaign_gpu_sprites(sprites_gpu),campaign_gpu_frame(frame_gpu),campaign_gpu_ui(ui_gpu),registration(*this){sprite_validation_remaining.fill(3);}
  bool ArcadePolygonsEnabled() const noexcept override {return arcade_gpu_polygons;}
  bool CampaignPlanetsEnabled() const noexcept override {return campaign_gpu_planets;}
  bool CampaignAlphaEnabled() const noexcept override {return campaign_gpu_alpha;}
+ bool CampaignSpritesEnabled() const noexcept override {return campaign_gpu_sprites && !sprite_failed;}
+ bool CampaignUiEnabled() const noexcept override {return campaign_gpu_ui && !sprite_failed;}
+ void* AllocateCampaignFrame(const void* owner,int width,int height,int pitch)override{
+  if(!campaign_gpu_frame)return nullptr;
+  try{
+   auto* pixels=device.AllocateCampaignFrame(owner,width,height,pitch);
+   std::fprintf(stderr,"[CAMPAIGN_FRAME_GPU] allocation=%s width=%d height=%d pitch=%d\n",pixels?"shared":"cpu",width,height,pitch);
+   return pixels;
+  }catch(const std::exception& error){
+   campaign_gpu_frame=false;std::fprintf(stderr,"[CAMPAIGN_FRAME_GPU] allocation fallback: %s\n",error.what());return nullptr;
+  }
+ }
+ bool ReleaseCampaignFrame(const void* owner,const void* pixels)noexcept override{return device.ReleaseCampaignFrame(owner,pixels);}
+ template<class Packet,class Request,class Reference>
+ bool ComposeSharedFrame(const Packet& packet,const Request& request,std::span<std::uint32_t> input,
+                         CampaignComputeProgram program,void* pixels,int width,int height,const CampaignFrameLayout& layout,
+                         bool verify,Reference draw_reference){
+  if(!campaign_gpu_frame || !device.MatchesCampaignFrame(pixels,width,height,layout.pitch))return false;
+  const auto start=profile_clock::Now();
+  const int aligned_left=layout.left&~1,aligned_width=int(layout.Pairs())*2;
+  const auto words=std::size_t(layout.Pairs())*layout.height;
+  frame_rollback.resize(words);
+  campaign_destination::Read(frame_rollback,pixels,layout.pitch,aligned_left,layout.top,aligned_width,layout.height);
+  if(verify){
+   frame_reference.resize(packet.OutputWords());packet.ReadDestination(request,frame_reference);
+   draw_reference(frame_reference.data());
+   frame_expected=frame_rollback;
+   campaign_destination::Publish(frame_reference,frame_expected.data(),aligned_width*2,layout.left&1,0,layout.width,layout.height);
+  }
+  Packet::FrameOutput(input,layout);
+  const auto packed=profile_clock::Now();
+  try{
+   device.DispatchCampaignFrame(program,input,pixels,width,height,layout);
+   if(verify){
+    const auto* base=static_cast<const std::byte*>(pixels)+layout.FirstByte();
+    for(int y=0;y<layout.height;++y)
+     if(std::memcmp(base+std::size_t(y)*layout.pitch,frame_expected.data()+std::size_t(y)*layout.Pairs(),std::size_t(aligned_width)*2))
+      throw std::runtime_error("shared RGB565 frame reference mismatch");
+   }
+  }catch(...){
+   campaign_destination::Publish(frame_rollback,pixels,layout.pitch,aligned_left,layout.top,aligned_width,layout.height);
+   throw;
+  }
+  const auto end=profile_clock::Now();
+  struct Totals {std::uint64_t passes{},rollback_bytes{},prepare_us{},dispatch_us{};};
+  static std::array<Totals,3> totals{};static auto window=start;
+  auto& total=totals[unsigned(program)];++total.passes;total.rollback_bytes+=words*4;
+  total.prepare_us+=profile_clock::ElapsedMicroseconds(start,packed);total.dispatch_us+=profile_clock::ElapsedMicroseconds(packed,end);
+  if(profile_clock::HasElapsedMilliseconds(window,end,5000)){
+   for(unsigned i=0;i<totals.size();++i){const auto& t=totals[i];if(!t.passes)continue;
+    std::fprintf(stderr,"[CAMPAIGN_FRAME_GPU] program=%u passes=%llu rollback_bytes=%llu prepare_us=%llu dispatch_us=%llu\n",
+       i,(unsigned long long)t.passes,(unsigned long long)t.rollback_bytes,(unsigned long long)t.prepare_us,(unsigned long long)t.dispatch_us);
+   }
+   totals={};window=end;
+  }
+  return true;
+ }
+ bool DrawCampaignSprites(const renderer::CampaignSpriteBatchRequest& request) override {
+  if(!(request.ui?CampaignUiEnabled():CampaignSpritesEnabled()) || device.HasNativeFrame() || !request.reference_draw)return false;
+  try {
+   const auto start=profile_clock::Now();
+   if(!sprite_packet.Plan(request))return false;
+   std::array<bool,unsigned(renderer::CampaignSpriteMode::ShadowPixel)+1> modes{};
+   for(const auto& plane:request.planes)modes[unsigned(plane.mode)]=true;
+   bool verify=false;
+   for(unsigned i=0;i<modes.size();++i)verify|=modes[i] && sprite_validation_remaining[i]!=0;
+   const auto verified=[&]{
+    for(unsigned i=0;i<modes.size();++i)if(modes[i] && sprite_validation_remaining[i]){
+     --sprite_validation_remaining[i];
+     std::fprintf(stderr,"[CAMPAIGN_SPRITE_GPU] mode=%u reference_match remaining=%u\n",i,sprite_validation_remaining[i]);
+    }
+   };
+   auto input=device.PrepareCampaignInput(sprite_packet.input_words);
+   if(!sprite_packet.Pack(request,input))return false;
+   if(ComposeSharedFrame(sprite_packet,request,input,CampaignComputeProgram::Sprite,request.pixels,request.width,request.height,
+       {request.pitch,sprite_packet.left,sprite_packet.top,sprite_packet.width,sprite_packet.height},verify,
+       [&](void* reference){for(const auto& plane:request.planes)request.reference_draw(plane,reference,sprite_packet.pairs*4,sprite_packet.left,sprite_packet.top);})){
+    if(verify)verified();
+    return true;
+   }
+   auto output=device.PrepareCampaignOutput(sprite_packet.OutputWords());
+   sprite_packet.ReadDestination(request,output);
+   std::vector<std::uint32_t> reference;
+   if(verify){reference.resize(output.size());sprite_packet.ReadDestination(request,reference);}
+   const auto packed=profile_clock::Now();
+   device.DispatchCampaignSprites(input,sprite_packet.pairs,sprite_packet.height);
+   const auto dispatched=profile_clock::Now();
+   if(verify){
+    for(const auto& plane:request.planes)request.reference_draw(plane,reference.data(),sprite_packet.pairs*4,sprite_packet.left,sprite_packet.top);
+    if(!std::equal(reference.begin(),reference.end(),output.begin()))throw std::runtime_error("sprite batch RGB565 reference mismatch");
+    verified();
+   }
+   const auto before_publish=profile_clock::Now();sprite_packet.Publish(request,output);const auto end=profile_clock::Now();
+   static std::uint64_t batches{},planes{},pack_us{},dispatch_us{},publish_us{},pixels{};
+   static auto window=start;
+   ++batches;planes+=request.planes.size();pixels+=std::uint64_t(sprite_packet.width)*sprite_packet.height;
+   pack_us+=profile_clock::ElapsedMicroseconds(start,packed);dispatch_us+=profile_clock::ElapsedMicroseconds(packed,dispatched);
+   publish_us+=profile_clock::ElapsedMicroseconds(before_publish,end);
+   if(profile_clock::HasElapsedMilliseconds(window,end,5000)){
+    std::fprintf(stderr,"[CAMPAIGN_SPRITE_GPU] batches=%llu planes=%llu pixels=%llu pack_us=%llu dispatch_us=%llu publish_us=%llu\n",
+        (unsigned long long)batches,(unsigned long long)planes,(unsigned long long)pixels,(unsigned long long)pack_us,(unsigned long long)dispatch_us,(unsigned long long)publish_us);
+    window=end;batches=planes=pack_us=dispatch_us=publish_us=pixels=0;
+   }
+   return true;
+  }catch(const std::exception& error){
+   sprite_failed=true;std::fprintf(stderr,"[CAMPAIGN_RENDERER] GPU sprite batch disabled: %s\n",error.what());return false;
+  }
+ }
  bool DrawCampaignAlpha(const renderer::CampaignAlphaRequest& request) override {
   const auto mode=unsigned(request.mode);
   if(!campaign_gpu_alpha || mode>=alpha_failed.size() || alpha_failed[mode] || device.HasNativeFrame() || !renderer::LargeCampaignAlpha(request))return false;
   try {
    const auto start=profile_clock::Now();
-   if(!alpha_packet.Build(request))return false;
+   if(!alpha_packet.Plan(request))return false;
+   auto input=device.PrepareCampaignInput(alpha_packet.input_words);
+   alpha_packet.Pack(request,input);
    const bool verify=alpha_validation_remaining[mode]!=0 && request.reference_draw;
-   auto reference=verify?alpha_packet.output:std::vector<std::uint32_t>{};
+   if(ComposeSharedFrame(alpha_packet,request,input,CampaignComputeProgram::Alpha,request.destination,request.dest_width,request.dest_height,
+       {request.dest_pitch,request.dest_x,request.dest_y,request.width,request.height},verify,
+       [&](void* reference){request.reference_draw(request,reference,alpha_packet.pairs*4);})){
+    if(verify){--alpha_validation_remaining[mode];std::fprintf(stderr,"[CAMPAIGN_ALPHA_GPU] mode=%u reference_match remaining=%u shared=1\n",mode,alpha_validation_remaining[mode]);}
+    return true;
+   }
+   auto output=device.PrepareCampaignOutput(alpha_packet.OutputWords());
+   alpha_packet.ReadDestination(request,output);
+   std::vector<std::uint32_t> reference;
+   if(verify){reference.resize(output.size());alpha_packet.ReadDestination(request,reference);}
    const auto packed=profile_clock::Now();
-   device.DispatchCampaignAlpha(alpha_packet.input,alpha_packet.output,alpha_packet.pairs,alpha_packet.height);
+   device.DispatchCampaignAlpha(input,alpha_packet.pairs,alpha_packet.height);
    const auto dispatched=profile_clock::Now();
    if(verify){
     request.reference_draw(request,reference.data(),alpha_packet.pairs*4);
-    if(reference!=alpha_packet.output)throw std::runtime_error("alpha compute RGB565 reference mismatch");
+    if(!std::equal(reference.begin(),reference.end(),output.begin()))throw std::runtime_error("alpha compute RGB565 reference mismatch");
     --alpha_validation_remaining[mode];
     std::fprintf(stderr,"[CAMPAIGN_ALPHA_GPU] mode=%u reference_match remaining=%u\n",mode,alpha_validation_remaining[mode]);
    }
    const auto before_publish=profile_clock::Now();
-   alpha_packet.Publish(request);
+   alpha_packet.Publish(request,output);
    const auto end=profile_clock::Now();
    struct Totals {std::uint64_t calls{},pack_us{},dispatch_us{},publish_us{},input_bytes{},output_bytes{},pixels{};};
    static std::array<Totals,3> totals{};
    static auto window=start;
    auto& t=totals[mode];++t.calls;
    t.pack_us+=profile_clock::ElapsedMicroseconds(start,packed);t.dispatch_us+=profile_clock::ElapsedMicroseconds(packed,dispatched);
-   t.publish_us+=profile_clock::ElapsedMicroseconds(before_publish,end);t.input_bytes+=alpha_packet.input.size()*4ull;
-   t.output_bytes+=alpha_packet.output.size()*4ull;t.pixels+=std::uint64_t(request.width)*request.height;
+   t.publish_us+=profile_clock::ElapsedMicroseconds(before_publish,end);t.input_bytes+=input.size_bytes();
+   t.output_bytes+=output.size_bytes();t.pixels+=std::uint64_t(request.width)*request.height;
    if(profile_clock::HasElapsedMilliseconds(window,end,5000)){
     for(unsigned i=0;i<totals.size();++i){const auto& m=totals[i];if(!m.calls)continue;
-     std::fprintf(stderr,"[CAMPAIGN_ALPHA_GPU] mode=%u calls=%llu pack_us=%llu dispatch_us=%llu publish_us=%llu input_bytes=%llu output_bytes=%llu pixels=%llu\n",
+     std::fprintf(stderr,"[CAMPAIGN_ALPHA_GPU] mode=%u calls=%llu pack_us=%llu dispatch_us=%llu publish_us=%llu input_bytes=%llu output_bytes=%llu pixels=%llu staging_bytes_avoided=%llu\n",
         i,(unsigned long long)m.calls,(unsigned long long)m.pack_us,(unsigned long long)m.dispatch_us,(unsigned long long)m.publish_us,
-        (unsigned long long)m.input_bytes,(unsigned long long)m.output_bytes,(unsigned long long)m.pixels);
+        (unsigned long long)m.input_bytes,(unsigned long long)m.output_bytes,(unsigned long long)m.pixels,
+        (unsigned long long)(m.input_bytes+2*m.output_bytes));
     }
     window=end;totals={};
    }
@@ -99,33 +229,44 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   if(!campaign_gpu_planets || device.HasNativeFrame())return false;
   try {
    const auto start=profile_clock::Now();
-   if(!planet_packet.Build(request))return false;
-   if(planet_packet.output.empty())return true;
+   if(!planet_packet.Plan(request))return false;
+   if(!planet_packet.OutputWords())return true;
+   auto input=device.PrepareCampaignInput(planet_packet.input_words);
+   if(!planet_packet.Pack(request,input))return false;
    const bool verify=planet_validation_remaining!=0 && request.reference_draw;
-   auto reference=verify?planet_packet.output:std::vector<std::uint32_t>{};
+   if(ComposeSharedFrame(planet_packet,request,input,CampaignComputeProgram::Planet,request.pixels,request.width,request.height,
+       {request.pitch,planet_packet.left,planet_packet.top,planet_packet.width,planet_packet.height},verify,
+       [&](void* reference){request.reference_draw(request,reference,planet_packet.pairs*4,planet_packet.width,planet_packet.height,planet_packet.left,planet_packet.top);})){
+    if(verify){--planet_validation_remaining;std::fprintf(stderr,"[CAMPAIGN_PLANET_GPU] reference_match remaining=%u shared=1\n",planet_validation_remaining);}
+    return true;
+   }
+   auto output=device.PrepareCampaignOutput(planet_packet.OutputWords());
+   planet_packet.ReadDestination(request,output);
+   std::vector<std::uint32_t> reference;
+   if(verify){reference.resize(output.size());planet_packet.ReadDestination(request,reference);}
    const auto packed=profile_clock::Now();
-   device.DispatchCampaignPlanet(planet_packet.input,planet_packet.output,planet_packet.pairs,planet_packet.height);
+   device.DispatchCampaignPlanet(input,planet_packet.pairs,planet_packet.height);
    const auto dispatched=profile_clock::Now();
    if(verify){
     request.reference_draw(request,reference.data(),planet_packet.pairs*4,planet_packet.width,planet_packet.height,
         planet_packet.left,planet_packet.top);
-    if(reference!=planet_packet.output)throw std::runtime_error("planet compute RGB565 reference mismatch");
+    if(!std::equal(reference.begin(),reference.end(),output.begin()))throw std::runtime_error("planet compute RGB565 reference mismatch");
     --planet_validation_remaining;
     std::fprintf(stderr,"[CAMPAIGN_PLANET_GPU] reference_match remaining=%u verification_us=%llu\n",planet_validation_remaining,
         (unsigned long long)profile_clock::ElapsedMicroseconds(dispatched,profile_clock::Now()));
    }
    const auto before_publish=profile_clock::Now();
-   planet_packet.Publish(request);
+   planet_packet.Publish(request,output);
    const auto end=profile_clock::Now();
    static std::uint64_t calls{},pack_us{},dispatch_us{},publish_us{},input_bytes{},output_bytes{},pixels{};
    static auto window=start;
    ++calls;pack_us+=profile_clock::ElapsedMicroseconds(start,packed);dispatch_us+=profile_clock::ElapsedMicroseconds(packed,dispatched);
-   publish_us+=profile_clock::ElapsedMicroseconds(before_publish,end);input_bytes+=planet_packet.input.size()*4ull;
-   output_bytes+=planet_packet.output.size()*4ull;pixels+=std::uint64_t(planet_packet.width)*planet_packet.height;
+   publish_us+=profile_clock::ElapsedMicroseconds(before_publish,end);input_bytes+=input.size_bytes();
+   output_bytes+=output.size_bytes();pixels+=std::uint64_t(planet_packet.width)*planet_packet.height;
    if(profile_clock::HasElapsedMilliseconds(window,end,5000)){
-    std::fprintf(stderr,"[CAMPAIGN_PLANET_GPU] calls=%llu pack_us=%llu dispatch_us=%llu publish_us=%llu input_bytes=%llu output_bytes=%llu pixels=%llu\n",
+    std::fprintf(stderr,"[CAMPAIGN_PLANET_GPU] calls=%llu pack_us=%llu dispatch_us=%llu publish_us=%llu input_bytes=%llu output_bytes=%llu pixels=%llu staging_bytes_avoided=%llu\n",
         (unsigned long long)calls,(unsigned long long)pack_us,(unsigned long long)dispatch_us,(unsigned long long)publish_us,
-        (unsigned long long)input_bytes,(unsigned long long)output_bytes,(unsigned long long)pixels);
+        (unsigned long long)input_bytes,(unsigned long long)output_bytes,(unsigned long long)pixels,(unsigned long long)(input_bytes+2*output_bytes));
     window=end;calls=pack_us=dispatch_us=publish_us=input_bytes=output_bytes=pixels=0;
    }
    return true;
@@ -228,6 +369,11 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
    frame_texture=pending.value;
   }
   device.BeginNativeCanvasFrame(frame_texture,{static_cast<const std::byte*>(pixels),plan.source_bytes},pitch,0xff000000);
+  if(device.MatchesCampaignFrame(pixels,width,height,pitch)){
+   ++frame_direct_uploads;frame_direct_upload_bytes+=std::uint64_t(pitch)*height;
+   if(frame_direct_uploads%120==0)std::fprintf(stderr,"[CAMPAIGN_FRAME_GPU] direct_uploads=%llu staging_bytes_avoided=%llu\n",
+       (unsigned long long)frame_direct_uploads,(unsigned long long)frame_direct_upload_bytes);
+  }
   const auto copy_end=profile_clock::Now();
   for(const auto& word:rangers_canvas::CanvasRaster)
    p::CheckDeviceResult(device.SetRenderState(static_cast<RasterRegister>(word.id),word.value),"Rangers canvas raster state");
@@ -284,6 +430,6 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   return {true,true,true,ow,oh,plan.x,plan.y,plan.draw_width,plan.draw_height};
  }
 };
-NativeRangersCanvas::NativeRangersCanvas(p::DekoDevice& device,bool arcade_gpu,bool campaign_gpu,bool alpha_gpu):impl_(std::make_unique<Impl>(device,arcade_gpu,campaign_gpu,alpha_gpu)){}
+NativeRangersCanvas::NativeRangersCanvas(p::DekoDevice& device,bool arcade_gpu,bool campaign_gpu,bool alpha_gpu,bool sprites_gpu,bool frame_gpu,bool ui_gpu):impl_(std::make_unique<Impl>(device,arcade_gpu,campaign_gpu,alpha_gpu,sprites_gpu,frame_gpu,ui_gpu)){}
 NativeRangersCanvas::~NativeRangersCanvas()=default;
 }

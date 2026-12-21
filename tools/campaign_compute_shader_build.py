@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument('--sdk', type=Path, required=True)
-parser.add_argument('--program', choices=('planet', 'alpha'), required=True)
+parser.add_argument('--program', choices=('planet', 'alpha', 'sprite'), required=True)
 parser.add_argument('--output', type=Path, required=True)
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)

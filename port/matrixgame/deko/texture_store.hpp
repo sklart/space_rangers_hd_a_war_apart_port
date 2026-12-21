@@ -18,14 +18,14 @@ public:
         ~ResidentImage();
     };
     DekoTextureStore(DkDevice,DkQueue,std::uint32_t reserved_bytes);
-    std::shared_ptr<Image> Upload(const Texture&,std::span<const std::byte> canvas_pixels={},int canvas_pitch=0);
+    std::shared_ptr<Image> Upload(const Texture&,std::span<const std::byte> canvas_pixels={},int canvas_pitch=0,DkGpuAddr direct_source=DK_GPU_ADDR_INVALID);
     std::shared_ptr<ResidentImage> AllocateTarget(std::uint32_t,std::uint32_t,std::uint32_t);
     std::vector<std::byte> ReadImage(const dk::Image&,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t level=0);
     void WriteImage(const dk::Image&,std::uint32_t,std::uint32_t,std::uint32_t,std::span<const std::byte>,std::uint32_t level=0);
     std::uint64_t Available()const noexcept;
     std::uint64_t Free()const noexcept;
     std::uint64_t Capacity()const noexcept;
-    bool HasFailedTransfer()const noexcept{return bool(failed_staging_);}
+    bool HasFailedTransfer()const noexcept{return bool(failed_staging_) || bool(failed_image_);}
 private:
     void SubmitAndWait(dk::UniqueMemBlock&,const char* lost,const char* failed,
                        const std::shared_ptr<ResidentImage>& destination={});
