@@ -575,7 +575,7 @@ struct DekoDevice::Impl: presentation::Driver {
         // deko3d waitIdle enqueues a fence, flushes the queue, then waits for
         // the fence. A separate flush here can submit the same batch in two
         // kickoffs. Leave command and packet ownership with this batch.
-        if(!UseSdkFlushForDrawLimit(draw_drain_sdk_flush,cause)){
+        if(image_slot>=0 && !UseSdkFlushForDrawLimit(draw_drain_sdk_flush,cause)){
             queue.flush();++diagnostics.batch_explicit_flush_calls;
         }
         ProfileScope wait(diagnostics.batch_gpu_wait);
@@ -906,6 +906,8 @@ struct DekoDevice::Impl: presentation::Driver {
         };
         auto upload_plan=plan_upload();
         auto limits=batch.LimitsReached(upload_plan.layout().bytes);
+        // Offscreen minimap construction can retain thousands of SDK upload objects.
+        if(image_slot<0 && batch.Draws()>=NativeDrawBatch::DrawLimit)limits|=NativeDrawBatch::DrawCount;
         if(upload_plan.layout().bytes && current->upload_arena.HasBlock() && !current->upload_arena.Fits(upload_plan.layout().bytes)){
             if(!reused_geometry)++diagnostics.upload_arena_fills;
             limits|=NativeDrawBatch::UploadBytes;
@@ -962,6 +964,7 @@ struct DekoDevice::Impl: presentation::Driver {
             sampler_reused=fragment_reused=vertex_reused=image_reused=false;
             upload_plan=plan_upload();
             auto retry_limits=batch.LimitsReached(upload_plan.layout().bytes);
+            if(image_slot<0 && batch.Draws()>=NativeDrawBatch::DrawLimit)retry_limits|=NativeDrawBatch::DrawCount;
             if(upload_plan.layout().bytes && current->upload_arena.HasBlock() && !current->upload_arena.Fits(upload_plan.layout().bytes)){retry_limits|=NativeDrawBatch::UploadBytes;++diagnostics.upload_arena_fills;}
             const auto retry=BatchLimitCause(retry_limits,command_pages.NeedsDrain());
             if(unsigned(retry)){DrainBatch(retry);BindTargets(presenting);}

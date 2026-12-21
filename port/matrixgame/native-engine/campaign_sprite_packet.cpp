@@ -18,7 +18,7 @@ std::uint32_t Load(const std::uint8_t* source,unsigned size){
 }
 }
 bool Packet::Plan(const r::CampaignSpriteBatchRequest& request){
-    planes_.clear();input_words=0;left=top=width=height=pairs=0;
+    planes_.clear();input_words=covered_pixels=0;left=top=width=height=pairs=0;
     if(!request.pixels || request.width<=0 || request.height<=0 || request.width>8192 || request.height>8192 ||
        request.pitch<request.width*2 || request.planes.empty() || request.planes.size()>(request.ui?256u:24u))return false;
     int right=0,bottom=0;left=request.width;top=request.height;
@@ -54,6 +54,7 @@ bool Packet::Plan(const r::CampaignSpriteBatchRequest& request){
     }
     if(planes_.empty() || (!request.ui && (planes_.size()<2 || area<4096)) ||
        (request.ui && area<256 && planes_.size()<32))return false;
+    covered_pixels=area;
     // Both halves of a packed word use the same tile and plane order. This
     // also preserves the original paired DWORD-addition rule for GI masks.
     left&=~1;

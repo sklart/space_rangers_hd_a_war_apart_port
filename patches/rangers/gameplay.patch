@@ -800,16 +800,36 @@
  
  // Native anonymous RTTI and initialization-table evidence identify this unit.
  // Ordinary routines occupy; is compiler finalization.
-@@ -283,6 +289,54 @@
+@@ -283,6 +289,74 @@
              return;
          }
          std::int32_t GroupCount = CurrentPolygonCell->Groups.length() - 1 + 1;
 +#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
 +        namespace renderer = srhd_awa::platform::renderer_platform;
 +        struct PolygonTiming {
++            struct Sample { std::uint64_t frames{},us{},polygons{}; };
++            struct Workload { Sample cpu,gpu; bool reported{}; };
++            static Workload& Select(std::uint64_t polygons) {
++                static Workload workloads[4]{};
++                return workloads[polygons<512?0:polygons<2048?1:polygons<8192?2:3];
++            }
++            static bool PreferGpu(std::uint64_t polygons) {
++                auto& w=Select(polygons);
++                if(w.cpu.frames<4)return false;
++                if(w.gpu.frames<4)return true;
++                const bool gpu=w.gpu.us*w.cpu.polygons*10 < w.cpu.us*w.gpu.polygons*9;
++                if(!w.reported){
++                    std::fprintf(stderr,"[ARCADE_POLYGONS] adaptive=%s polygons=%llu cpu_us=%llu gpu_us=%llu\n",gpu?"gpu":"cpu",
++                        (unsigned long long)polygons,(unsigned long long)w.cpu.us,(unsigned long long)w.gpu.us);
++                    w.reported=true;
++                }
++                return gpu;
++            }
 +            static void Record(std::uint64_t start, bool gpu, std::uint64_t polygons) {
 +                static std::uint64_t window{},cpu_frames{},gpu_frames{},cpu_us{},gpu_us{},cpu_polygons{},gpu_polygons{};
 +                const auto now=srhd_awa::platform::clock::Microseconds();
++                auto& sample=gpu?Select(polygons).gpu:Select(polygons).cpu;
++                if(sample.frames<4 && polygons){++sample.frames;sample.us+=now-start;sample.polygons+=polygons;}
 +                if (!window) window=start;
 +                if (gpu) { ++gpu_frames;gpu_us+=now-start;gpu_polygons+=polygons; }
 +                else { ++cpu_frames;cpu_us+=now-start;cpu_polygons+=polygons; }
@@ -825,7 +845,7 @@
 +        std::uint64_t polygon_count=0;
 +        for (std::int32_t g=0;g<GroupCount;++g) polygon_count+=CurrentPolygonCell->Groups[g]->Polygons.length();
 +        auto* presenter=renderer::CurrentRgb565Presenter();
-+        if (!GlobalsV::HardwareRenderingEnabled && presenter && presenter->ArcadePolygonsEnabled() &&
++        if (!GlobalsV::HardwareRenderingEnabled && presenter && presenter->ArcadePolygonsEnabled() && PolygonTiming::PreferGpu(polygon_count) &&
 +            GR_Main::CurrentPixelFormat && GR_Main::CurrentPixelFormat->BytesPerPixel==2 &&
 +            GR_Main::CurrentPixelFormat->RedMask==0xf800 && GR_Main::CurrentPixelFormat->GreenMask==0x07e0 &&
 +            GR_Main::CurrentPixelFormat->BlueMask==0x001f && polygon_count<=65536) {
@@ -855,7 +875,7 @@
          for (auto cpp_range = pas::for_to<std::int32_t>(0, GroupCount - 1); cpp_range.next(GroupIndex); ) {
              Group = CurrentPolygonCell->Groups[GroupIndex];
              PolygonCount = Group->Polygons.length() - 1 + 1;
-@@ -306,6 +360,9 @@
+@@ -306,6 +380,9 @@
                  }
              }
          }

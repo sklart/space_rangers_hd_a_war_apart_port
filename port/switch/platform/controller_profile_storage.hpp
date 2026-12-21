@@ -44,7 +44,7 @@ inline void Load() {
   detail::loaded_path = path;
   controller_profiles::Settings value;
   if (!path.empty()) {
-    for (const auto& candidate : {path, path + ".bak"}) {
+    for (const auto& candidate : {path, path + ".tmp", path + ".bak"}) {
       std::string text;
       if (detail::Read(candidate, text) && controller_profiles::Parse(text, value)) break;
     }
@@ -72,9 +72,8 @@ inline bool Save(const controller_profiles::Settings& value) {
     if (controller_profiles::Parse(previous, parsed) &&
         !detail::WriteVerified(path + ".bak", previous)) return false;
   }
-  std::filesystem::copy_file(temporary, path, std::filesystem::copy_options::overwrite_existing, error);
-  std::string actual;
-  if (!error && detail::Read(path, actual) && actual == text) {
+  // FAT may leave a zero-length destination when copy_file fails.
+  if (detail::WriteVerified(path, text)) {
     std::filesystem::remove(temporary, error);
     return true;
   }

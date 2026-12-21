@@ -46,6 +46,11 @@ namespace fs = std::filesystem;
 bool SafeMigrationPath(const fs::path& path) {
   std::error_code error;
   for (auto cursor = path; !cursor.empty(); cursor = cursor.parent_path()) {
+#ifdef __SWITCH__
+    // libnx accepts sdmc:/, but not the synthetic parent sdmc: created by
+    // std::filesystem's POSIX path parser. The device prefix is immutable.
+    if (cursor.generic_string() == "sdmc:") break;
+#endif
     const auto status = fs::symlink_status(cursor, error);
     if (error && error != std::errc::no_such_file_or_directory) return false;
     if (fs::is_symlink(status)) return false;
@@ -121,8 +126,10 @@ bool EnsureLayout() {
   if (error) return false;
   std::filesystem::create_directories(g_root / "logs", error);
   if (error) return false;
-  std::filesystem::create_directories(g_root / "runtime", error);
-  if (error || g_layout == Layout::Legacy) return !error;
+  if (g_layout == Layout::Legacy) {
+    std::filesystem::create_directories(g_root / "runtime", error);
+    return !error;
+  }
   std::filesystem::create_directories(g_root / "cache", error);
   return !error;
 }
@@ -151,6 +158,7 @@ bool NormalizeProductLayout() {
   complete &= MergeLegacyFolder(legacy_battle / "Screenshots", g_root / "screenshots");
   RemoveEmptyLegacyDirectory(legacy_battle);
   RemoveEmptyLegacyDirectory(legacy_battle.parent_path());
+  RemoveEmptyLegacyDirectory(g_root / "runtime");
   return complete;
 }
 

@@ -294,6 +294,19 @@ void PreserveCapturedBackground() {
   stage_log::Log(detail);
 }
 
+static void AllocateScreenCanvas(GR_GraphBuf::TGraphBufGR* buffer,int width,int height,int pitch) {
+  auto* presenter=CurrentRgb565Presenter();
+  auto* pixels=presenter ? presenter->AllocateCampaignFrame(buffer,width,height,pitch) : nullptr;
+  if(pixels)buffer->AttachPixels(width,height,pitch,pixels);
+  else buffer->AllocateNativePitch(width,height,pitch);
+}
+
+static void FreeScreenCanvas(GR_GraphBuf::TGraphBufGR* buffer) {
+  if(auto* presenter=CurrentRgb565Presenter(); buffer && presenter && buffer->StorageKind==1 &&
+      presenter->ReleaseCampaignFrame(buffer,buffer->Pixels))buffer->Pixels=nullptr;
+  pas::free(buffer);
+}
+
 SceneCanvas::SceneCanvas(bool inherit_background, const void* scene)
     : parent_(GR_Main::ScreenRenderBuffer), parent_aux_(GR_Main::AuxRenderBuffer),
       parent_scope_(g_active_canvas), started_ms_(clock::Microseconds() / 1000) {
@@ -311,7 +324,7 @@ SceneCanvas::SceneCanvas(bool inherit_background, const void* scene)
   canvas_ = pas::construct_call<GR_GraphBuf::TGraphBufGR>(
       GR_GraphBuf::TGraphBufGR_Create, false);
   try {
-    canvas_->AllocateNativePitch(parent_->Width, parent_->Height, parent_->PitchBytes);
+    AllocateScreenCanvas(canvas_,parent_->Width,parent_->Height,parent_->PitchBytes);
     if (inherit_background) {
       GR_Main::Ex_OKGR_Copy_XY_XY_WORD(canvas_->GetPixels(), canvas_->PitchBytes, 0, 0,
           parent_->GetPixels(), parent_->PitchBytes, 0, 0, parent_->Width, parent_->Height);
@@ -319,7 +332,7 @@ SceneCanvas::SceneCanvas(bool inherit_background, const void* scene)
       canvas_->FillPixels16(0);
     }
   } catch (...) {
-    pas::free(canvas_);
+    FreeScreenCanvas(canvas_);
     throw;
   }
   const auto depth = GI_MessageLoop::MessageLoopStack ? pas::list_count(GI_MessageLoop::MessageLoopStack) : 0;
@@ -338,7 +351,7 @@ SceneCanvas::SceneCanvas(bool inherit_background, const void* scene)
       GR_Main::Ex_OKGR_Copy_XY_XY_WORD(aux->GetPixels(), aux->PitchBytes, 0, 0,
           backdrop->GetPixels(), backdrop->PitchBytes, 0, 0, parent_->Width, parent_->Height);
     } else aux->Clear();
-  } catch (...) { pas::free(canvas_); canvas_ = nullptr; throw; }
+  } catch (...) { FreeScreenCanvas(canvas_); canvas_ = nullptr; throw; }
   GR_Main::AuxRenderBuffer = aux;
   if (!nested_) g_captured_background.valid = false;
   GR_Main::ScreenRenderBuffer = canvas_;
@@ -383,7 +396,7 @@ SceneCanvas::~SceneCanvas() {
     parent_scope_->pending_samples_=1;
     SceneLog("background-restore",parent_scope_->scene_,parent_scope_->generation_,parent_,parent_,scene_,parent_scope_->screen_id_);
   }
-  pas::free(canvas_);
+  FreeScreenCanvas(canvas_);
   g_active_canvas = parent_scope_;
   if (parent_scope_) parent_scope_->nested_millis_ += clock::Microseconds() / 1000 - started_ms_;
 }
@@ -507,7 +520,7 @@ bool InitializeSoftwareRenderer(const RendererConfig& config, std::string* error
       GR_GraphBuf::TGraphBufGR_Create, false);
   GR_Main::AuxRenderBuffer = pas::construct_call<GR_GraphBuf::TGraphBufGR>(
       GR_GraphBuf::TGraphBufGR_Create, false);
-  GR_Main::ScreenRenderBuffer->AllocateNativePitch(config.game_width, config.game_height,
+  AllocateScreenCanvas(GR_Main::ScreenRenderBuffer,config.game_width,config.game_height,
                                                      config.game_width * 2);
   GR_Main::RenderScratchBuffer->AllocateNative(config.minimap_buffer_size, config.minimap_buffer_size);
   GR_Main::AuxRenderBuffer->AllocateNative(config.minimap_buffer_size, config.minimap_buffer_size);

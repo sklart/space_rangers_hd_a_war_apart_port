@@ -8,7 +8,7 @@
 namespace srhd_awa::matrixgame::campaign_sprite {
 struct Packet {
     int left{},top{},width{},height{},pairs{};
-    std::size_t input_words{};
+    std::size_t input_words{},covered_pixels{};
     bool Plan(const platform::renderer_platform::CampaignSpriteBatchRequest& request);
     bool Pack(const platform::renderer_platform::CampaignSpriteBatchRequest& request,std::span<std::uint32_t> input) const;
     static void FrameOutput(std::span<std::uint32_t> input,const CampaignFrameLayout& layout){layout.Encode(input.subspan(4,4));}

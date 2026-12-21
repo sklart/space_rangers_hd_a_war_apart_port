@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <array>
 #include "../native-engine/campaign_frame_layout.hpp"
 namespace srhd_awa::matrixgame {
 class CampaignCompute {
@@ -25,13 +26,18 @@ private:
     dk::Device device_;
     struct Program {dk::UniqueMemBlock code;dk::Shader shader;};
     Program planet_,alpha_,sprite_;
-    dk::UniqueMemBlock command_memory_,input_,output_,frame_;
+    struct Frame {
+        dk::UniqueMemBlock memory;
+        const void* owner{};
+        int width{},height{},pitch{};
+        std::uint32_t capacity{};
+    };
+    Frame* FindFrame(const void* pixels,int width,int height,int pitch) noexcept;
+    std::array<Frame,8> frames_;
+    dk::UniqueMemBlock command_memory_,input_,output_;
     dk::UniqueCmdBuf commands_;
     dk::UniqueQueue queue_;
     std::uint32_t input_capacity_{},output_capacity_{};
     std::size_t input_words_{},output_words_{};
-    const void* frame_owner_{};
-    int frame_width_{},frame_height_{},frame_pitch_{};
-    std::uint32_t frame_capacity_{};
 };
 }

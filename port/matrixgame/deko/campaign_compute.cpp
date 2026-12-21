@@ -86,39 +86,48 @@ void CampaignCompute::DispatchBuffer(CampaignComputeProgram program,std::span<co
     }
 }
 void* CampaignCompute::AllocateFrame(const void* owner,int width,int height,int pitch){
-    if(!owner || frame_owner_ || width<=0 || height<=0 || width>8192 || height>8192 ||
-       pitch!=width*2 || pitch%4 || std::uint64_t(pitch)*height>64*1024*1024)return nullptr;
-    // Keep CPU rasterization cached and GPU writes directly visible in RAM,
-    // as with the previous compute output buffer.
-    Reserve(frame_,frame_capacity_,std::size_t(pitch)*height,DkMemBlockFlags_CpuCached|DkMemBlockFlags_GpuUncached);
-    frame_owner_=owner;frame_width_=width;frame_height_=height;frame_pitch_=pitch;
-    return frame_.getCpuAddr();
+    if(!owner || width<=0 || height<=0 || width>8192 || height>8192 ||
+       pitch!=width*2 || pitch%4 || std::uint64_t(pitch)*height>8*1024*1024)return nullptr;
+    for(auto& frame:frames_)if(frame.owner==owner)return nullptr;
+    for(auto& frame:frames_)if(!frame.owner){
+        Reserve(frame.memory,frame.capacity,std::size_t(pitch)*height,DkMemBlockFlags_CpuCached|DkMemBlockFlags_GpuUncached);
+        frame.owner=owner;frame.width=width;frame.height=height;frame.pitch=pitch;
+        return frame.memory.getCpuAddr();
+    }
+    return nullptr;
 }
 bool CampaignCompute::ReleaseFrame(const void* owner,const void* pixels)noexcept{
-    if(!frame_owner_ || frame_owner_!=owner || !frame_ || frame_.getCpuAddr()!=pixels)return false;
-    // Keep the allocation until the graphics and compute queues have retired.
-    frame_owner_=nullptr;frame_width_=frame_height_=frame_pitch_=0;
-    return true;
+    for(auto& frame:frames_)if(frame.owner && frame.owner==owner && frame.memory.getCpuAddr()==pixels){
+        frame.owner=nullptr;
+        return true;
+    }
+    return false;
+}
+CampaignCompute::Frame* CampaignCompute::FindFrame(const void* pixels,int width,int height,int pitch)noexcept{
+    for(auto& frame:frames_)if(frame.owner && frame.memory.getCpuAddr()==pixels && frame.width==width && frame.height==height && frame.pitch==pitch)return &frame;
+    return nullptr;
 }
 bool CampaignCompute::MatchesFrame(const void* pixels,int width,int height,int pitch)noexcept{
-    return frame_owner_ && frame_ && frame_.getCpuAddr()==pixels && frame_width_==width && frame_height_==height && frame_pitch_==pitch;
+    return FindFrame(pixels,width,height,pitch)!=nullptr;
 }
 DkGpuAddr CampaignCompute::FrameSource(const void* pixels,int width,int height,int pitch){
-    if(!MatchesFrame(pixels,width,height,pitch))return DK_GPU_ADDR_INVALID;
-    armDCacheFlush(frame_.getCpuAddr(),std::size_t(pitch)*height);
-    return frame_.getGpuAddr();
+    auto* frame=FindFrame(pixels,width,height,pitch);
+    if(!frame)return DK_GPU_ADDR_INVALID;
+    armDCacheFlush(frame->memory.getCpuAddr(),std::size_t(pitch)*height);
+    return frame->memory.getGpuAddr();
 }
 void CampaignCompute::DispatchFrame(CampaignComputeProgram program,std::span<const std::uint32_t> input,
                                    const void* pixels,int width,int height,const CampaignFrameLayout& layout){
-    if(!MatchesFrame(pixels,width,height,layout.pitch) || layout.left<0 || layout.top<0 || layout.width<=0 || layout.height<=0 ||
+    auto* frame=FindFrame(pixels,width,height,layout.pitch);
+    if(!frame || layout.left<0 || layout.top<0 || layout.width<=0 || layout.height<=0 ||
        std::int64_t(layout.left)+layout.width>width || std::int64_t(layout.top)+layout.height>height)
         throw std::invalid_argument("campaign frame region unavailable");
-    auto* region=static_cast<std::byte*>(frame_.getCpuAddr())+layout.FirstByte();
+    auto* region=static_cast<std::byte*>(frame->memory.getCpuAddr())+layout.FirstByte();
     const auto bytes=layout.LastByte()-layout.FirstByte();
     // CPU writes are visible to the GPU and no dirty CPU lines remain while
     // compute owns the words. No caller accesses this mapping until waitIdle.
     armDCacheFlush(region,bytes);
-    try {DispatchBuffer(program,input,layout.Pairs(),layout.height,frame_.getGpuAddr(),std::uint32_t(layout.pitch*height));}
+    try {DispatchBuffer(program,input,layout.Pairs(),layout.height,frame->memory.getGpuAddr(),std::uint32_t(layout.pitch*height));}
     catch(...){armDCacheFlush(region,bytes);throw;}
     armDCacheFlush(region,bytes);
 }

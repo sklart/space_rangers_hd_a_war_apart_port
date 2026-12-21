@@ -40,6 +40,8 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
  std::array<unsigned,unsigned(renderer::CampaignSpriteMode::ShadowPixel)+1> sprite_validation_remaining{};
  std::array<unsigned,3> alpha_validation_remaining{3,3,3};
  std::array<bool,3> alpha_failed{};
+ struct AlphaTiming {std::uint64_t cpu_us{},gpu_us{};unsigned samples{};};
+ AlphaTiming bgra_timing;
  unsigned planet_validation_remaining=3;
  profile_clock::Timestamp perf_start{},perf_previous_frame{};
  std::uint64_t perf_frames{},perf_copy_us{},perf_present_us{},perf_total_us{};
@@ -79,28 +81,35 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
  template<class Packet,class Request,class Reference>
  bool ComposeSharedFrame(const Packet& packet,const Request& request,std::span<std::uint32_t> input,
                          CampaignComputeProgram program,void* pixels,int width,int height,const CampaignFrameLayout& layout,
-                         bool verify,Reference draw_reference){
+                         bool verify,Reference draw_reference,AlphaTiming* timing=nullptr){
   if(!campaign_gpu_frame || !device.MatchesCampaignFrame(pixels,width,height,layout.pitch))return false;
   const auto start=profile_clock::Now();
   const int aligned_left=layout.left&~1,aligned_width=int(layout.Pairs())*2;
   const auto words=std::size_t(layout.Pairs())*layout.height;
   frame_rollback.resize(words);
   campaign_destination::Read(frame_rollback,pixels,layout.pitch,aligned_left,layout.top,aligned_width,layout.height);
+  std::uint64_t reference_us=0,verification_us=0;
   if(verify){
+   const auto verification_start=profile_clock::Now();
    frame_reference.resize(packet.OutputWords());packet.ReadDestination(request,frame_reference);
+   const auto reference_start=profile_clock::Now();
    draw_reference(frame_reference.data());
+   reference_us=profile_clock::ElapsedMicroseconds(reference_start,profile_clock::Now());
    frame_expected=frame_rollback;
    campaign_destination::Publish(frame_reference,frame_expected.data(),aligned_width*2,layout.left&1,0,layout.width,layout.height);
+   verification_us=profile_clock::ElapsedMicroseconds(verification_start,profile_clock::Now());
   }
   Packet::FrameOutput(input,layout);
   const auto packed=profile_clock::Now();
   try{
    device.DispatchCampaignFrame(program,input,pixels,width,height,layout);
    if(verify){
+    const auto verification_start=profile_clock::Now();
     const auto* base=static_cast<const std::byte*>(pixels)+layout.FirstByte();
     for(int y=0;y<layout.height;++y)
      if(std::memcmp(base+std::size_t(y)*layout.pitch,frame_expected.data()+std::size_t(y)*layout.Pairs(),std::size_t(aligned_width)*2))
       throw std::runtime_error("shared RGB565 frame reference mismatch");
+    verification_us+=profile_clock::ElapsedMicroseconds(verification_start,profile_clock::Now());
    }
   }catch(...){
    campaign_destination::Publish(frame_rollback,pixels,layout.pitch,aligned_left,layout.top,aligned_width,layout.height);
@@ -118,13 +127,27 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
    }
    totals={};window=end;
   }
+  if(timing && verify){
+   ++timing->samples;timing->cpu_us+=reference_us;
+   const auto elapsed=profile_clock::ElapsedMicroseconds(start,end);
+   timing->gpu_us+=elapsed>verification_us?elapsed-verification_us:0;
+  }
   return true;
  }
  bool DrawCampaignSprites(const renderer::CampaignSpriteBatchRequest& request) override {
   if(!(request.ui?CampaignUiEnabled():CampaignSpritesEnabled()) || device.HasNativeFrame() || !request.reference_draw)return false;
+  // Synchronous dispatch and cache maintenance cost more than small CPU blits.
+  // Count actual plane extents instead of the full bounding rectangle of text/lines.
+  if(request.ui){
+   using Mode=renderer::CampaignSpriteMode;
+   if(std::all_of(request.planes.begin(),request.planes.end(),[](const auto& plane){
+      return plane.mode==Mode::MaskWord || plane.mode==Mode::MaskAlpha || plane.mode==Mode::ShadowPixel ||
+             (plane.source_width==1 && plane.source_height==1);}))return false;
+  }
   try {
    const auto start=profile_clock::Now();
    if(!sprite_packet.Plan(request))return false;
+   if(sprite_packet.covered_pixels<32768 || std::uint64_t(sprite_packet.width)*sprite_packet.height>sprite_packet.covered_pixels*3)return false;
    std::array<bool,unsigned(renderer::CampaignSpriteMode::ShadowPixel)+1> modes{};
    for(const auto& plane:request.planes)modes[unsigned(plane.mode)]=true;
    bool verify=false;
@@ -137,6 +160,8 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
    };
    auto input=device.PrepareCampaignInput(sprite_packet.input_words);
    if(!sprite_packet.Pack(request,input))return false;
+   // Paired additive RLE uses a row-serial shader; hardware traces showed a large regression.
+   if(input[9]&0x80000000u)return false;
    if(ComposeSharedFrame(sprite_packet,request,input,CampaignComputeProgram::Sprite,request.pixels,request.width,request.height,
        {request.pitch,sprite_packet.left,sprite_packet.top,sprite_packet.width,sprite_packet.height},verify,
        [&](void* reference){for(const auto& plane:request.planes)request.reference_draw(plane,reference,sprite_packet.pairs*4,sprite_packet.left,sprite_packet.top);})){
@@ -174,15 +199,25 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
  bool DrawCampaignAlpha(const renderer::CampaignAlphaRequest& request) override {
   const auto mode=unsigned(request.mode);
   if(!campaign_gpu_alpha || mode>=alpha_failed.size() || alpha_failed[mode] || device.HasNativeFrame() || !renderer::LargeCampaignAlpha(request))return false;
+  // Staged BGRA was slower than the original CPU blit on Switch OLED.
+  const bool bgra=request.mode==renderer::CampaignAlphaMode::Bgra;
+  if(bgra && (!device.MatchesCampaignFrame(request.destination,request.dest_width,request.dest_height,request.dest_pitch) ||
+              (bgra_timing.samples>=3 && bgra_timing.gpu_us*10>=bgra_timing.cpu_us*9)))return false;
   try {
    const auto start=profile_clock::Now();
    if(!alpha_packet.Plan(request))return false;
    auto input=device.PrepareCampaignInput(alpha_packet.input_words);
    alpha_packet.Pack(request,input);
    const bool verify=alpha_validation_remaining[mode]!=0 && request.reference_draw;
+   const auto preparation_us=profile_clock::ElapsedMicroseconds(start,profile_clock::Now());
    if(ComposeSharedFrame(alpha_packet,request,input,CampaignComputeProgram::Alpha,request.destination,request.dest_width,request.dest_height,
        {request.dest_pitch,request.dest_x,request.dest_y,request.width,request.height},verify,
-       [&](void* reference){request.reference_draw(request,reference,alpha_packet.pairs*4);})){
+       [&](void* reference){request.reference_draw(request,reference,alpha_packet.pairs*4);},bgra?&bgra_timing:nullptr)){
+    if(bgra && verify){
+     bgra_timing.gpu_us+=preparation_us;
+     if(bgra_timing.samples==3)std::fprintf(stderr,"[CAMPAIGN_ALPHA_GPU] bgra_adaptive=%s cpu_us=%llu gpu_us=%llu\n",
+        bgra_timing.gpu_us*10<bgra_timing.cpu_us*9?"gpu":"cpu",(unsigned long long)bgra_timing.cpu_us,(unsigned long long)bgra_timing.gpu_us);
+    }
     if(verify){--alpha_validation_remaining[mode];std::fprintf(stderr,"[CAMPAIGN_ALPHA_GPU] mode=%u reference_match remaining=%u shared=1\n",mode,alpha_validation_remaining[mode]);}
     return true;
    }

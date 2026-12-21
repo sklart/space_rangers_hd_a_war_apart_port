@@ -60,6 +60,18 @@ void CheckControllerProfile(const fs::path& root) {
     assert(profile_file::Save(updated));
     assert(Bytes(primary) == saved && Bytes(backup) == legacy);
     assert(Bytes(testing / "config/controller.ini") == testing_contents);
+
+    // Reproduce the SD-card failure: an empty destination and verified staging file.
+    std::ofstream(primary, std::ios::binary | std::ios::trunc);
+    std::ofstream(root / "config/controller.ini.tmp", std::ios::binary) << saved;
+    storage::SetRoot(testing.string(), storage::Layout::Product);
+    profile_file::Load();
+    storage::SetRoot(root.string(), storage::Layout::Product);
+    profile_file::Load();
+    assert(profiles::Get().pointer_speed == updated.pointer_speed);
+    assert(profile_file::Save(updated));
+    assert(Bytes(primary) == saved && Bytes(backup) == legacy);
+    assert(!fs::exists(root / "config/controller.ini.tmp"));
 }
 }
 
@@ -110,6 +122,13 @@ int main(int argc, char** argv) {
     assert(storage::NormalizeProductLayout());
     assert(fs::exists(root / "save/AutoSave.sav") && !fs::exists(root / "config/Save"));
     assert(fs::exists(root / "cache/matrixgame/map.cmap") && !fs::exists(old_battle));
+    assert(!fs::exists(root / "runtime"));
+    fs::create_directories(root / "runtime/migrations");
+    std::ofstream(root / "runtime/migrations/receipt.json") << "receipt";
+    assert(storage::NormalizeProductLayout());
+    assert(fs::exists(root / "runtime/migrations/receipt.json"));
+    fs::create_directory(root / "config/Save");
+    assert(storage::NormalizeProductLayout() && !fs::exists(root / "config/Save"));
     assert(fs::exists(root / "screenshots/battle.png"));
     assert(fs::exists(root / "logs/legacy-session.log") && !fs::exists(root / "config/########.log"));
     assert(fs::exists(root / "logs/errors/error.log") && !fs::exists(root / "config/Errors"));
