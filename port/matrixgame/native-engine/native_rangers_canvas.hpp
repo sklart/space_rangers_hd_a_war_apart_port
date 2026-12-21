@@ -7,7 +7,7 @@ namespace platform3g {class DekoDevice;}
 // The real DekoDevice must outlive this object and every synchronous UI present.
 class NativeRangersCanvas {
 public:
- explicit NativeRangersCanvas(platform3g::DekoDevice&);
+ explicit NativeRangersCanvas(platform3g::DekoDevice&, bool arcade_gpu_polygons = false);
  ~NativeRangersCanvas();
  NativeRangersCanvas(const NativeRangersCanvas&)=delete;
  NativeRangersCanvas& operator=(const NativeRangersCanvas&)=delete;

@@ -3,13 +3,19 @@
 #include "renderer_platform.hpp"
 #include <stdexcept>
 #include <thread>
+#include <span>
 namespace srhd_awa::platform::renderer_platform {
 // A borrowed synchronous presenter on the UI thread. Never fall back to SDL
 // after an installed native backend fails to upload, draw or present.
+struct ArcadePolygonVertex { std::int32_t x, y; std::uint32_t argb; };
+struct ArcadePolygonClip { std::int32_t left, top, right, bottom; };
 class Rgb565Presenter {
 public:
  virtual ~Rgb565Presenter()=default;
  virtual PresentationDiagnostics Present(const void*,int pitch,int width,int height)=0;
+ virtual bool ArcadePolygonsEnabled() const noexcept { return false; }
+ virtual bool DrawArcadePolygons(void*,int,int,int,ArcadePolygonClip,
+                                 std::span<const ArcadePolygonVertex>) { return false; }
  virtual bool PrepareLoadingProgress() { return true; }
  virtual void CompleteLoadingProgress() {}
 };

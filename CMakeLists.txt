@@ -62,6 +62,9 @@ add_executable(switch-campaign-actions-test tests/test_e2e515_controller_actions
 target_link_libraries(switch-campaign-actions-test PRIVATE rangers-input-test-support)
 add_executable(switch-arcade-steering-test tests/test_arcade_steering.cpp)
 target_link_libraries(switch-arcade-steering-test PRIVATE rangers-input-test-support)
+add_executable(switch-arcade-polygon-batch-test tests/test_arcade_polygon_batch.cpp)
+target_include_directories(switch-arcade-polygon-batch-test PRIVATE port/switch/platform)
+target_compile_features(switch-arcade-polygon-batch-test PRIVATE cxx_std_20)
 add_executable(switch-pointer-payload-test tests/test_pointer_payload.cpp)
 target_include_directories(switch-pointer-payload-test PRIVATE port/switch/platform)
 target_compile_features(switch-pointer-payload-test PRIVATE cxx_std_20)
@@ -99,7 +102,7 @@ set(host_test_targets switch-user-storage-test switch-quicksave-test switch-save
     matrixgame-text-buffer-test switch-save-queue-test
     switch-threading-test switch-hid-history-test switch-diagnostics-test switch-campaign-touch-test switch-campaign-actions-test
     switch-galaxy-generation-state-test switch-galaxy-generation-progress-test
-    switch-arcade-steering-test switch-pointer-payload-test switch-config-bootstrap-test
+    switch-arcade-steering-test switch-arcade-polygon-batch-test switch-pointer-payload-test switch-config-bootstrap-test
     switch-battle-touch-test matrixgame-surface-draw-order-test switch-battle-input-owner-test switch-battle-key-repeat-test switch-stick-response-test
     switch-audio-mixer-test switch-audio-stream-test switch-vorbis-read-test switch-wav-test)
 foreach(target IN LISTS host_test_targets)
@@ -135,6 +138,7 @@ add_test(NAME switch-galaxy-generation-progress COMMAND switch-galaxy-generation
 add_test(NAME switch-campaign-touch COMMAND switch-campaign-touch-test)
 add_test(NAME switch-campaign-actions COMMAND switch-campaign-actions-test)
 add_test(NAME switch-arcade-steering COMMAND switch-arcade-steering-test)
+add_test(NAME switch-arcade-polygon-batch COMMAND switch-arcade-polygon-batch-test)
 add_test(NAME switch-pointer-payload COMMAND switch-pointer-payload-test)
 add_test(NAME switch-config-bootstrap COMMAND switch-config-bootstrap-test)
 add_test(NAME switch-battle-touch COMMAND switch-battle-touch-test)

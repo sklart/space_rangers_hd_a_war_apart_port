@@ -5,19 +5,23 @@
 #include "rangers_canvas_state.hpp"
 #include "platform_switch.hpp"
 #include "native_texture.hpp"
+#include "native_surfaces.hpp"
 #include "native_profile_clock.hpp"
 #include "native_diagnostic_journal.hpp"
 #include "transition_backend.hpp"
-#include "../../switch/platform/rgb565_presentation.hpp"
+#include "../../switch/platform/arcade_polygon_batch.hpp"
 #include "../../switch/platform/rangers_frame_work.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
+#include <vector>
 namespace srhd_awa::matrixgame {
 namespace p=platform3g;
 namespace renderer=srhd_awa::platform::renderer_platform;
 namespace frame_work=srhd_awa::platform::rangers_frame_work;
 struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
  p::DekoDevice& device;
+ bool arcade_gpu_polygons;
  profile_clock::Timestamp perf_start{},perf_previous_frame{};
  std::uint64_t perf_frames{},perf_copy_us{},perf_present_us{},perf_total_us{};
  FrameIntervals perf_intervals;
@@ -36,7 +40,62 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   }
  } texture;
  renderer::Rgb565PresentationScope registration;
- explicit Impl(p::DekoDevice& d):device(d),registration(*this){}
+ explicit Impl(p::DekoDevice& d, bool arcade_gpu):device(d),arcade_gpu_polygons(arcade_gpu),registration(*this){}
+ bool ArcadePolygonsEnabled() const noexcept override {return arcade_gpu_polygons;}
+ bool DrawArcadePolygons(void* pixels,int pitch,int width,int height,renderer::ArcadePolygonClip clip,
+                         std::span<const renderer::ArcadePolygonVertex> triangles) override {
+  if(!arcade_gpu_polygons || !pixels || device.HasNativeFrame() || triangles.size()%3 ||
+     !renderer::ValidArcadeClip(clip,width,height,pitch))return false;
+  const auto bounds=renderer::ArcadePolygonBounds(triangles,clip);
+  if(!bounds)return true;
+  clip=*bounds;
+  const unsigned w=unsigned(clip.right-clip.left),h=unsigned(clip.bottom-clip.top);
+  const std::size_t row_bytes=std::size_t(w)*2;
+  auto* base=static_cast<std::byte*>(pixels)+std::size_t(clip.top)*pitch+std::size_t(clip.left)*2;
+  std::unique_ptr<p::DeviceStateLease> state;
+  try {
+   state=device.CaptureState();
+   if(!state)return false;
+   std::vector<std::byte> background(row_bytes*h);
+   for(unsigned y=0;y<h;++y)std::memcpy(background.data()+y*row_bytes,base+std::size_t(y)*pitch,row_bytes);
+   auto session=device.SurfaceSession();
+   auto target=session->Create({23,0,0,w,h},false,false);
+   session->write(target,background);
+   session->Color(target);session->Depth(nullptr);
+   for(const auto& word:rangers_canvas::CanvasRaster)
+    p::CheckDeviceResult(device.SetRenderState(static_cast<RasterRegister>(word.id),word.id==27?1:word.value),"arcade polygon raster state");
+   for(const auto& word:rangers_canvas::CanvasSampler)
+    p::CheckDeviceResult(device.SetSamplerState(0,static_cast<SamplerRegister>(word.id),word.value),"arcade polygon sampler state");
+   p::CheckDeviceResult(device.ClearTexture(0),"arcade polygon texture detach");
+   p::CheckDeviceResult(device.SetFixedVertexLayout(0x44),"arcade polygon XYZRHW diffuse");
+   for(const auto [reg,value]:std::array<std::pair<unsigned,unsigned>,7>{{{1,2},{2,0},{4,2},{5,0},{11,0},{24,0},{28,1}}})
+    p::CheckDeviceResult(device.SetTextureStageState(0,static_cast<p::TextureStageRegister>(reg),value),"arcade polygon diffuse stage");
+   p::CheckDeviceResult(device.SetTextureStageState(1,static_cast<p::TextureStageRegister>(1),1),"arcade polygon disable stage1");
+   p::CheckDeviceResult(device.NativeBeginScene(),"arcade polygon BeginScene");
+   struct Vertex {float x,y,z,rhw;std::uint32_t color;};
+   constexpr std::size_t batch_vertices=3072;
+   std::vector<Vertex> vertices;vertices.reserve(batch_vertices);
+   for(std::size_t offset=0;offset<triangles.size();offset+=batch_vertices){
+    const auto count=std::min(batch_vertices,triangles.size()-offset);vertices.clear();
+    for(const auto& point:triangles.subspan(offset,count))
+     vertices.push_back({float(point.x)-float(clip.left),float(point.y)-float(clip.top),0,1,point.argb});
+    p::CheckDeviceResult(device.NativeDrawUP(4,unsigned(count/3),std::as_bytes(std::span(vertices)),sizeof(Vertex)),"arcade polygon draw");
+   }
+   p::CheckDeviceResult(device.NativeEndScene(),"arcade polygon EndScene");
+   const auto result=native_surfaces::ReadFor(session,target);
+   p::CheckDeviceResult(state->Restore(),"arcade polygon restore");state.reset();
+   // Publish a complete result only after the GPU and caller-state restoration succeeded.
+   for(unsigned y=0;y<h;++y)std::memcpy(base+std::size_t(y)*pitch,result.data()+y*row_bytes,row_bytes);
+   return true;
+  }catch(const std::exception& error){
+   arcade_gpu_polygons=false;
+   const auto aborted=state?device.AbortNativeFrame():p::DeviceSuccess;
+   const auto restored=state?state->Restore():p::DeviceSuccess;
+   std::fprintf(stderr,"[ARCADE_RENDERER] GPU polygon path disabled: %s abort=%08x restore=%08x\n",error.what(),unsigned(aborted),unsigned(restored));
+   p::CheckDeviceResult(aborted,"arcade polygon abort");p::CheckDeviceResult(restored,"arcade polygon fallback restore");
+   return false;
+  }
+ }
  bool PrepareLoadingProgress()override{return device.PrepareLoadingProgress();}
  void CompleteLoadingProgress()override{transition::RefreshLoadingCapture(device);}
  renderer::PresentationDiagnostics Present(const void* pixels,int pitch,int width,int height)override{
@@ -132,6 +191,6 @@ struct NativeRangersCanvas::Impl final:renderer::Rgb565Presenter {
   return {true,true,true,ow,oh,plan.x,plan.y,plan.draw_width,plan.draw_height};
  }
 };
-NativeRangersCanvas::NativeRangersCanvas(p::DekoDevice& device):impl_(std::make_unique<Impl>(device)){}
+NativeRangersCanvas::NativeRangersCanvas(p::DekoDevice& device,bool arcade_gpu):impl_(std::make_unique<Impl>(device,arcade_gpu)){}
 NativeRangersCanvas::~NativeRangersCanvas()=default;
 }

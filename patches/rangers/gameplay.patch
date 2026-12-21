@@ -785,6 +785,86 @@
          EC_Struct::TPointF Force{};
          double TravelBearing{};
          double HeadingDelta{};
+--- a/ab_Polygon.cpp
++++ b/ab_Polygon.cpp
+@@ -16,6 +16,12 @@
+ #include "units/ab_Global.hpp"
+ #include "units/ab_Polygon.hpp"
+ #include "units/ab_StopLine.hpp"
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++#include "rgb565_presentation.hpp"
++#include "clock.hpp"
++#include <cstdio>
++#include <vector>
++#endif
+ 
+ // Native anonymous RTTI and initialization-table evidence identify this unit.
+ // Ordinary routines occupy; is compiler finalization.
+@@ -283,6 +289,54 @@
+             return;
+         }
+         std::int32_t GroupCount = CurrentPolygonCell->Groups.length() - 1 + 1;
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++        namespace renderer = srhd_awa::platform::renderer_platform;
++        struct PolygonTiming {
++            static void Record(std::uint64_t start, bool gpu, std::uint64_t polygons) {
++                static std::uint64_t window{},cpu_frames{},gpu_frames{},cpu_us{},gpu_us{},cpu_polygons{},gpu_polygons{};
++                const auto now=srhd_awa::platform::clock::Microseconds();
++                if (!window) window=start;
++                if (gpu) { ++gpu_frames;gpu_us+=now-start;gpu_polygons+=polygons; }
++                else { ++cpu_frames;cpu_us+=now-start;cpu_polygons+=polygons; }
++                if (now-window>=5000000) {
++                    std::fprintf(stderr,"[ARCADE_POLYGONS] cpu_frames=%llu gpu_frames=%llu cpu_us=%llu gpu_us=%llu cpu_polygons=%llu gpu_polygons=%llu\n",
++                        (unsigned long long)cpu_frames,(unsigned long long)gpu_frames,(unsigned long long)cpu_us,(unsigned long long)gpu_us,
++                        (unsigned long long)cpu_polygons,(unsigned long long)gpu_polygons);
++                    window=now;cpu_frames=gpu_frames=cpu_us=gpu_us=cpu_polygons=gpu_polygons=0;
++                }
++            }
++        };
++        const auto polygon_start=srhd_awa::platform::clock::Microseconds();
++        std::uint64_t polygon_count=0;
++        for (std::int32_t g=0;g<GroupCount;++g) polygon_count+=CurrentPolygonCell->Groups[g]->Polygons.length();
++        auto* presenter=renderer::CurrentRgb565Presenter();
++        if (!GlobalsV::HardwareRenderingEnabled && presenter && presenter->ArcadePolygonsEnabled() &&
++            GR_Main::CurrentPixelFormat && GR_Main::CurrentPixelFormat->BytesPerPixel==2 &&
++            GR_Main::CurrentPixelFormat->RedMask==0xf800 && GR_Main::CurrentPixelFormat->GreenMask==0x07e0 &&
++            GR_Main::CurrentPixelFormat->BlueMask==0x001f && polygon_count<=65536) {
++            std::vector<renderer::ArcadePolygonVertex> triangles;
++            triangles.reserve(polygon_count*3);
++            for (std::int32_t g=0;g<GroupCount;++g) {
++                const auto* group=CurrentPolygonCell->Groups[g];
++                for (std::int32_t i=0;i<group->Polygons.length();++i) {
++                    const auto* polygon=group->Polygons[i];
++                    for (int v=0;v<3;++v) {
++                        auto* entry=pas::byte_offset(&polygon->Vertices,v*sizeof(TabPolygonVertex));
++                        const auto* point=pas::load_unaligned<ab_StopLine::PabStopPoint>(pas::byte_offset(entry,offsetof(TabPolygonVertex,Point)));
++                        const auto color=pas::load_unaligned<std::uint32_t>(pas::load_unaligned<System::PCardinal>(pas::byte_offset(entry,offsetof(TabPolygonVertex,Color))));
++                        triangles.push_back({point->ScreenX,point->ScreenY,color});
++                    }
++                }
++            }
++            auto* buffer=GR_Main::ScreenRenderBuffer;
++            const auto& clip=GR_Main::GameScreenRect;
++            if (presenter->DrawArcadePolygons(buffer->GetPixels(),buffer->PitchBytes,buffer->Width,buffer->Height,
++                    {clip.Left,clip.Top,clip.Right,clip.Bottom},triangles)) {
++                PolygonTiming::Record(polygon_start,true,polygon_count);
++                return;
++            }
++        }
++#endif
+         for (auto cpp_range = pas::for_to<std::int32_t>(0, GroupCount - 1); cpp_range.next(GroupIndex); ) {
+             Group = CurrentPolygonCell->Groups[GroupIndex];
+             PolygonCount = Group->Polygons.length() - 1 + 1;
+@@ -306,6 +360,9 @@
+                 }
+             }
+         }
++#if defined(__SWITCH__) || defined(SRHD_PORTABLE_RENDERER)
++        PolygonTiming::Record(polygon_start,false,polygon_count);
++#endif
+     }
+ 
+     void ab_Polygon_Load(EC_Buf::TBufEC* Buffer) {
 --- a/ab_Ship.cpp
 +++ b/ab_Ship.cpp
 @@ -1,3 +1,4 @@

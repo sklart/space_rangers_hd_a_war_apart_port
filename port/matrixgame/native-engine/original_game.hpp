@@ -19,6 +19,7 @@ struct NativeGameOptions {
     const SRobotsSettings* settings{}; // Borrowed during entry, copied; null selects original defaults.
     const SMGDRangersInterface* services{}; // Full table copied; callback host must outlive Deinit. Null preserves existing caller binding.
     output_paths::Layout output_layout = output_paths::Layout::Legacy;
+    bool arcade_gpu_polygons{};
 };
 struct OriginalGameOptions {
     void* module{};void* window{};

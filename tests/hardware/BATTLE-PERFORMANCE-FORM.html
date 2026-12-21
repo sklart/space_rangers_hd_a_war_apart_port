@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Приёмка на Nintendo Switch · 0.1.3-test2</title>
+<title>Приёмка на Nintendo Switch · 0.1.3-arcade</title>
 <style>
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
   body { margin: 0 auto; padding: 1.25rem; max-width: 52rem; line-height: 1.5; }
@@ -25,9 +25,10 @@
 </style>
 </head>
 <body>
-<h1>Повторная проверка планетарных боёв</h1>
-<p>Кандидат <strong>0.1.3-test2</strong> · Build ID <code>9f94bf64f26d01710cb081b10b0a0668b2cfeafb</code></p>
-<p>Выберите один вариант на шаг. Если всё прошло, пояснение можно оставить пустым. При сбое достаточно указать, на каком действии он возник. <a href="QUICK-CHECK.md">Короткий сценарий</a> · <a href="../../reports/pre-hardware-acceptance.ru.md">Отчёт по HostView</a></p>
+<h1>Проверка аркадных и планетарных боёв</h1>
+<p>Кандидат <strong>0.1.3-arcade</strong> · Build ID <code>45995e507b1342ebbdb19b541d3c653b3dc52b58</code></p>
+<p>Выберите один вариант на шаг. Если всё прошло, пояснение можно оставить пустым. При сбое достаточно указать, на каком действии он возник. <a href="../../docs/CONTROLS.md">Управление</a></p>
+<p><strong>Файлы для Switch</strong> · <a href="../../dist/switch-0.1.3-arcade/Space%20Rangers%20HD.nro">NRO</a> · <a href="arcade-polygon-renderer.txt" download>Включение GPU аркады</a></p>
 <form id="form">
   <fieldset>
     <legend>Условия прогона</legend>
@@ -51,8 +52,13 @@
 </form>
 <p>К отчёту можно приложить <code>manifest.json</code>, <code>logs/stdout.log</code> и <code>logs/stderr.log</code>. Скопируйте журналы до следующего запуска игры.</p>
 <script>
-const build = '9f94bf64f26d01710cb081b10b0a0668b2cfeafb';
+const build = '45995e507b1342ebbdb19b541d3c653b3dc52b58';
 const steps = [
+  [
+    "0",
+    "Подготовка к единому прогону",
+    "До запуска замените NRO на 0.1.3-arcade и поместите файл arcade-polygon-renderer.txt со значением gpu в config/ порта. Запустите приложение через homebrew menu в режиме Application. Остальные проверки выполните последовательно, прежде чем закрывать игру."
+  ],
   [
     "1",
     "Имя персонажа",
@@ -62,6 +68,15 @@ const steps = [
     "2",
     "Настройки",
     "В списке настроек двигайте фокус крестовиной вниз до конца и обратно. Проверьте, что выделение остаётся на экране. В кампании нажмите R3 и проверьте выбор Hybrid и Cursor."
+  ],
+  [
+    "2а",
+    "FPS в аркадном бою",
+    "Запустите аркадный бой из главного меню до тяжёлого планетарного боя. Поиграйте 2–3 минуты: маневрируйте, стреляйте, переключайте оружие L/R и постарайтесь попасть в сцену с несколькими противниками, взрывами и эффектами. Проверьте автопилот по «−», возвращение к управлению стиком, оба курка, паузу и возобновление боя. Оцените плавность, задержку управления и отображение полигонов карты: границы, цвета, прозрачность, отсутствие мерцания и артефактов. Если возникнут сильные тормоза, по возможности продолжите в той же сцене ещё 30 секунд. FPS, режим GPU и время отрисовки полигонов записываются автоматически. Если появились артефакты, приложите снимок экрана. Укажите арену и момент просадки, если заметили её.",
+    [
+      "Название арены (если известно)",
+      "Когда заметили просадку"
+    ]
   ],
   [
     "3",
@@ -85,7 +100,7 @@ const steps = [
   [
     "6",
     "Журналы и каталоги",
-    "Скопируйте logs/stdout.log и logs/stderr.log после завершения проверки. Память и FPS измеряются автоматически. Проверьте, что сохранения доступны из save, а кеш боёв появился в cache/matrixgame. При наличии config/Save или старого runtime/matrixgame отметьте это."
+    "Скопируйте logs/stdout.log и logs/stderr.log после завершения проверки. Память и FPS измеряются автоматически. Проверьте, что сохранения доступны из save, а кеш боёв появился в cache/matrixgame. Убедитесь, что в config/ остался файл arcade-polygon-renderer.txt. При наличии config/Save или старого runtime/matrixgame отметьте это."
   ]
 ];
 const options = ['Прошло', 'Есть проблема', 'Пропущено', 'Неприменимо'];
@@ -143,7 +158,7 @@ function answers() {
 
 function report() {
   const data = answers();
-  const lines = ['Проверка Nintendo Switch · 0.1.3-test2', 'Build ID ' + build];
+  const lines = ['Проверка Nintendo Switch · 0.1.3-arcade', 'Build ID ' + build];
   if (data.mode || data.console.trim()) lines.push([data.mode, data.console.trim()].filter(Boolean).join(' · '));
   lines.push('');
   for (const [id, title, , measurements = []] of steps) {
@@ -194,7 +209,7 @@ document.querySelector('#download').addEventListener('click', () => {
   const url = URL.createObjectURL(new Blob(['\ufeff', report()], { type: 'text/plain;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'Switch-0.1.3-test2.txt';
+  link.download = 'Switch-0.1.3-arcade.txt';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   message.textContent = 'Отчёт подготовлен к скачиванию.';

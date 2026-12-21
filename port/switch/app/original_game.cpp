@@ -12,6 +12,7 @@
 #include "units/Robot.hpp"
 
 #include <cstdio>
+#include <fstream>
 #include <stdexcept>
 
 namespace {
@@ -69,6 +70,11 @@ void RunOriginalGame(const StoragePaths& paths,
     options.resource_root = game.c_str();
     options.output_root = battle_output.c_str();
     options.output_layout = matrixgame::output_paths::Layout::Product;
+    std::ifstream arcade_renderer(paths.user / "config" / "arcade-polygon-renderer.txt");
+    std::string arcade_mode;
+    arcade_renderer >> arcade_mode;
+    options.arcade_gpu_polygons = arcade_mode == "gpu";
+    std::fprintf(stderr, "[ARCADE_RENDERER] polygons=%s\n", options.arcade_gpu_polygons ? "gpu" : "cpu");
     matrixgame::NativeRangersInterface robot(options);
     matrixgame::native_loop::SwitchBackend backend(window, device, battle_options);
     matrixgame::native_loop::Scope battle_loop(backend);
